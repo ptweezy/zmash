@@ -81,9 +81,9 @@ pub(super) fn adler_sse(adler: u32, data: &[u8]) -> u32 {
     finish(adler, n, _mm_add_epi32(_mm_unpacklo_epi32(s1, d), _mm_unpackhi_epi32(s1, d)))
 } }
 
-/// `finish` for longer vectors
+/// `finish` for longer vectors. As a function, it is there only once.
 #[target_feature(enable = "avx2")]
-#[inline]
+#[inline(never)]
 fn finish256(adler: u32, n: usize, x: __m256i) -> u32 {
     finish(adler, n, _mm_add_epi32(_mm256_castsi256_si128(x), _mm256_extracti128_si256::<1>(x)))
 }
