@@ -28,8 +28,8 @@ const ONE_MORE: u8 = 0x11;
 
 zeroable! {
     /// The small fields are the first ones, and those that are used together are near each other: then most addresses take only one
-    /// instruction.
-    #[repr(C)]
+    /// instruction. All rows begin at a multiple of their size, so none of them is spread over two lines of the cache.
+    #[repr(C, align(64))]
     pub(super) struct Path {
         /// The largest gain in each tile before they were moved
         highest: [Row; ROWS / TILE],

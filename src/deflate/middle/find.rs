@@ -21,11 +21,10 @@ pub(super) type Fours = [u64; PIECE / 4];
 pub(super) type Bytes = [u8; 2 * PIECE + 32];
 
 zeroable! {
-    /// The input, and what is known about each position of a chunk
-    #[repr(C)]
+    /// The input, and what is known about each position of a chunk. Registers that begin at a multiple of their size in one of the lists
+    /// are never spread over two lines of the cache.
+    #[repr(C, align(64))]
     pub(super) struct Found {
-        /// So many entries of each table are enough for this stream, as a power of 2.
-        enough: u32,
         /// Where the same bytes were last
         last: Fours,
         /// Which of the bytes there are the same, from [`FRONT`] bytes in front of the position on
@@ -44,6 +43,8 @@ zeroable! {
         pub(super) window: Window,
         /// Where in the window the same bytes were last, for each hash value. Each round has its own table.
         tables: [[u16; ENTRIES]; 4],
+        /// So many entries of each table are enough for this stream, as a power of 2.
+        enough: u32,
     }
 }
 
