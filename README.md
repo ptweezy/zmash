@@ -9,6 +9,7 @@ A DEFLATE, zlib and gzip library in Rust.
 - Smaller binary than libdeflate and zlib, with its growth kept extremely limited
 - Memory-safe
 - As portable as possible, with all solutions applying as widely as possible on all CPUs
+- Memory usage equivalent to or better than that of other libraries
 
 ## Direct Comparisons at Every Level
 
