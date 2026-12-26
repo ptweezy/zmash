@@ -33,7 +33,9 @@ use crate::common::{PLAIN_32, part};
 use crate::cpu::hidden;
 use crate::mem::Reused;
 
-pub(super) const LANES: usize = 10;
+/// 64-bit ARM has enough registers for the state of six lanes, and CPUs that decode few instructions per cycle are faster with five. Only
+/// Apple's cores are so wide that ten are worth it, although some of their state goes through memory.
+pub(super) const LANES: usize = if cfg!(all(target_arch = "aarch64", not(target_vendor = "apple"))) { 5 } else { 10 };
 const ALL_LANES: u32 = (1 << LANES) - 1;
 const BATCH_MIN: u32 = 16;
 /// The most bits of input for a round: positions in bytes fit in 16 bits.

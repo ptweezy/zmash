@@ -80,25 +80,24 @@ fn run(t: &Tables, window: &Window, lanes: &mut State, store: &mut Store, n: u32
     let (mut p, first) = (some(&lanes.pos), some(&lanes.step));
     let mut b = p.map(load);
     // `min` doesn't change anything here. It is shorter than a check for each lane.
-    let mut parts = store.lanes.iter_mut();
-    macro_rules! out {
-        ($($k:literal)*) => {
-            [$(parts.next().unwrap()[(first[$k] as usize).min(STRIDE - BATCH)..].first_chunk_mut().unwrap()),*]
-        };
-    }
-    let out: [&mut [u32; (PARTS - 1) * STRIDE + BATCH]; LANES] = out!(0 1 2 3 4 5 6 7 8 9);
-    // Without copies of the code for each lane, everything would have to go through memory.
+    let mut parts = store.lanes.iter_mut().zip(first);
+    let out: [&mut [u32; (PARTS - 1) * STRIDE + BATCH]; LANES] = core::array::from_fn(|_| {
+        let (lane, first) = parts.next().unwrap();
+        lane[(first as usize).min(STRIDE - BATCH)..].first_chunk_mut().unwrap()
+    });
+    // Without copies of the code for each lane, everything would have to go through memory. (Those for more than there are disappear.)
     macro_rules! step {
         ($i:ident: $($k:literal)*) => {
-            const { assert!([$($k),*].len() == LANES) };
-            $(
-                let word = load(p[$k]);
-                let e = t.litlen[b[$k] as usize & ((1 << LITLEN_BITS) - 1)];
-                let x = t.step_bits[(e & ROW) as usize | (b[$k] >> (e & 63)) as u8 as usize];
-                (out[$k][$i], out[$k][STRIDE + $i], out[$k][2 * STRIDE + $i]) = (e, word as u32, x);
-                b[$k] = word >> (x & 63);
-                p[$k] += x & 0xff;
-            )*
+            const { assert!([$($k),*].len() >= LANES) };
+            $(if $k < LANES {
+                let k = $k % LANES;
+                let word = load(p[k]);
+                let e = t.litlen[b[k] as usize & ((1 << LITLEN_BITS) - 1)];
+                let x = t.step_bits[(e & ROW) as usize | (b[k] >> (e & 63)) as u8 as usize];
+                (out[k][$i], out[k][STRIDE + $i], out[k][2 * STRIDE + $i]) = (e, word as u32, x);
+                b[k] = word >> (x & 63);
+                p[k] += x & 0xff;
+            })*
         };
     }
     for i in 0..(n as usize).min(BATCH) {
