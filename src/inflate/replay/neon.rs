@@ -287,7 +287,7 @@ fn ends(w: &mut Window, g: Group, p: Places, begin: u64, mut long: u64) -> Optio
 /// Writes the output of a group for which that isn't possible. Returns how many records are done.
 #[target_feature(enable = "neon")]
 #[cold]
-#[inline(never)]
+#[inline]
 fn special(rows: &Rows, w: &mut Window, g: &Group, p: &Places) -> usize {
     let len = vsubq_u16(g.size, g.literals);
     // The first matches of the output can come from their own group, so what counts is where each one is.

@@ -299,7 +299,7 @@ mod found {
     }
 
     /// All features as a bit mask
-    #[inline(always)]
+    #[inline(never)]
     pub fn cpu_features() -> u32 {
         let f = known_features();
         if f != 0 { f } else { detect_now() }
