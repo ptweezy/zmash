@@ -5,7 +5,7 @@ exclude = ["bench", "fuzz"]
 
 [package]
 name = "zmash"
-version = "0.0.1"
+version = "0.0.2"
 edition = "2024"
 rust-version = "1.100" # recent on purpose: it can do more without unsafe code
 description = "DEFLATE, zlib and gzip: small, memory-safe and fast. Work in progress, not ready for use yet."

@@ -11,7 +11,7 @@
 extern "C" {
 #endif
 
-#define ZMASH_VERSION "0.0.1"
+#define ZMASH_VERSION "0.0.2"
 
 #ifndef ZMASH_API
 #  if defined(__GNUC__)

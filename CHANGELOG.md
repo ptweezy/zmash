@@ -4,6 +4,8 @@ What is new in each version, for people who use the library.
 
 ## Unreleased
 
+## 0.0.2 (2026-12-26)
+
 - Has an interface for C, and comes as a C library for almost every platform that Rust knows. The list of platforms says for each whether it was tested on a real CPU, in an emulator, or not at all.
 - Comes as a package for JavaScript, with WebAssembly, for browsers, Node.js, Deno and Bun.
 - Every version is a release on GitHub, too, with ready-made files for all platforms, the crate, checksums, and a proof for each file that GitHub's machines have built it from this source.
