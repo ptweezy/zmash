@@ -115,7 +115,9 @@ The memory that a process gets from the system can change its speed, on a Cortex
 
 **Data** are the Silesia files, 18 other kinds (JSON, CSV, logs, HTML, DNA, base64, Python code, a program, periods and so on), and pieces of 64 bytes to 64 KB. "Whole files" on this page means 1 MiB from the middle of each of the 12 Silesia files. Speeds are total bytes divided by total time, so slow files count most.
 
-All libraries in a table take turns in the same process, and another decoder checks every output. What this page calls expected is calculated from measured parts, and can be wrong.
+All libraries in a table take turns in the same process, and another decoder checks every output. With small inputs, it matters how many different ones there are: if only two libraries take turns with the same 96 messages of 4 KB, the CPU learns by heart which way their branches go. Then zmash is 1.46 times as fast as libdeflate + PRs at level 1 on the Ryzen 7 9800X3D, and 1.06 times in decompression. With 3072 different messages, it is 1.92 and 1.27 times as fast, close to the numbers in the tables.
+
+What this page calls expected is calculated from measured parts, and can be wrong.
 
 ## Where the time goes in other libraries
 
