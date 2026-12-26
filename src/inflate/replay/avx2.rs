@@ -174,8 +174,9 @@ features! {
             // Four records that follow each other, beginning at place 0, 8, 1 or 9. (With parts of the lists, the compiler has only this
             // one number to work with.)
             let first = left as usize & 9;
-            let [start, to, from]: [&[u16; 7]; 3] = [&l.start, &l.to, &l.from].map(|list| chunk(list, first));
-            let text: &[u32; 7] = chunk(&l.text, first);
+            // If a program is built for size, the compiler would make a call of a `map`.
+            let (start, to): (&[u16; 7], &[u16; 7]) = (chunk(&l.start, first), chunk(&l.to, first));
+            let (from, text): (&[u16; 7], &[u32; 7]) = (chunk(&l.from, first), chunk(&l.text, first));
             macro_rules! write {
                 ($($i:literal)*) => {$(
                     *room(w, start[$i] as usize)? = text[$i].to_le_bytes();

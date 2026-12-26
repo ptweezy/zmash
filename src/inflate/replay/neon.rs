@@ -46,7 +46,9 @@ impl Places {
     /// `start`, `to` and `from` for the first four records of a group, or for the others
     #[inline(always)]
     fn half(self, i: usize) -> [u64; 3] {
-        [self.start, self.to, self.from].map(|v| if i == 0 { v as u64 } else { (v >> 64) as u64 })
+        // Without `map`, here and below: if a program is built for size, the compiler would make calls of that.
+        let part = |v: u128| if i == 0 { v as u64 } else { (v >> 64) as u64 };
+        [part(self.start), part(self.to), part(self.from)]
     }
 }
 
@@ -176,7 +178,8 @@ fn at_the_start(g: Group, begin: u64) -> Group {
 #[inline]
 fn find_places(g: &mut Group, begin: u64, limit: usize) -> Option<(Places, u64)> {
     // (Hidden, or else the compiler replaces the shifts below by multiplications with one more constant.)
-    let sums = halves(g.size).map(|size| hidden(size.wrapping_mul(EACH)));
+    let [low, high] = halves(g.size);
+    let sums = [hidden(low.wrapping_mul(EACH)), hidden(high.wrapping_mul(EACH))];
     let middle = begin + (sums[0] >> 48);
     let end = middle + (sums[1] >> 48);
     if end > limit as u64 {
@@ -204,7 +207,8 @@ fn write_one<const SIZE: usize>(w: &mut Window, text: uint16x8_t, places: [u64; 
         2 => vgetq_lane_u32::<2>(text),
         _ => vgetq_lane_u32::<3>(text),
     };
-    let [start, to, from] = places.map(|v| (v >> (16 * k)) as u16 as usize);
+    let part = |v: u64| (v >> (16 * k)) as u16 as usize;
+    let (start, to, from) = (part(places[0]), part(places[1]), part(places[2]));
     *room(w, start)? = literals.to_le_bytes();
     if SIZE == 16 {
         let bytes = read::<16>(w, from)?;
@@ -388,7 +392,7 @@ fn interleave(
         // (These are hidden, or else the compiler takes them apart before, with more instructions, and has more copies of this code.)
         let late = |v: u128| whole([hidden(v as u64), hidden((v >> 64) as u64)]);
         let p = Places { start: late(places.start), to: late(places.to), from: late(places.from) };
-        let text16 = text.map(|v| hide(v));
+        let text16 = [hide(text[0]), hide(text[1])];
         let mut group = match hidden(size as u32) {
             16 => prepare::<1>([e, c, x], short[0], |k| {
                 let _ = write_one::<16>(w, text16[k / 4], p.half(k / 4), k % 4);
