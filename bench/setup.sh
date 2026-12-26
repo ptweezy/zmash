@@ -57,7 +57,7 @@ get() { # folder, repository, commit. Afterward, the folder is complete, or it i
 	[ "$(git -C "$d" rev-parse -q --verify HEAD 2>/dev/null)" = "$3" ] && return
 	for try in 1 2 3; do
 		[ $try = 1 ] || sleep 5
-		rm -rf "$d"; git init -q "$d"
+		rm -rf "$d"; GIT_DEFAULT_HASH=sha1 git init -q "$d"
 		[ "$1" != libdeflate-prs ] || { merged "$d" "$2" "$3" && return || continue; }
 		git -C "$d" fetch -q --depth 1 "$2" "$3" && git -C "$d" -c advice.detachedHead=false checkout -q FETCH_HEAD || continue
 		[ -f "$d/.gitmodules" ] || return 0
@@ -72,7 +72,9 @@ merged() { # folder, repository, the commit that has to come out: libdeflate wit
 		export GIT_{AUTHOR,COMMITTER}_{NAME=bench,EMAIL=bench,DATE=2026-12-12T00:00:00Z}
 		# Two of them add a CPU feature in the same place. It gets both, and the second one another bit.
 		echo 'lib/x86/cpu_features.* merge=union' >.git/info/attributes
-		for r in $requests; do git merge -q -m "Merge $r" "$r" || exit; done
+		# Somebody's own settings, such as signatures or hooks, would make other commits.
+		export HOME=/dev/null XDG_CONFIG_HOME=/dev/null GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+		for r in $requests; do git merge -q --no-ff -m "Merge $r" "$r" || exit; done
 		f=lib/x86/cpu_features.h; awk '/ MLSD indicates/ {print "/*"} /_MLSD/ {sub("11", "12")} {print}' $f >f && mv f $f
 		git commit -q -a -m "Another bit for the second CPU feature" && [ "$(git rev-parse HEAD)" = "$3" ]
 	)
@@ -93,7 +95,7 @@ python3 "$H/corpus.py" "$D/corpus" & corpus=$!
 if [ -n "${NEWEST:-}" ]; then get_all newest $names; else get_all usual $names; fi
 # ISA-L and QPL need an assembler on x86. It can't always be installed on Intel Macs, so ISA-L may be missing there.
 may_fail=
-if [ -n "${CI:-}" ] && ! command -v nasm >/dev/null; then
+if [ -n "${GITHUB_ACTIONS:-}" ] && ! command -v nasm >/dev/null; then
 	case $(uname -sm) in
 	"Linux x86_64") "$H/../ci/apt.sh" nasm;;
 	"Darwin x86_64") brew install -q nasm >/dev/null || { echo "There is no nasm, so ISA-L won't take part."; may_fail=isal:; };;

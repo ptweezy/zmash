@@ -18,7 +18,10 @@ B=${BENCH_DATA:-~/bench-data}; to=$R/target/cpus; mkdir -p "$to"
 if [ "$(uname)" = Darwin ]; then X=dylib PIN= LINK="-dynamiclib -Wl,-exported_symbol,_library_get -Wl,-dead_strip"
 	cpu=$(sysctl -n machdep.cpu.brand_string)
 else X=so PIN="taskset -c ${CPU:-2}" LINK="-shared -Wl,-Bsymbolic -Wl,--exclude-libs,ALL -Wl,--gc-sections"
-	cpu=$(lscpu | sed -n 's/^ *Model name: *//p' | head -1); fi
+	# There may be several kinds of cores. This is the one for the tests.
+	cpu=$(LC_ALL=C lscpu -e=CPU,MODELNAME 2>/dev/null | sed -n "s/^ *${CPU:-2}  *//p")
+	[ -n "$cpu" ] || cpu=$(LC_ALL=C lscpu | sed -n 's/^ *Model name: *//p' | head -1); fi
+case $cpu in "" | -) cpu="unknown CPU";; esac
 if [ -z "${BUILT:-}" ]; then
 	CARGO_TARGET_DIR=$to/lib cargo build -q --release -p zmash-capi >&2
 	cc -O2 -fPIC -fvisibility=hidden $LINK -DRNAME='"zmash"' -Icapi/include bench/adapters/ad_zmash.c "$to/lib/release/libzmash.a" -o "$to/zmash.$X"

@@ -33,7 +33,7 @@ Where others use the same machine, or where the tests should run on other ones, 
 | `memory.c` | measures how much memory a library asks for, and how much of it is really in use |
 | `unsafe.py FOLDER...` | counts the unsafe code of Rust crates |
 | `results.py` | writes the page of the full benchmark, with pictures that `chart.py` draws |
-| `cpus.sh` | times this library beside the fastest others in the tests that compare CPUs, in about five minutes |
+| `cpus.sh` | times this library beside the fastest others in the tests that compare CPUs, in about ten minutes |
 | `contribute.sh` | does a short version of `cpus.sh` on anybody's computer, shows how this library does there, and writes a file for an issue |
 | `contribute.py` | does the sums for that. `contribute.py take NAME FILE` checks a file that somebody has sent, and adds it to the numbers of `cpus.py` |
 | `cpus.py` | adds up those numbers, and makes `RESULTS.md`, the tables in `docs/design.md` and their pictures |

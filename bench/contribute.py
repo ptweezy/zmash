@@ -32,7 +32,9 @@ def core():
 
 def said(*command):
     try:
-        return subprocess.run(command, capture_output=True, text=True, cwd=cpus.ROOT).stdout.strip()
+        # (In other languages, lscpu has other names for everything.)
+        env = {**os.environ, "LC_ALL": "C"}
+        return subprocess.run(command, capture_output=True, text=True, cwd=cpus.ROOT, env=env).stdout.strip()
     except OSError:
         return ""
 
@@ -40,15 +42,18 @@ def said(*command):
 def about():
     """What one has to know about the computer. Nothing here says whose it is."""
     cores = re.findall(r"^\s*Model name:\s*(.*)", said("lscpu"), re.M)
+    # Only a compiler's name and version: in parentheses, some of them say from which server their source code came.
+    compiler = re.sub(r"\([^()]*\)", "", said(os.environ.get("MAKER", "cc"), "--version").split("\n")[0])
+    compiler = re.match(r"[\w .+-]*", " ".join(compiler.split()), re.A)[0].strip()
     changed = " with changes" if said("git", "status", "--porcelain", "--untracked-files=no") else ""
     return {
         "commit": said("git", "rev-parse", "HEAD") + changed,
         "system": f"{platform.system()} {platform.machine()}" + (" in WSL" if "microsoft" in platform.release().lower() else ""),
         "cores": ", ".join(dict.fromkeys(cores)) or said("sysctl", "-n", "machdep.cpu.brand_string"),
-        "core": os.environ.get("CPU", "-"),
+        "core": os.environ.get("CPU") or "-",
         "processes": os.environ.get("PROCESSES", "-"),
         "rustc": said("rustc", "--version"),
-        "compiler": (said("clang", "--version") or said("gcc", "--version")).split("\n")[0],
+        "compiler": compiler,
     }
 
 
