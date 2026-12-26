@@ -5,10 +5,10 @@
                             in bench/cpus/files/NAME.tsv. NAME is one of CPUS below
   cpus.py add files RAW...  keeps what "cpus.sh files" printed, the size of the output for each file, in bench/smallest.tsv
   cpus.py add memory RAW... keeps what "cpus.sh memory" printed in bench/memory.tsv, for each test the largest number of all files
-  cpus.py                   writes RESULTS.md, the marked parts of README.md and docs/design.md, and the pictures docs/average*.svg, docs/cpus*.svg
-                            and docs/levels*.svg
+  cpus.py                   writes RESULTS.md, the marked parts of README.md, docs/design.md and docs/targets.md, and the pictures docs/average*.svg,
+                            docs/cpus*.svg and docs/levels*.svg
 
-For a new version: run cpus.sh on every machine, add its numbers, run this again. "What to improve next" then has a new order.
+For a new version: run cpus.sh on every machine, add its numbers, run this again. "What to improve next" then has a new order, and so have the targets.
 """
 import math, re, statistics, sys
 from collections import defaultdict
@@ -225,6 +225,12 @@ def times(x):
 # ---- what to improve next
 
 
+def in_words(group, name, test, size):
+    """A row of ROWS, where the name of its group isn't above it"""
+    what = f"{group.split(',')[0]}, {name[0].lower() + name[1:] if name[0] in 'FL' else name}"
+    return what + (", files of 1 MB" if test == "c" and size == 0 else "")
+
+
 def gaps(data):
     """Everything on any CPU that is below its goal: {what: [(factor, goal, cpu, beside whom)]}"""
     out = defaultdict(list)
@@ -233,8 +239,7 @@ def gaps(data):
             x = beside(numbers, test, size, level)
             if x:
                 aim = goal(cpu, test, size, level)
-                what = f"{group.split(',')[0]}, {name[0].lower() + name[1:] if name[0] in 'FL' else name}"
-                out[what + (", files of 1 MB" if test == "c" and size == 0 else "")].append((x[0], aim, cpu, x[1]))
+                out[in_words(group, name, test, size)].append((x[0], aim, cpu, x[1]))
         # The other way round: the best levels of the others that are faster than everything of ours that is as small
         for size in (0, 4096, 1024, 256, 64, *files_in(data)):
             behind = [(f, WIN, cpu, f"{called(lib, l)}, ratio {ratio:.2f}") for f, lib, l, ratio, _ in others_ahead(numbers["c", size], WIN)]
@@ -275,6 +280,61 @@ def improve(data):
         text = "\n".join(table)
         out.append(f"### {title}\n\n{text}" if "Wins" not in title else f"### {title}\n\n<details><summary>{len(them)} of them</summary>\n\n{text}\n\n</details>")
     return "\n\n".join(out)
+
+
+# ---- the targets for contributors
+
+
+def weakest(data, count=13):
+    """The tests with the smallest lead on some CPU, or with none, and what the next step would be: to be ahead, or a tenth more of a lead"""
+    where = lambda cpu: CPUS[cpu][0] + ("" if CPUS[cpu][1] in CPUS[cpu][0] else f" ({CPUS[cpu][1]})")
+    rows = []
+    for group, name, test, size, level in known(data):
+        them = sorted((x[0], c, x[1]) for c, d in data.items() if (x := beside(d, test, size, level)) and x[0] < math.inf)
+        if them:
+            (f, cpu, who), more = them[0], ", ".join(f"{CPUS[c][0]} {times(f)}" for f, c, _ in them[1:3])
+            aim = max(WIN, f + 0.1)
+            rows.append((f, [in_words(group, name, test, size).replace(", Pieces", ", pieces"), where(cpu), f"**{times(f)}**", who, f"{times(aim)}: {1 - f / aim:.0%} less time", more]))
+    rows = [row for _, row in sorted(rows)[:count]]
+    return table(["What", "Weakest on", "Now", "Beside", "A clear success there", "Next weakest"], rows, 6)
+
+
+def in_use():
+    """{(mode, size): {(library, level): (KB in use, bytes of output)}} of all libraries"""
+    tests = defaultdict(dict)
+    for mode, size, lib, level, _, stack, used, output in (line.split("\t") for line in (ROOT / "bench/memory.tsv").read_text().splitlines()[1:]):
+        tests[mode, int(size)][lib, int(level)] = (int(used) + int(stack)) / 1024, int(output)
+    return tests
+
+
+def as_small(them, output):
+    """(KB, library, level) of the one that has the least in use, of all others whose output is as small, or None"""
+    return min(((kb, lib, l) for (lib, l), (kb, other) in them.items() if lib != US and other <= output * SAME), default=None)
+
+
+def hungriest(count=10):
+    """Where zmash has the most in use beside the least of the others. Of levels that need the same, only the first one is in here"""
+    rows, seen, tests = [], set(), in_use()
+    for mode, size, name in MEMORY + [("d" + mode[1:], size, name) for mode, size, name in MEMORY]:
+        for (lib, level), (kb, output) in sorted(tests[mode, size].items()):
+            least = as_small(tests[mode, size], output) if lib == US else None
+            if least and kb > least[0] * WIN and (mode, size, kb) not in seen:
+                seen.add((mode, size, kb))
+                what, level = ("Decompression", None) if mode[0] == "d" else (f"Level {level}", least[2])
+                rows.append((kb / least[0], [f"{what}, {name}", f"**{kb:,.0f}**", f"{least[0]:,.0f}", called(least[1], level), f"{(kb + least[0]) / 2:,.0f}"]))
+    rows = [row for _, row in sorted(rows, reverse=True)[:count]]
+    return table(["KB in use", "Now", "Least of the others", "Which one", "A clear success: half of the difference"], rows)
+
+
+def limits_and_unsafe():
+    """How large the code may be, and where there is unsafe code"""
+    sys.path[:0] = [str(ROOT / "ci/performance"), str(ROOT / "bench")]
+    import size, unsafe
+
+    modules = unsafe.crate(ROOT)
+    total, limits = unsafe.total(modules), ", ".join(f"{n:,} for `{platform}`" for platform, n in size.limits().items())
+    where = ", ".join(f"{-n} in `{name}`" for n, name in sorted((-n["lines"], name) for name, n in modules.items() if n["lines"]))
+    return f"The limits in bytes are {limits}. {total['lines']} lines are unsafe code: {where}."
 
 
 # ---- tables
@@ -395,10 +455,7 @@ MEMORY = [("c", 1024, "1 KB"), ("c", 4096, "4 KB"), ("c", 65536, "64 KB"), ("c",
 
 def memory():
     """KB in use, of each library and level, and beside our levels the least of all others whose output is as small"""
-    tests = defaultdict(dict)
-    for mode, size, lib, level, _, stack, used, output in (line.split("\t") for line in (ROOT / "bench/memory.tsv").read_text().splitlines()[1:]):
-        tests[mode, int(size)][lib, int(level)] = (int(used) + int(stack)) / 1024, int(output)
-    parts = []
+    tests, parts = in_use(), []
     for kind, columns in ("Compression", MEMORY), ("Decompression", [("d" + mode[1:], size, name) for mode, size, name in MEMORY if mode != "cm"]):
         rows = []
         keys = {key for mode, size, _ in columns for key in tests[mode, size]}
@@ -411,7 +468,7 @@ def memory():
                     cells.append("-")
                     continue
                 kb, output = them[lib, level]
-                least = min((v[0] for (who, _), v in them.items() if who != US and v[1] <= output * SAME), default=None) if lib == US else None
+                least = (as_small(them, output) or [None])[0] if lib == US else None
                 cells.append(f"{kb:,.0f}" if lib != US else f"{kb:,.0f} (-)" if least is None else f"**{kb:,.0f}** ({least:,.0f})" if kb > least * WIN else f"{kb:,.0f} ({least:,.0f})")
             rows.append(((lib, [level]), cells))
         # Levels of a library that need the same get one row.
@@ -708,6 +765,7 @@ def main():
         "level table": all_levels(data), "files": files_alone(data), "smallest": smallest(), "memory": memory(), "decoding table": decoding(data, 0), "small decoding table": "\n\n".join(f"{SIZES[s]}:\n\n{decoding(data, s)}" for s in (64, 1024, 4096)), "machines": machines(data),
     }  # fmt: skip
     fill(ROOT / "RESULTS.md", parts)
+    fill(ROOT / "docs/targets.md", {"weakest": weakest(data), "hungriest": hungriest(), "limits": limits_and_unsafe()})
     # crates.io shows the README, too, and there, the address of a picture for dark mode has to be complete.
     there = "docs/", "https://raw.githubusercontent.com/ptweezy/zmash/main/docs/"
     fill(ROOT / "README.md", {"average": average + picture("average", AVERAGE, *there), "levels": picture("levels", lines_words, *there)})

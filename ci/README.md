@@ -84,6 +84,7 @@ can still be tested in a program for another one. Then the place of the test sta
 | `release/repeat.py` | says whether a run only failed because there was no machine for it |
 | `release/test.py` | tests all of these with a made-up release and a made-up GitHub, on your own computer, in half a minute |
 | `commits.py` | looks for commits that name an AI agent as one of their authors |
+| `referee.py` | says on your own computer whether a change is a win, and writes the text for the pull request ([AGENTS.md](../AGENTS.md)) |
 | `lint.sh` | looks for mistakes in all workflows and shell scripts |
 | `apt.sh` | installs packages of Ubuntu on GitHub's machines, also when one of the servers is very slow |
 

@@ -19,6 +19,10 @@ that makes something a lot faster, write that commit there: what gets lost of it
     ci/performance/compare.py -c '^d-' -t 60 OLD
     gh workflow run performance.yml --ref BRANCH -f only=compare -f old=main
 
+[The referee](../referee.py) puts these together with the tests and rules, for [contributors](../../AGENTS.md), and ends with one verdict.
+With it, `compare.py` also measures again what seems faster, because the best of many noisy cases always looks like a win, and counts
+the average of all cases, from 20 on. `-f` adds files of one's own. `size.py` also compares the output for 30 whole files at all levels.
+
 `test.py` tests the scripts themselves, and `bench/setup.sh`, with made-up times, versions and libraries. `test.yml` runs it after
 every push, and the job `Plan` here runs it before a release, every night, and when somebody starts this workflow by hand.
 

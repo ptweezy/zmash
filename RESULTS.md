@@ -586,5 +586,5 @@ bench/cpus.sh files >files.tsv       # on any machine, about ten minutes: the sm
 bench/cpus.py add files files.tsv
 bench/cpus.sh memory >memory.tsv      # with Linux on x86-64, about two minutes
 bench/cpus.py add memory memory.tsv
-bench/cpus.py                        # writes this page, the tables in docs/design.md, and the pictures
+bench/cpus.py                        # writes this page, the tables in docs/design.md and docs/targets.md, and the pictures
 ```
