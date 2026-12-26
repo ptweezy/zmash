@@ -648,7 +648,7 @@ def document(us, folder, sources):
             small = ""
         else:
             sections[section] += section_of(name, d, us, rows[name])
-    has_all_levels = max(run.levels_and_modes(f"{folder}/{machines[0]}", us)[0], default=0) >= 9
+    has_all_levels = max(run.levels_and_modes(f"{folder}/{machines[0]}", us)[0], default=0) >= 10
     sections["Binary size"], sizes = binary_sizes(folder, us, has_all_levels)
     sections["Memory"] = memory(folder, us)
     sections["Unsafe code"], code = unsafe_code(sources, us, able("c-whole"))

@@ -38,7 +38,7 @@ t() {
 }
 wants() { [ "$what" = all ] && [ "$1" != files ] || [ "$what" = "$1" ]; }
 if wants compress; then
-	libs=$to/zmash.$X; levels=(-L zmash=1,2,3,4,5,6,7,8,9)
+	libs=$to/zmash.$X; levels=(-L zmash=1,2,3,4,5,6,7,8,9,10)
 	add libdeflate-prs libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12; add libdeflate libdeflate=1; add isal isa-l=0,1,2,3
 	add libslz libslz=1; add zlib-ng zlib-ng=1,2,3,6,9; add zlib zlib=6,9
 	t c -m c -r 9 -T 45 "${levels[@]}"
@@ -66,7 +66,7 @@ if wants smallest; then
 fi
 if wants files; then
 	# Only sizes count here, so all cores work at once
-	libs=$to/zmash.$X levels=(-L zmash=9)
+	libs=$to/zmash.$X levels=(-L zmash=10)
 	add libdeflate-prs libdeflate+PRs=12; add 7zip 7zip=10; add zultra; add zopfli zopfli=15; add ect ect=9,10060,30250
 	for d in s1 g1; do
 		(cd "$B/corpus/$d" && ls | xargs -P "$(getconf _NPROCESSORS_ONLN)" -I{} "$to/bench" -R "$libs" -m c -r 1 "${levels[@]}" -- {} 2>"$to/err" | sed "s/^/f$d	/")

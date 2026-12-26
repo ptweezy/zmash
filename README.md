@@ -17,9 +17,9 @@ A DEFLATE, zlib and gzip library in Rust.
 | Part | State |
 |---|---|
 | Decompression | Works for whole buffers and for streams in pieces, with preset dictionaries. On x86-64 CPUs with AVX2 and on 64-bit ARM, blocks of more than a few KB are decoded in ten places at once, except on small ARM cores like those of a Raspberry Pi 4 or 5 |
-| Compression | Works for whole buffers and for streams in pieces, with flushes and preset dictionaries. There are levels 0 to 9. Level 0 stores the data, 1 to 3 are the fast ones, 4 to 8 look at every position for smaller output, and the output of 9 is nearly always the smallest of all levels, however long that takes. Something between 8 and 9 comes next |
+| Compression | Works for whole buffers and for streams in pieces, with flushes and preset dictionaries. There are levels 0 to 10. Level 0 stores the data, 1 to 3 are the fast ones, 4 to 8 look at every position for smaller output, 9 compares far more ways to write the data, and the output of 10 is nearly always the smallest of all levels, however long that takes |
 | CRC-32 and Adler-32 | Work, with SIMD on x86-64 and 64-bit ARM, and with plain code on other CPUs |
-| Binary size | The library has 76 KB of code and tables on x86-64 and 60 KB on 64-bit ARM. With one more level, it has to stay below 78 KB, which libdeflate 1.25 has on x86-64, and below 61 KB, which Ubuntu's libdeflate has on 64-bit ARM ([details](docs/design.md#the-library)). So all parts are being made smaller |
+| Binary size | The library has 78 KB of code and tables on x86-64 and 61 KB on 64-bit ARM, and it won't get larger: that is what libdeflate 1.25 has on x86-64, and what Ubuntu's libdeflate has on 64-bit ARM ([details](docs/design.md#the-library)) |
 
 [The results](RESULTS.md) show how it does beside the best other libraries on each CPU, and [what to improve next](RESULTS.md#what-to-improve-next). [The design](docs/design.md) explains how it works, with first measurements of each part, and what is planned.
 
@@ -58,11 +58,11 @@ Where there is no writer or reader, `StreamCompressor` and `StreamDecompressor` 
 It isn't on crates.io, so clone the repository to try it. It needs Rust 1.100 or newer, because recent versions can do more without unsafe code. It has no dependencies and works without the standard library. Unsafe code is denied by default, and the few modules that need some are listed in [src/lib.rs](src/lib.rs).
 
 - `cargo test` builds and tests it. [What the tests do](tests/README.md)
-- `cargo build --release -p zmash-capi` makes a C library out of it, with [this header](capi/include/zmash.h). That part needs unsafe code for C's pointers.
+- `cargo build --release -p zmash-capi` makes a C library out of it, with [this header](capi/include/zmash.h). That part needs unsafe code for C's pointers. Rust puts functions like `sqrt()` and `fmod()` of its own into every static library, so name `-lm` in front of `libzmash.a` if your program should get those of your system.
 - `wasm/` makes [a package for JavaScript](wasm/README.md), with WebAssembly, for browsers, Node.js, Deno and Bun.
 - `bench/` compares it with [other libraries](bench/README.md).
 
-A project that has zmash as a dependency doesn't get the compiler settings of this repository. Without them, zmash is as fast on average, and up to 15% slower in a few cases, such as checksums of some hundred bytes. But it takes more room: a program for x86-64 that compresses and decompresses grows by 102 KB instead of 83. `lto = "fat"` in the `[profile.release]` of your project's `Cargo.toml` makes that 97 KB, and is enough for the full speed. For the smallest code, take that whole section from [Cargo.toml](Cargo.toml), and the `[build]` section of [.cargo/config.toml](.cargo/config.toml). The latter only belongs together with the other settings: alone, it makes decompression up to 14% slower. All of this applies to every crate of your project, and a future compiler may refuse the options for LLVM.
+A project that has zmash as a dependency doesn't get the compiler settings of this repository. Without them, zmash is as fast, and only checksums of less than 300 bytes can take a few CPU cycles longer. But it takes more room: a program for x86-64 that compresses and decompresses grows by 106 KB instead of 84. For the smallest code, take the `[profile.release]` section of [Cargo.toml](Cargo.toml) and the `[build]` section of [.cargo/config.toml](.cargo/config.toml). With only the second one, it's 89 KB. All of this applies to every crate of your project, and a future compiler may refuse the options for LLVM.
 
 ## Licence
 

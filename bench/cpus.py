@@ -38,16 +38,21 @@ US = "zmash"
 NAMES = {"ect": "ECT", "zopfli": "Zopfli", "zultra": "Zultra", "7zip": "7-Zip", "isa-l": "ISA-L", "libdeflate+PRs": "libdeflate + PRs", "crc32fast+simd-adler32": "crc32fast, simd-adler32", "crc-fast": "crc-fast", "dougallj": "dougallj's zlib"}
 WIN, SAME = 1.03, 1.001  # less than 3% can come from where the code lies in memory; 0.1% more output still counts as the same size
 SIZES = {64: "64 bytes", 256: "256 bytes", 1024: "1 KB", 4096: "4 KB", 65536: "64 KB", 0: "1 MB", -64: "1 to 64 bytes", -1024: "1 to 1024 bytes"}
-LEVELS = range(1, 10)
+LEVELS = range(1, 11)
 
 # The rows of the picture: (group, name, test, size, level or checksum)
 ROWS = (
     [("Decompression", SIZES[s] if s else "Files of 1 MB", "d", s, None) for s in (0, 65536, 4096, 1024, 256, 64)]
     + [("Decompression in pieces", f"Pieces of {SIZES[s]}", "s", s, None) for s in (65536, 4096, 1024)]
     + [("Compression, files of 1 MB", f"Level {n}", "c", 0, n) for n in LEVELS]
-    + [("Compression, small inputs", f"{SIZES[s]}, level {n}", "c", s, n) for n in (1, 8, 9) for s in (4096, 1024, 256, 64)]
+    + [("Compression, small inputs", f"{SIZES[s]}, level {n}", "c", s, n) for n in (1, 8, 9, 10) for s in (4096, 1024, 256, 64)]
     + [("Checksums", f"{name}, {SIZES[s]}", "k", s, k) for k, name in enumerate(("CRC-32", "Adler-32")) for s in (0, 1024, 64, -1024, -64)]
 )
+
+
+def known(data):
+    """The rows that one of these CPUs has a number for"""
+    return [row for row in ROWS if any(beside(numbers, *row[2:]) for numbers in data.values())]
 
 
 def goal(cpu, test, size, level):
@@ -95,11 +100,8 @@ def add(name, files):
 
 
 def add_files(files):
-    """Keeps the size of the output of each file. What wasn't measured stays as it is"""
+    """Keeps the size of the output of each file. What wasn't measured stays as it is, except for other levels of this library"""
     sizes, kept = {}, ROOT / "bench/smallest.tsv"
-    if kept.exists():
-        for file, size, lib, level, packed in (line.split("\t") for line in kept.read_text().splitlines()[1:]):
-            sizes[file, int(size), lib, int(level)] = int(packed)
     for raw in files:
         for line in open(raw, errors="replace"):
             r = line.rstrip("\n").split("\t")
@@ -107,6 +109,11 @@ def add_files(files):
                 if r[12] == "FAILED":
                     sys.exit(f"cpus.py: wrong output: {line}")
                 sizes[f"{r[0][1:]}/{r[7]}", int(r[10]), r[4], int(r[5])] = int(r[11])
+    own = any(lib == US for _, _, lib, _ in sizes)
+    if kept.exists():
+        for file, size, lib, level, packed in (line.split("\t") for line in kept.read_text().splitlines()[1:]):
+            if lib != US or not own:
+                sizes.setdefault((file, int(size), lib, int(level)), int(packed))
     lines = ["file\tbytes\tlibrary\tlevel\tcompressed"] + ["\t".join(map(str, (*key, sizes[key]))) for key in sorted(sizes, key=lambda key: (key[0][:3] != "s1/", key))]
     kept.write_text("\n".join(lines) + "\n")
 
@@ -225,7 +232,7 @@ def table(head, rows, left=1):
 
 def factors(data):
     rows, last = [], None
-    for group, name, test, size, level in ROWS:
+    for group, name, test, size, level in known(data):
         if group != last:
             rows.append([f"**{group}**"] + [""] * len(data))
             last = group
@@ -254,8 +261,10 @@ def all_levels(data, only=None):
 def small(data):
     """Ratio and MB/s of a few levels for small inputs, on one CPU of each kind"""
     cpus, sizes, rows = [c for c in ("zen5", "alderlake", "m4") if c in data], (64, 256, 1024, 4096), []
-    for lib, level in [(US, 1), (US, 3), (US, 8), (US, 9), ("libslz", 1), ("libdeflate+PRs", 1), ("libdeflate+PRs", 6), ("libdeflate+PRs", 12), ("zopfli", 15), ("ect", 9)]:
+    for lib, level in [(US, 1), (US, 3), (US, 8), (US, 9), (US, 10), ("libslz", 1), ("libdeflate+PRs", 1), ("libdeflate+PRs", 6), ("libdeflate+PRs", 12), ("zopfli", 15), ("ect", 9)]:
         numbers = [[data[c]["c", size].get((lib, level)) for c in cpus] for size in sizes]
+        if not any(x for them in numbers for x in them):
+            continue
         cells = [f"{x[0][1]:.2f}: " + ", ".join(mbs(speed) for speed, _ in x) if all(x) else "-" for x in numbers]
         rows.append([f"**{called(lib)}, level {level}**" if lib == US else f"{called(lib)}, level {level}"] + cells)
     return table(["Ratio: MB/s on " + ", ".join(CPUS[c][0] for c in cpus)] + [SIZES[s] for s in sizes], rows, 5)
@@ -266,24 +275,25 @@ def smallest():
     by, sizes = defaultdict(dict), {}
     for file, size, lib, level, packed in (line.split("\t") for line in (ROOT / "bench/smallest.tsv").read_text().splitlines()[1:]):
         by[file][lib, int(level)], sizes[file] = int(packed), int(size)
+    top = max(level for them in by.values() for lib, level in them if lib == US)
     rows, more = [], []
     for file, them in by.items():
-        own = min(v for (lib, _), v in them.items() if lib == US)
+        own = them[US, top]
         best, who = min((v, called(*key)) for key, v in them.items() if key[0] != US)
         more.append((own / best - 1, file.split("/")[1]))
         rows.append([file.split("/")[1], f"{sizes[file] / own:.3f}", f"{own:,}", f"{best:,}", who, f"**{more[-1][0]:+.2%}**" if own > best else f"{more[-1][0]:+.2%}"])
     larger = sorted(x for x in more if x[0] > 0)
-    # Each setting of the others that has all files, beside level 9: how much larger or smaller its output is in total
+    # Each setting of the others that has all files, beside our highest level: how much larger or smaller its output is in total
     totals = lambda key: sum(them[key] for them in by.values()) if all(key in them for them in by.values()) else None
-    own = totals((US, 9))
+    own = totals((US, top))
     others = sorted((total / own - 1, called(*key)) for key in {k for them in by.values() for k in them if k[0] != US} if (total := totals(key)))
     mean = math.exp(sum(math.log(1 + x) for x, _ in more) / len(more)) - 1
     words = f"With {len(rows) - len(larger)} of {len(rows)} files, no other library's output is smaller. On average, the output is {abs(mean):.2%} {'smaller' if mean < 0 else 'larger'} than the best of all others for each file"
     words += f", and at most {larger[-1][0]:.2%} larger ({larger[-1][1]})." if larger else "."
     smaller, rest = [x for x in others if x[0] < 0], [x for x in others if x[0] >= 0]
-    words += " In total over all files, " + (f"level 9's output is larger than that of {', '.join(f'{name} (by {-x:.2%})' for x, name in smaller)}, and smaller than that of all other settings" if smaller else "level 9's output is smaller than that of every other setting")
+    words += " In total over all files, " + (f"level {top}'s output is larger than that of {', '.join(f'{name} (by {-x:.2%})' for x, name in smaller)}, and smaller than that of all other settings" if smaller else f"level {top}'s output is smaller than that of every other setting")
     words += f", by {rest[0][0]:.2%} ({rest[0][1]}) to {rest[-1][0]:.2%} ({rest[-1][1]})." if rest else "."
-    return words + "\n\n" + table(["File", "Ratio", "zmash, level 9", "Smallest other output", "Made by", "Difference"], rows)
+    return words + "\n\n" + table(["File", "Ratio", f"zmash, level {top}", "Smallest other output", "Made by", "Difference"], rows)
 
 
 def decoding(data, size):
@@ -349,7 +359,7 @@ def grid(data, theme):
             first, last = first + " 7", last[2:]
         body += [text(at, 56, first, "middle", "bold"), text(at, 73, last, "middle", "bold"), text(at, 90, design if design not in name else kind, "middle", "soft")]
     last = None
-    for group, name, test, size, level in ROWS:
+    for group, name, test, size, level in known(data):
         if group != last:
             y += 30
             body.append(text(12, y - 8, group, kind="bold"))
@@ -406,11 +416,11 @@ def level_lines(data, theme, which):
         g.append(f'<polyline fill="none" stroke="{theme["us"]}" stroke-width="3" points="{" ".join(f"{px(r):.1f},{py(s):.1f}" for r, s, _ in own)}"/>')
         for r, s, l in own:
             g.append(f'<circle cx="{px(r):.1f}" cy="{py(s):.1f}" r="5" fill="{theme["us"]}" stroke="{theme["back"]}" stroke-width="1.5"><title>zmash -{l}: {r:.3f}, {mbs(s)} MB/s</title></circle>')
-            if l in (1, 2, 3, 4, 8, 9):
-                g.append(text(px(r) + (7 if l < 8 else 8 if l == 8 else -12), py(s) - 9, str(l), kind="bold"))
+            if l in (1, 2, 3, 4, 8, 9, 10):
+                g.append(text(px(r) + 7 + l // 8, py(s) - 9, str(l), kind="bold"))
         body.append(f'<g transform="translate({i % 2 * W} {40 + i // 2 * H})">{"".join(g)}</g>')
-    x = left
-    for color, words in ((theme["us"], "zmash, levels 1 to 9"), (theme["second"], "the best levels of all other libraries"), (theme["other"], "their other levels")):
+    x, top = left, max(l for c in which for lib, l in data[c]["c", 0] if lib == US)
+    for color, words in ((theme["us"], f"zmash, levels 1 to {top}"), (theme["second"], "the best levels of all other libraries"), (theme["other"], "their other levels")):
         body += [f'<circle cx="{x + 6}" cy="22" r="5" fill="{color}"/>', text(x + 18, 27, words)]
         x += 44 + 7.2 * len(words)
     return svg(2 * W, 40 + (len(which) + 1) // 2 * H, "Speed and size of the output of every level, zmash beside all other libraries", theme, body)
