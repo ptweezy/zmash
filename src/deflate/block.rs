@@ -153,6 +153,9 @@ impl Scratch {
     /// the static codes. There is no header if these are most likely better.
     fn choose_codes(&mut self, counts: &mut Counts, words: u32) -> [u64; 2] {
         counts[EOB] = 1;
+        // No block can have the last two of both codes, even if its counts are those of samples, and nothing is behind them.
+        counts[286..288].fill(0);
+        counts[OFFSETS + 30..][..4].fill(0);
         // If there are many tokens, a shorter header isn't worth longer codewords.
         let mut size = self.make_codes(counts, words < 8192);
         let Scratch { codes, header, runs, .. } = self;
@@ -184,6 +187,11 @@ zeroable! {
         pub(crate) offset: [u8; NUM_OFFSET],
     }
 }
+
+/// [`Stream::price`] for large segments at levels 1 and 2, where a part of the tokens and literals in a piece is enough if there are so
+/// [`MANY`]. By chance, two samples of the same data look a bit different, so it's higher than without them.
+pub(crate) const SAMPLED: u32 = 2700;
+const MANY: usize = 4096;
 
 /// The largest stored block
 pub(crate) const STORED_MAX: usize = 65535;
@@ -307,7 +315,6 @@ impl<'a, 'o> Stream<'a, 'o> {
         work: &'a mut Option<Reused<Work>>,
     ) -> Option<Stream<'a, 'o>> {
         let Work { pieces, scratch } = Reused::find(work)?;
-        let (learns, price) = (false, 900);
         let (start, written) = (out.position(), segment.from - segment.unwritten);
         (pieces[0].at, pieces[0].word) = (segment.from, 0);
         Some(Stream {
@@ -316,9 +323,9 @@ impl<'a, 'o> Stream<'a, 'o> {
             list,
             scratch,
             constants,
-            learns,
+            learns: false,
             changed: false,
-            price,
+            price: 900,
             long: false,
             any_long: false,
             least: u32::MAX,
@@ -444,14 +451,15 @@ impl<'a, 'o> Stream<'a, 'o> {
         count!(matches, maker.matches.count);
         count!(starts, 1);
         let (words, input) = (part(self.list, word..next), self.segment.input);
-        piece.rows = prof!(count, counter.count(words, input, direct, &mut piece.counts));
-        if self.learns {
-            learn(recent, &piece.counts, maker.at - piece.at);
-        }
-        piece.gain = UNKNOWN;
-        (after.at, after.word) = (maker.at, next as u32);
+        let is_all = self.waiting == 0 && maker.at == input.len();
         let (bytes, tokens) = (maker.at - piece.at, next - word + direct);
-        if self.waiting != 0 || maker.at != input.len() {
+        // A sample is enough for the codes of a large block, but not where even good codes hardly save anything.
+        let mut sample = (tokens >= MANY) & (self.price == SAMPLED) & !is_all;
+        loop {
+            piece.rows = prof!(count, counter.count(words, input, sample, &mut piece.counts));
+            if is_all {
+                break;
+            }
             piece.size = estimate(&piece.counts, nothing, self.price);
             // Looking for tables of numbers takes time, so that's only after about every second piece whose codewords have more than 3.5
             // bits for each byte, and never after the first one, which has no matches at its start. `price` is in the size of tiny ones,
@@ -460,7 +468,16 @@ impl<'a, 'o> Stream<'a, 'o> {
             if end & 0x4000 != 0 && piece.size as usize > bytes * 900 + (1 << 18) {
                 self.table = 2;
             }
+            if !sample || (piece.size as usize) / 2048 < bytes {
+                break;
+            }
+            sample = false;
         }
+        if self.learns {
+            learn(recent, &piece.counts, bytes);
+        }
+        piece.gain = UNKNOWN;
+        (after.at, after.word) = (maker.at, next as u32);
         [
             maker.is_done(),
             (if maker.matches.count <= 1 { 0 } else { bytes as u64 }) >= tokens as u64 * self.least as u64,
@@ -534,12 +551,15 @@ impl<'a, 'o> Stream<'a, 'o> {
     fn write_block(&mut self) {
         let [Piece { word, counts, .. }, Piece { word: next, .. }, ..] = &mut *self.pieces;
         let sizes = prof!(codes, self.scratch.choose_codes(counts, *next - *word));
-        self.write_as(sizes, None);
+        if !self.write_as(sizes, None) {
+            // The size came from samples, and was wrong. So the block gets stored after all.
+            self.write_as([1 << 60; 2], None);
+        }
     }
 
     /// Writes the first piece as a block that takes so many bits with the codes in memory and with the static ones, or stores it. A
-    /// maker may still have to make some of its tokens.
-    fn write_as(&mut self, [dynamic, fixed]: [u64; 2], mut maker: Option<&mut Maker>) {
+    /// maker may still have to make some of its tokens. Returns `false`, and nothing is written, if the block turns out to be too large.
+    fn write_as(&mut self, [dynamic, fixed]: [u64; 2], mut maker: Option<&mut Maker>) -> bool {
         let [Piece { at: from, word, rows, .. }, Piece { at: end, word: next, .. }, ..] = *self.pieces;
         let mut words = word as usize..next as usize;
         let done = end == self.segment.input.len();
@@ -556,14 +576,16 @@ impl<'a, 'o> Stream<'a, 'o> {
         // A decoder copies stored bytes about 20 times as fast as it decodes others, so codes have to save more than a 512th. Only the best
         // level, whose blocks come with a maker, takes what it can get.
         let least = if maker.is_none() { (end - from) as u64 / 64 } else { 0 };
-        let coded_is_less = coded + least < stored && (coded <= limit || done);
+        let most = if done { stored } else { stored.min(limit + 1) };
+        let coded_is_less = coded + least < stored && coded < most;
+        let before = self.out.bits();
         if coded_is_less || done {
             // Everything in front of this block, or this one, too
             let end = if coded_is_less { from } else { end };
             store(part(self.segment.input, self.written..end), last && !coded_is_less, self.out);
         }
         if !coded_is_less {
-            return;
+            return true;
         }
         let Scratch { codes, header, table, .. } = &mut *self.scratch;
         let table = if dynamic < fixed {
@@ -581,8 +603,16 @@ impl<'a, 'o> Stream<'a, 'o> {
             words = 0..maker.fill(self.list, 0).0;
         }
         self.out.append(table[EOB]);
-        debug_assert_eq!(self.out.position(), coded);
-        self.written = end;
+        // With counts of samples, the size was only an estimate until now.
+        let size = self.out.position();
+        debug_assert!(size == coded || maker.is_none() && self.pieces[0].counts[SAMPLES] != 0);
+        let fits = size < most;
+        if fits {
+            self.written = end;
+        } else {
+            self.out.back(before);
+        }
+        fits
     }
 
     /// Forgets the symbols of earlier streams. Whoever asks for [`lengths`](Self::lengths) has to do this when a stream begins.

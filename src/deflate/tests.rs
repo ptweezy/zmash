@@ -571,6 +571,61 @@ fn blocks_that_hardly_shrink_are_stored() {
     });
 }
 
+/// Levels 1 and 2 only count some of the tokens and literals. If the others are quite different, each one still has a codeword, and nothing
+/// gets larger than stored bytes.
+#[test]
+fn samples_that_mislead() {
+    let mut r = Random(8);
+    let mut scratch = Parts::new();
+    let mut compress = |input: &[u8], all: &[[usize; 3]], ends: &mut dyn Iterator<Item = usize>, name: &str| {
+        let mut out = vec![0; compress_bound(Format::Raw, input.len())];
+        let mut writer = BitWriter::new(&mut out);
+        let mut stream = Stream::new(input, &mut writer, &mut scratch);
+        stream.price = block::SAMPLED;
+        for end in ends.chain([input.len()]) {
+            // All matches are in the last piece.
+            let all = if end == input.len() { all } else { &[] };
+            stream.add(end, &list_of(0, all, 0)).unwrap_or_else(|_| panic!("{name}: larger than stored bytes"));
+        }
+        let n = stream.finish();
+        check(&out[..n], input, name);
+        n
+    };
+    let is_counted = |i: usize| i % 17 < 3;
+    // The first piece, which is counted as a whole, has the same bytes as the samples of the others. If these are 60 different ones, the
+    // codewords of the rest are so long that it has to be stored after all.
+    for values in [1, 60] {
+        let pieces = if cfg!(miri) { vec![4100] } else { (4090..4104).chain(16380..16390).collect() };
+        for piece in pieces {
+            for size in [2 * piece, 3 * piece + 1] {
+                let input: Vec<u8> = (0..size)
+                    .map(|i| if i < piece || is_counted(i % piece) { r.below(values) as u8 } else { r.next() as u8 })
+                    .collect();
+                let name = format!("{size} bytes, pieces of {piece}, {values} values");
+                let n = compress(&input, &[], &mut (piece..size).step_by(piece), &name);
+                // Smaller pieces are always counted as a whole.
+                assert!(values == 1 || piece < 4096 || n > size - piece, "{name}: {n}");
+            }
+        }
+    }
+    // The last symbols of both codes only come where nobody looks.
+    let mut input: Vec<u8> = (0..WINDOW_SIZE).map(|_| r.next() as u8).collect();
+    let (mut all, mut tokens) = (vec![], 0);
+    while tokens < 5000 {
+        let [len, offset] = if is_counted(tokens) || is_counted(tokens + 1) || r.below(9) != 0 {
+            [4, 100]
+        } else {
+            [MAX_MATCH, WINDOW_SIZE]
+        };
+        let at = input.len();
+        all.push([at, at + len, offset]);
+        (at..at + len).for_each(|i| input.push(input[i - offset]));
+        input.push(r.next() as u8);
+        tokens += 2 + (len == MAX_MATCH) as usize;
+    }
+    compress(&input, &all, &mut [WINDOW_SIZE].into_iter(), "matches");
+}
+
 /// The number of stored blocks is exact below 4 GB, and never too small.
 #[test]
 fn number_of_stored_blocks() {
@@ -907,8 +962,10 @@ fn history() {
             let packed = in_segments(&mut c, &input, &ends, &[], 0, &mut r);
             check(&packed, &input, &format!("level {level}, segments of {size}"));
             std::println!("level {level}, segments of {size}: {} bytes, not {whole}", packed.len());
-            // It depends on where the segments end whether the long match gets a block of its own, or one together with the rest.
-            bad |= packed.len() > whole + 60 + ends.len() * 30;
+            // It depends on where the segments end whether the long match gets a block of its own, or one together with the rest. At levels 1
+            // and 2, a block has to save more.
+            let block = if level % ALONE <= 2 { block::SAMPLED as usize / 8 } else { 60 };
+            bad |= packed.len() > whole + block + ends.len() * 30;
         }
         assert!(!bad, "level {level}");
     });

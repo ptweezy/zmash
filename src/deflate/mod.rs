@@ -561,8 +561,12 @@ impl Compressor {
         }
         let level = if cfg!(test) { self.level % ALONE } else { self.level };
         (stream.long, stream.least) = (*long, if level == 1 { *least } else { 22 });
+        let new = segment.input.len() - segment.from;
+        if level <= 2 && new > 1 << 15 {
+            stream.price = block::SAMPLED;
+        }
         // The finder for long matches keeps short segments, too. It may give them to the encoder in several pieces.
-        stream.few = level == 1 && !stream.long && !segment.known && segment.input.len() - segment.from <= batches::FEW;
+        stream.few = level == 1 && !stream.long && !segment.known && new <= batches::FEW;
         if !stream.long {
             match Finder::of(self.level, self.cpu).ok_or(NoMemory)? {
                 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]

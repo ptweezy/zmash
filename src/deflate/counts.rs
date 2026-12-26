@@ -4,25 +4,22 @@ use super::table::Table;
 use super::tables::*;
 use super::tokens::*;
 use crate::common::*;
-use core::cell::Cell;
 
-/// Counts are kept in several tables, because each one of the same thing has to wait for the one before it. It's an odd
-/// number, because numbers of 2 or 4 bytes, in which some bytes are nearly always the same, are common.
-const TABLES: usize = 3;
-/// All tables have to be cleared and added up, which isn't worth it for fewer words and literals than this.
-const MANY: usize = 2048;
+/// Tokens and literals get counted in groups of this size, of which a sample has whole ones. All of them count in the same table: with
+/// several, a token doesn't have to wait for the same one before it, but adding them up takes as long.
+const TOGETHER: usize = 3;
+/// A sample has one group out of so many tokens. That's a prime number, so in data with records, all their bytes are in it equally often.
+const STEP: usize = 17;
+/// Each symbol in a sample counts as so many. That's a bit too much, so what hardly shrinks seems to get larger.
+const WEIGHT: u32 = 6;
 /// Prices come from the symbols of about so many bytes.
 const MEMORY: usize = 1 << 16;
 
-/// Two bytes are enough, but Arm's own cores write 4 bytes to a random place in half the time.
-#[cfg(all(target_arch = "aarch64", not(target_vendor = "apple")))]
-type Count = u32;
-#[cfg(not(all(target_arch = "aarch64", not(target_vendor = "apple"))))]
-type Count = u16;
-
-/// How often each symbol of a piece comes. The numbers behind them are 0, with two exceptions: in what [`learn`] makes, the first one is
-/// how many bytes the symbols are from, and at the best level, the last one is the number of tries.
+/// How often each symbol of a piece comes. The numbers behind them are 0, with three exceptions: in what [`learn`] makes, the first one is
+/// how many bytes the symbols are from, those from [`SAMPLES`] on aren't 0 if some counts are those of samples, and at the best level, the
+/// last one is the number of tries.
 pub(crate) type Counts = [u32; SYMBOLS + 8];
+pub(crate) const SAMPLES: usize = SYMBOLS + 2;
 
 zeroable! {
     /// Memory for counting
@@ -30,83 +27,69 @@ zeroable! {
     /// Between two pieces, all of it is 0.
     pub(crate) struct Counter {
         /// For each entry of the table: how many tokens it has. The literals that aren't tokens count for the same entries.
-        entries: [[Count; ENTRIES]; TABLES],
+        entries: [u32; ENTRIES],
     }
 }
 
 impl Counter {
     #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
-        self.entries.as_flattened().iter().all(|&n| n == 0)
+        self.entries.iter().all(|&n| n == 0)
     }
 
-    /// Counts all symbols of a piece, of which so many are `literals` that aren't tokens. Returns a bit for each row of matches in
-    /// the table that is needed.
-    pub(crate) fn count(&mut self, words: &[[u8; 4]], input: &[u8], literals: usize, symbols: &mut Counts) -> u32 {
-        debug_assert!(words.len() + literals <= TABLES * u16::MAX as usize);
-        symbols.fill(0);
-        let tables = if words.len() + literals < MANY { 1 } else { TABLES };
-        let entries = Cell::from_mut(&mut self.entries).as_array_of_cells();
-        let entries: [&[Cell<Count>; ENTRIES]; TABLES] =
-            core::array::from_fn(|i| entries[i.min(tables - 1)].as_array_of_cells());
-        for (tokens, mut literals) in parts(words, input) {
-            let add = |counts: &[Cell<Count>; ENTRIES], entry: usize| {
-                counts[entry].set(counts[entry].get().wrapping_add(1));
-            };
-            let mut tokens = &tokens[HEAD..];
-            while let Some((group, rest)) = tokens.split_first_chunk::<TABLES>() {
-                tokens = rest;
-                for (token, counts) in group.iter().zip(entries) {
-                    add(counts, index(token));
-                }
+    /// Counts all symbols of a piece, or those of a `sample`, each as [`WEIGHT`]. Returns a bit for each row of matches in the table that may
+    /// be needed.
+    pub(crate) fn count(&mut self, words: &[[u8; 4]], input: &[u8], sample: bool, symbols: &mut Counts) -> u32 {
+        let (step, weight) = if sample { (STEP, WEIGHT) } else { (TOGETHER, 1) };
+        let entries = &mut self.entries;
+        // Where the next group of tokens, and of literals, begins. If that's behind the end of a part, it's in the next one.
+        let mut next = [0; 2];
+        for (tokens, literals) in parts(words, input) {
+            let tokens = &tokens[HEAD..];
+            while let Some(group) = tokens.get(next[0]..next[0] + TOGETHER) {
+                group.iter().for_each(|token| entries[index(token)] += weight);
+                next[0] += step;
             }
-            for token in tokens {
+            while let Some(token) = tokens.get(next[0]) {
                 no_unrolling();
-                add(entries[0], index(token));
+                entries[index(token)] += weight;
+                next[0] += weight as usize;
             }
-            while let Some((group, rest)) = literals.split_first_chunk::<TABLES>() {
-                literals = rest;
-                for (&byte, counts) in group.iter().zip(entries) {
-                    add(counts, byte as usize);
-                }
+            next[0] -= tokens.len();
+            while let Some(group) = literals.get(next[1]..next[1] + TOGETHER) {
+                group.iter().for_each(|&byte| entries[byte as usize] += weight);
+                next[1] += step;
             }
+            next[1] = next[1].saturating_sub(literals.len());
         }
-        self.entries[..tables].iter_mut().fold(0, |rows, entries| rows | collect(entries, symbols))
+        // A sample may not have all symbols, but each one that there can be has to get a codeword, and each row may be needed.
+        collect(entries, symbols, sample as u32)
     }
 }
 
-/// Adds the counts of one table to those of the symbols, and clears it. Returns a bit for each row of matches that it has.
+/// Moves the counts of the table to those of the symbols, and adds `one` to each. Returns a bit for each row of matches that it has, or all if
+/// `one` isn't 0.
 #[inline(never)]
-fn collect(entries: &mut [Count; ENTRIES], symbols: &mut Counts) -> u32 {
+fn collect(entries: &mut [u32; ENTRIES], symbols: &mut Counts, one: u32) -> u32 {
     let (of_symbols, of_matches) = entries.split_at_mut(MATCHES);
     let (lens, offsets) = of_symbols.split_at_mut(OFFSETS);
-    let offsets: &mut [Count; COLUMNS] = offsets.first_chunk_mut().unwrap();
-    let of_matches: &mut [[Count; COLUMNS]; ROWS] = of_matches.as_chunks_mut().0.first_chunk_mut().unwrap();
-    let mut rows = 0;
-    // The columns have a loop of their own: with both sums in one, some builds work on one number after the other.
-    for (len, row) in of_matches.iter().enumerate() {
-        let sum: Count = row.iter().sum();
-        rows |= ((sum != 0) as u32) << len;
-        lens[LENGTHS + LENGTH_SLOT[len] as usize] += sum;
-    }
-    // As a variable, the sums of the columns are in registers. In memory, each row would wait for the one before it.
-    let mut columns = *offsets;
-    let mut left = rows;
-    while left != 0 {
-        let row = &mut of_matches[left.trailing_zeros() as usize % ROWS];
-        left &= left - 1;
-        for i in 0..COLUMNS {
-            columns[i] += row[i];
+    let mut rows = one.wrapping_neg();
+    for (len, row) in of_matches.as_chunks_mut::<COLUMNS>().0.iter_mut().take(ROWS).enumerate() {
+        let sum = sum(row);
+        if sum != 0 {
+            rows |= 1 << len;
+            lens[LENGTHS + LENGTH_SLOT[len] as usize] += sum;
+            for (to, counts) in offsets.as_chunks_mut::<4>().0.iter_mut().zip(row.as_chunks_mut::<4>().0) {
+                no_unrolling();
+                *to = core::array::from_fn(|i| to[i] + counts[i]);
+                *counts = [0; 4];
+            }
         }
-        *row = [0; COLUMNS];
     }
-    *offsets = columns;
-    for (all, counts) in symbols[..SYMBOLS].as_chunks_mut::<4>().0.iter_mut().zip(of_symbols.as_chunks_mut::<4>().0) {
+    // What is behind the symbols are matches, whose counts are 0 by now.
+    for (to, counts) in symbols.as_chunks_mut::<4>().0.iter_mut().zip(entries.as_chunks_mut::<4>().0) {
         no_unrolling();
-        for i in 0..4 {
-            #[allow(clippy::unnecessary_cast)] // They have 16 bits on some CPUs.
-            (all[i] += counts[i] as u32);
-        }
+        *to = counts.map(|n| n + one);
         *counts = [0; 4];
     }
     rows
@@ -144,14 +127,13 @@ pub(crate) fn sum(mut counts: &[u32]) -> u32 {
     sums.iter().fold(0, |all, sum| all.wrapping_add(*sum))
 }
 
-/// Adds some more counts.
+/// Adds some more counts. Their number is a multiple of 4.
 #[inline(always)]
 pub(crate) fn add_all(to: &mut [u32], counts: &[u32]) {
-    for (all, counts) in to.as_chunks_mut::<8>().0.iter_mut().zip(counts.as_chunks::<8>().0) {
+    for (all, counts) in to.as_chunks_mut::<4>().0.iter_mut().zip(counts.as_chunks::<4>().0) {
         no_unrolling();
-        for i in 0..8 {
-            all[i] += counts[i];
-        }
+        // This way, the compiler makes a vector of them, even if it doesn't know that the two never overlap.
+        *all = core::array::from_fn(|i| all[i] + counts[i]);
     }
 }
 
