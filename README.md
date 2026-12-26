@@ -15,7 +15,7 @@ A DEFLATE, zlib and gzip library in Rust.
 Speed and output size of every level with files of 1 MB. Higher is faster, further to the right is smaller, and the scale for the speed is logarithmic.
 
 <!-- cpus.py levels -->
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/levels-dark.svg"><img alt="Speed and ratio of every level of zmash and other libraries, with a chart for each CPU" src="docs/levels.svg"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ptweezy/zmash/main/docs/levels-dark.svg"><img alt="Speed and ratio of every level of zmash and other libraries, with a chart for each CPU" src="docs/levels.svg"></picture>
 <!-- end -->
 
 "libdeflate + PRs" is libdeflate with all open pull requests that make it faster, which no release has.

@@ -469,8 +469,8 @@ def both(data):
     return [("x86", "x86-64", {c: d for c, d in data.items() if c not in arm}), ("arm", "64-bit ARM", {c: data[c] for c in arm})]
 
 
-def picture(name, words, up=""):
-    return f'<picture><source media="(prefers-color-scheme: dark)" srcset="{up}{name}-dark.svg"><img alt="{words}" src="{up}{name}.svg"></picture>'
+def picture(name, words, up="", dark=None):
+    return f'<picture><source media="(prefers-color-scheme: dark)" srcset="{dark or up}{name}-dark.svg"><img alt="{words}" src="{up}{name}.svg"></picture>'
 
 
 def fill(path, parts):
@@ -512,7 +512,8 @@ def main():
         "level table": all_levels(data), "smallest": smallest(), "decoding table": decoding(data, 0), "small decoding table": "\n\n".join(f"{SIZES[s]}:\n\n{decoding(data, s)}" for s in (64, 1024, 4096)), "machines": machines(data),
     }  # fmt: skip
     fill(ROOT / "RESULTS.md", parts)
-    fill(ROOT / "README.md", {"levels": picture("levels", lines_words, "docs/")})
+    # crates.io shows the README, too, and there, the address of a picture for dark mode has to be complete.
+    fill(ROOT / "README.md", {"levels": picture("levels", lines_words, "docs/", "https://raw.githubusercontent.com/ptweezy/zmash/main/docs/")})
 
 
 main()
