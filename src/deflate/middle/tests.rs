@@ -301,14 +301,19 @@ fn steps_are_matches() {
     }
 }
 
-/// The level above these, in inputs of a single group: it knows nearly all nearest matches, and its way is the cheapest one.
+/// The level above these knows nearly all nearest matches, whichever lengths have tables. In inputs of a single group, its way is the
+/// cheapest one.
 #[test]
 fn passes_find_the_cheapest_way() {
     let (mut work, mut memory) = (Passes::new().unwrap(), Parts::new());
     let (mut all, mut missing, mut wrong) = (0, 0, 0);
     for seed in 0..if cfg!(miri) { 1 } else { 60 } {
         let mut r = Random::new(seed);
-        let len = if cfg!(miri) { 300 } else { r.size(4096).max(1) };
+        let len = match seed % 8 {
+            _ if cfg!(miri) => 300,
+            7 => 16_384 + r.below(16_384),
+            _ => r.size(4096).max(1),
+        };
         let mut input = some_input(&mut r, len);
         input.truncate(len);
         // Strings go on with zeros behind the end.
@@ -334,6 +339,9 @@ fn passes_find_the_cheapest_way() {
                     wrong += !is_match as usize;
                     near[at][n] = if at + n > len { 0 } else { found };
                 }
+            }
+            if len > 4096 {
+                return;
             }
             // Longer matches make it cheaper, so then this is only the most that it can cost.
             let price = |symbol: usize| work.prices[symbol] as i32;

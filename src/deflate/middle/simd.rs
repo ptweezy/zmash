@@ -253,8 +253,8 @@ pub(super) trait Simd: Copy + Into<Cpu> {
     /// `a + b`, but at most 65535
     fn plus_16(self, a: Self::V, b: Self::V) -> Self::V;
 
-    /// Puts a number in front of three others in a set. The last one gets lost, or the first one if the new one is above it by up to
-    /// 32768. Returns the least of the differences to all four - 1, or 65535 for more.
+    /// Puts a number in front of the first three of a set, and the last one gets lost. Returns the least of the differences to all four
+    /// that were there - 1, or 65535 for more.
     fn push(self, set: &mut [u32; 4], new: u32) -> u16;
     /// Prices from a table for 16 numbers below 32, times 16. There are 16 numbers of 16 bits in one register, or in two.
     fn prices(self, table: &[u8; 32], x: &[u8; 16]) -> [Self::V; 2];
@@ -265,12 +265,6 @@ pub(super) trait Simd: Copy + Into<Cpu> {
     /// Puts one number in front of 16 others. The last one gets lost.
     fn pushed_16(self, x: [Self::V; 2], one: Self::V) -> [Self::V; 2];
 }
-
-/// Where the bytes of a set come from when a new number gets into it. Those of the new one have numbers of their own.
-const PUSHED: [[u8; 16]; 2] = {
-    let [a, b, c, d] = if cfg!(target_arch = "aarch64") { [16, 17, 18, 19] } else { [128; 4] };
-    [[a, b, c, d, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], [a, b, c, d, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]]
-};
 
 /// So many entries of a list from `at` on
 #[inline(always)]
@@ -464,9 +458,8 @@ mod avx2 {
     fn row_16(from: &[u16; 16], _part: usize) -> V { load256(from) }
     fn plus_16(a: V, b: V) -> V { _mm256_adds_epu16(a, b) }
     fn push(set: &mut [u32; 4], new: u32) -> u16 {
-        let order = load128(&PUSHED[(new.wrapping_sub(set[0]) <= 1 << 15) as usize]);
         let (old, new) = (load128(set), _mm_cvtsi32_si128(new as i32));
-        store128(set, _mm_or_si128(_mm_shuffle_epi8(old, order), new));
+        store128(set, _mm_or_si128(_mm_slli_si128::<4>(old), new));
         let by = distances(old, _mm_shuffle_epi32::<0>(new));
         _mm_cvtsi128_si32(_mm_minpos_epu16(_mm_packus_epi32(by, by))) as u16
     }
@@ -621,11 +614,8 @@ mod neon {
     fn row_16(from: &[u16; 16], part: usize) -> V { load128(&from.as_chunks::<8>().0[part % 2]) }
     fn plus_16(x: V, y: V) -> V { self::b(vqaddq_u16(u(x), u(y))) }
     fn push(set: &mut [u32; 4], new: u32) -> u16 {
-        let order = load128(&PUSHED[(new.wrapping_sub(set[0]) <= 1 << 15) as usize]);
         let (old, new) = (load128_32(set), vdupq_n_u32(new));
-        // Numbers from 16 on belong to the second register.
-        let both = uint8x16x2_t(vreinterpretq_u8_u32(old), vreinterpretq_u8_u32(new));
-        store128_32(set, vreinterpretq_u32_u8(vqtbl2q_u8(both, order)));
+        store128_32(set, vextq_u32::<3>(new, old));
         vminv_u16(distances(old, new))
     }
     fn prices(table: &[u8; 32], x: &[u8; 16]) -> [V; 2] {
@@ -856,7 +846,7 @@ pub(super) mod loops {
         fn push(self, set: &mut [u32; 4], new: u32) -> u16 {
             let [a, b, c, d] = *set;
             let by = [a, b, c, d].map(|old| new.wrapping_sub(old).wrapping_sub(1).min(0xffff) as u16);
-            *set = if new.wrapping_sub(a) <= 1 << 15 { [new, b, c, d] } else { [new, a, b, c] };
+            *set = [new, a, b, c];
             by.into_iter().min().unwrap()
         }
         fn prices(self, table: &[u8; 32], x: &[u8; 16]) -> [V; 2] {

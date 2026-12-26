@@ -75,7 +75,6 @@ simd! {
                 // This isn't a variable, because the compiler would write down each pass on its own.
                 work.passes = PASSES;
                 while work.passes > 0 {
-                    no_unrolling();
                     let mut at = 0;
                     // An empty segment also needs a block.
                     loop {
@@ -124,17 +123,20 @@ impl Passes {
     /// bytes, and a bit from how often each one comes.
     #[inline(always)]
     fn guess(&mut self, input: &[u8]) {
-        self.counts.fill(0);
+        for count in &mut self.counts {
+            no_unrolling();
+            *count = 1;
+        }
+        let mut some = 0;
         for &byte in &input[..input.len().min(GROUP)] {
             no_unrolling();
             let count = &mut self.counts[byte as usize];
-            *count = (*count).max(512) + 2;
+            some += (*count == 1) as u32 * 8;
+            *count = (*count).max(513) + 2;
         }
-        let mut some = 0;
-        for (i, count) in self.counts.iter_mut().enumerate() {
+        for count in &mut self.counts[EOB..] {
             no_unrolling();
-            some += (*count).min(8);
-            *count = if i < EOB { *count | 1 } else { some };
+            *count = some;
         }
     }
 

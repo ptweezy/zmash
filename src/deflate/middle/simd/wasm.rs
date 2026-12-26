@@ -131,9 +131,8 @@ fn mixed(x: V, y: V) -> [V; 2] { zipped(x, y) }
 fn row_16(from: &[u16; 16], part: usize) -> V { load128(&from.as_chunks::<8>().0[part % 2]) }
 fn plus_16(x: V, y: V) -> V { u16x8_add_sat(x, y) }
 fn push(set: &mut [u32; 4], new: u32) -> u16 {
-    let order = load128(&PUSHED[(new.wrapping_sub(set[0]) <= 1 << 15) as usize]);
     let (old, new) = (load128(set), u32x4_splat(new));
-    store128(set, u32x4_shuffle::<0, 5, 6, 7>(new, u8x16_swizzle(old, order)));
+    store128(set, u32x4_shuffle::<0, 4, 5, 6>(new, old));
     let by = u32x4_min(u32x4_add(new, v128_not(old)), u32x4_splat(0xffff));
     least(u16x8_narrow_i32x4(by, by))
 }

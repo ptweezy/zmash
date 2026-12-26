@@ -19,6 +19,10 @@ const TABLES: usize = LONGEST;
 pub(super) const COLUMNS: usize = TABLES - (MIN_MATCH - 1) + 1;
 /// Each table has up to 2^SETS sets of four entries.
 pub(super) const SETS: u32 = 15;
+/// The lengths that have tables, a bit for each length - 1: all but 12 and 14, and in short inputs, only 3, 4, 5, 7, 10, 13 and 16. In
+/// binary tables, 13 or 15 bytes of a record often come again, because one with 16 begins with a counter.
+const MANY: u32 = 0b1101_0111_1111_1100;
+const FEW: u32 = 0b1001_0010_0101_1100;
 /// The most positions of a region
 pub(super) const REGION: usize = 1 << 17;
 /// So many bytes in front of a region stay there. Strings that begin in the last few of them end in the region, so they get into the
@@ -31,7 +35,7 @@ const FACTOR: u32 = 0x93d7_65dd;
 /// So many places with the same string are compared.
 const WALK: u32 = 32;
 /// The set of a position gets into the cache while the last ones in front of it are looked up, which are so many.
-const SOON: usize = 32;
+const SOON: usize = 64;
 /// Symbols for so many positions are made at once.
 const BOTH: usize = 2 * ROWS;
 
@@ -53,7 +57,7 @@ zeroable! {
         pub(super) long: [u16; REGION],
         /// The symbols of all offsets below, those of each position together: see [`symbols_at`](Rows::symbols_at)
         symbols: [[u8; 16]; REGION],
-        /// How far away the nearest match with the length of each table is for each position - 1, or a larger number if there is none.
+        /// How far away the nearest match with each length is for each position - 1, or a larger number if there is none.
         /// That of the last table also has those of the positions in front of the region. Behind it are the longest matches.
         pub(super) near: [Near; TABLES + 1],
         tables: [Table; TABLES],
@@ -89,6 +93,26 @@ simd! {
             let set = &mut table[(value >> down) as usize % (1 << SETS)];
             // Without the hint, the compiler adds this up once more for the comparison with the first entry.
             near[i] = cpu.push(set, hidden((value << PLACE).wrapping_add(first).wrapping_add(i as u32)));
+        }
+    }
+}
+
+/// Improves the lists of all lengths but the first and the last one, and fills in those without a table. If the nearest match with one
+/// byte less is equally far away for a position and for the next one, it's this one. Otherwise, this takes the nearest one of the next
+/// table.
+#[inline(always)]
+fn fill_in(near: &mut [Near; TABLES + 1], tables: u32, size: usize) {
+    for k in MIN_MATCH..TABLES - 1 {
+        no_unrolling();
+        let next = k + (tables >> k).trailing_zeros() as usize;
+        for i in (0..size).step_by(16) {
+            no_unrolling();
+            let list = |k: usize, i: usize| -> [u16; 16] {
+                *near[k % TABLES][WINDOW_SIZE + i % REGION..].first_chunk().unwrap()
+            };
+            let (here, behind, more) = (list(k - 1, i), list(k - 1, i + 1), list(next, i));
+            let new: [u16; 16] = core::array::from_fn(|i| if here[i] == behind[i] { here[i] } else { more[i] });
+            *near[k][WINDOW_SIZE + i % REGION..].first_chunk_mut().unwrap() = new;
         }
     }
 }
@@ -141,26 +165,29 @@ impl Rows {
         known: bool,
     ) -> usize {
         let Rows { bytes, hash, tables, near, .. } = self;
-        let rest = input.get(from..).unwrap_or_default();
+        let rest = &input[from.min(input.len())..];
         let size = rest.len().min(REGION);
         bytes[FRONT..][..size].copy_from_slice(&rest[..size]);
         bytes[FRONT + size..][..32].fill(0);
         hash[..FRONT + size].fill(0);
         let hash = hash.first_chunk_mut().unwrap();
+        let which = if bits < 13 { FEW } else { MANY };
         for (k, (table, near)) in tables.iter_mut().zip(near.iter_mut()).enumerate() {
             no_unrolling();
-            if from == 0 && k > 1 {
-                table[..1 << (bits % 16)].fill([0; 4]);
+            let has = which >> k & 1 == 1;
+            if from == 0 && has {
+                table.as_flattened_mut()[..4 << (bits % 16)].fill(0);
             }
             let bytes = bytes[k..].first_chunk().unwrap();
             let end = FRONT + size;
             // So many strings in front of the region had too few bytes until now.
-            let start = if k < 2 { end } else { FRONT - k.min(from) };
+            let start = if has { FRONT - k.min(from) } else { end };
             let to = near[WINDOW_SIZE - FRONT..].first_chunk_mut().unwrap();
             prof!(look_up, look_up(cpu.into(), table, bits, hash, start, end, bytes, *first, to));
         }
         *first = first.wrapping_add(size as u32);
         if !known {
+            fill_in(&mut self.near, which, size);
             prof!(longs, self.long(input, from, size));
             prof!(offsets, symbols(cpu, &self.near, size, &mut self.list, &mut self.symbols));
         }
