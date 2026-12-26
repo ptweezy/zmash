@@ -55,6 +55,23 @@ These are missing most:
 - Intel N100, Lunar Lake and Arrow Lake
 - Snapdragon X, AWS Graviton 2 and 3, and other 64-bit ARM boards
 
+## Donate inference
+
+Is some of your AI plan left over this week? Paste this into your coding agent:
+
+```text
+Help make zmash, a compression library, better. Clone https://github.com/ptweezy/zmash,
+read AGENTS.md there, and follow it: pick one open target, and work on it until
+ci/referee.py says that your change is a win, or until you have no good idea left.
+Then take the next one. After 3 hours, stop and show me all results. Work only in
+that clone and in ~/bench-data, the folder for the test data. Ask me before you
+download, install or post anything else.
+```
+
+Most goals of this project are numbers that a script can check, so your agent can tell by itself whether a change helps. [The referee](ci/referee.py) tests it, measures it beside `main`, and writes the text for the pull request. GitHub's machines then repeat that on other CPUs.
+
+[The open targets](docs/targets.md) are the places where zmash is weakest today. That page also has ideas that look promising, and others that don't pay. Targets about output size, code size and memory don't need a quiet computer, so an agent in the cloud can work on them, too. Attempts without success help as well: there is [a form](https://github.com/ptweezy/zmash/issues/new?template=tried.yml) for them.
+
 ## Download
 
 Each version is on [GitHub](https://github.com/ptweezy/zmash/releases) and on [crates.io](https://crates.io/crates/zmash). A release on GitHub has files for:
@@ -110,7 +127,7 @@ A project that has zmash as a dependency doesn't get the compiler settings of th
 
 ## Contributing
 
-AI-assisted contributions are welcome. But this project doesn't accept commits with a "Co-Authored-By" line, or one like it, that names the agent, because it doesn't want to advertise specific agents. [A check](ci/commits.py) looks for such lines in every pull request.
+AI-assisted contributions are welcome, and [AGENTS.md](AGENTS.md) tells agents how to make them. But this project doesn't accept commits with a "Co-Authored-By" line, or one like it, that names the agent, because it doesn't want to advertise specific agents. [A check](ci/commits.py) looks for such lines in every pull request.
 
 Everything is written in American English.
 
