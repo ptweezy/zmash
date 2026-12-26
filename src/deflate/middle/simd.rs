@@ -632,12 +632,14 @@ mod neon {
     fn row_16(from: &[u16; 16], part: usize) -> V { load128(&from.as_chunks::<8>().0[part % 2]) }
     fn plus_16(x: V, y: V) -> V { self::b(vqaddq_u16(u(x), u(y))) }
     fn push(table: &mut Table, down: u32, hash: &[u32; 4], first: u32) -> [u16; 4] {
+        // Behind the load of the vector, the compiler would get these out of it, which takes longer than two loads.
+        let values = hash.map(crate::cpu::hidden);
         let places = vaddq_u32(vdupq_n_u32(first), load128_32(&[0, 1, 2, 3]));
         let new = vaddq_u32(vshlq_n_u32::<{ PLACE as i32 }>(load128_32(hash)), places);
         let new = [vdupq_laneq_u32::<0>(new), vdupq_laneq_u32::<1>(new), vdupq_laneq_u32::<2>(new), vdupq_laneq_u32::<3>(new)];
         let mut by = new;
         for k in 0..4 {
-            let set = set_of(table, down, hash[k]);
+            let set = set_of(table, down, values[k]);
             let old = load128_32(set);
             store128_32(set, vextq_u32::<3>(new[k], old));
             by[k] = vsubq_u32(new[k], old);
