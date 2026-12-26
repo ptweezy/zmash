@@ -7,7 +7,7 @@
 
 For a new version: run cpus.sh on every machine, add its numbers, run this again. "What to improve next" then has a new order.
 """
-import math, re, sys
+import math, re, statistics, sys
 from collections import defaultdict
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -67,9 +67,9 @@ def goal(cpu, test, size, level):
 
 
 def add(name, files):
-    """Adds up the lines of cpus.sh. The ones for single files of the test data aren't kept. What wasn't measured stays as it is, so the
-    slowest of the other libraries don't have to be timed again for each version of this one"""
-    sums, cpu = defaultdict(lambda: [0, 0, 0]), ""
+    """Adds up the lines of cpus.sh, with the median time of all processes that did the same. The ones for single files of the test data aren't
+    kept. What wasn't measured stays as it is, so the slowest of the other libraries don't have to be timed again for each version of this one"""
+    same, sums, cpu = defaultdict(list), defaultdict(lambda: [0, 0, 0]), ""
     for file in files:
         for line in open(file, errors="replace"):
             r = line.rstrip("\n").split("\t")
@@ -81,9 +81,12 @@ def add(name, files):
             if r[12] == "FAILED":
                 sys.exit(f"cpus.py: wrong output: {line}")
             # In pieces, what counts is their size, which is behind the s. The files are whole.
-            x = sums[r[0][0], int(r[0][1:] or r[8]), r[4], int(r[5])]
-            for i, value in enumerate((int(r[10]), int(r[11]), float(r[12]))):
-                x[i] += value
+            key = r[0][0], int(r[0][1:] or r[8]), r[4], int(r[5])
+            same[key, *r[2:12]].append(float(r[12]))
+    # Several processes do the same. If the system stops one of them for a moment, that doesn't change the median.
+    for (key, *_, size, packed), times in same.items():
+        for i, value in enumerate((int(size), int(packed), statistics.median(times))):
+            sums[key][i] += value
     if not sums:
         sys.exit("cpus.py: no numbers in " + " ".join(files))
     if (DATA / f"{name}.tsv").exists():

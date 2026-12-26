@@ -43,32 +43,32 @@ Higher is faster, and further to the right is smaller output. The scale for the 
 <!-- cpus.py level table -->
 | MB/s | Ratio | Ryzen 7 9800X3D | EPYC 9V74 | Core i5-12400T | Xeon 6975P-C | Apple M4 | Neoverse N2 | Cortex-A76 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| libslz, level 1 | 1.892 | 910 | 599 | 709 | 638 | 900 | 644 | 365 |
-| ISA-L, level 0 | 2.153 | 891 | 564 | 643 | 602 | 525 | 419 | 231 |
-| zlib-ng, level 1 | 2.429 | 403 | 269 | 290 | 270 | 385 | 295 | 175 |
-| ISA-L, level 1 | 2.450 | 888 | 571 | 664 | 653 | 378 | 244 | 131 |
-| libdeflate + PRs, level 1 | 2.490 | 912 | 579 | 693 | 649 | 826 | 552 | 297 |
-| **zmash, level 1** | 2.510 | **1,208** | **709** | **851** | **802** | **1,207** | **557** | **313** |
-| ISA-L, level 3 | 2.537 | 542 | 308 | 324 | 464 | 234 | 146 | 79 |
-| **zmash, level 2** | 2.624 | **1,047** | **528** | **736** | **692** | **1,030** | **487** | **273** |
-| libdeflate + PRs, level 2 | 2.677 | 258 | 174 | 186 | 184 | 252 | 170 | 99 |
-| **zmash, level 3** | 2.743 | **800** | **462** | **557** | **527** | **807** | **363** | **205** |
-| zlib, level 6 | 2.780 | 44 | 28 | 33 | 31 | 48 | 34 | 20 |
-| libdeflate + PRs, level 5 | 2.782 | 196 | 132 | 137 | 134 | 189 | 126 | 72 |
-| libdeflate + PRs, level 6 | 2.813 | 173 | 117 | 120 | 115 | 164 | 111 | 63 |
-| libdeflate + PRs, level 7 | 2.827 | 142 | 96 | 101 | 97 | 130 | 91 | 52 |
-| libdeflate + PRs, level 9 | 2.844 | 87 | 55 | 60 | 56 | 75 | 55 | 31 |
-| **zmash, level 4** | 2.845 | **479** | **287** | **323** | **308** | **416** | **184** | **105** |
-| **zmash, level 5** | 2.858 | **414** | **244** | **277** | **262** | **353** | **152** | **87** |
-| **zmash, level 6** | 2.875 | **372** | **217** | **245** | **230** | **307** | **131** | **76** |
-| **zmash, level 7** | 2.883 | **302** | **177** | **197** | **187** | **244** | **101** | **59** |
-| **zmash, level 8** | 2.890 | **239** | **140** | **151** | **147** | **192** | **77** | **46** |
-| libdeflate + PRs, level 10 | 2.928 | 31 | 20 | 20 | 20 | 32 | 20 | 10 |
-| libdeflate + PRs, level 12 | 2.934 | 19 | 12 | 12 | 12 | 19 | 11 | 6.0 |
-| **zmash, level 9** | 2.936 | **38** | - | **22** | - | **35** | - | **8.0** |
+| libslz, level 1 | 1.892 | 925 | 554 | 709 | 645 | 936 | 641 | 363 |
+| ISA-L, level 0 | 2.153 | 891 | 526 | 643 | 602 | 542 | 418 | 230 |
+| zlib-ng, level 1 | 2.429 | 403 | 252 | 290 | 271 | 401 | 292 | 174 |
+| ISA-L, level 1 | 2.450 | 888 | 531 | 663 | 652 | 392 | 244 | 131 |
+| libdeflate + PRs, level 1 | 2.490 | 914 | 542 | 689 | 647 | 855 | 550 | 295 |
+| **zmash, level 1** | 2.510 | **1,209** | **663** | **851** | **802** | **1,232** | **548** | **312** |
+| ISA-L, level 3 | 2.537 | 544 | 288 | 324 | 459 | 242 | 146 | 79 |
+| **zmash, level 2** | 2.624 | **1,046** | **574** | **736** | **692** | **1,047** | **478** | **272** |
+| libdeflate + PRs, level 2 | 2.677 | 259 | 163 | 189 | 184 | 262 | 170 | 98 |
+| **zmash, level 3** | 2.743 | **801** | **431** | **557** | **525** | **819** | **357** | **203** |
+| zlib, level 6 | 2.780 | 44 | 26 | 33 | 31 | 51 | 34 | 20 |
+| libdeflate + PRs, level 5 | 2.782 | 195 | 123 | 139 | 134 | 196 | 126 | 72 |
+| libdeflate + PRs, level 6 | 2.813 | 172 | 108 | 121 | 116 | 171 | 111 | 63 |
+| libdeflate + PRs, level 7 | 2.827 | 140 | 89 | 102 | 98 | 136 | 91 | 53 |
+| libdeflate + PRs, level 9 | 2.844 | 86 | 51 | 61 | 56 | 78 | 55 | 31 |
+| **zmash, level 4** | 2.845 | **479** | **268** | **322** | **309** | **426** | **182** | **104** |
+| **zmash, level 5** | 2.858 | **413** | **229** | **276** | **263** | **363** | **151** | **87** |
+| **zmash, level 6** | 2.875 | **372** | **205** | **245** | **232** | **316** | **130** | **75** |
+| **zmash, level 7** | 2.883 | **302** | **164** | **198** | **186** | **252** | **101** | **59** |
+| **zmash, level 8** | 2.890 | **237** | **130** | **155** | **148** | **199** | **78** | **46** |
+| libdeflate + PRs, level 10 | 2.928 | 31 | 19 | 20 | 20 | 33 | 20 | 10 |
+| libdeflate + PRs, level 12 | 2.934 | 19 | 11 | 13 | 12 | 20 | 11 | 6.0 |
+| **zmash, level 9** | 2.936 | **37** | **18** | **23** | **21** | **39** | **17** | **8.3** |
 | Zopfli, level 15 | 2.940 | 0.51 | 0.33 | 0.36 | 0.33 | 0.54 | 0.33 | 0.17 |
 | ECT, level 9 | 2.943 | 0.92 | 0.62 | 0.61 | 0.58 | 0.77 | 0.60 | 0.28 |
-| **zmash, level 10** | 2.947 | **3.0** | **1.9** | **2.1** | **1.9** | **3.4** | **1.7** | **1.0** |
+| **zmash, level 10** | 2.947 | **3.0** | **1.8** | **2.1** | **2.0** | **3.4** | **1.8** | **1.0** |
 <!-- end -->
 
 The ratios are those on the first CPU that has the level. On ARM, those of ISA-L and of levels 1 to 3 of zmash differ by up to 1.5%, because they have other code there. ECT gets to 2.946 with its strongest settings (-30250), at 0.03 MB/s. The results have [the smallest output for each file](../RESULTS.md#smallest-output).
@@ -78,12 +78,12 @@ The ratios are those on the first CPU that has the level. On ARM, those of ISA-L
 <!-- cpus.py decoding table -->
 | MB/s | Ryzen 7 9800X3D | EPYC 9V74 | Core i5-12400T | Xeon 6975P-C | Apple M4 | Neoverse N2 | Cortex-A76 |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **zmash** | **2,725** | **1,561** | **2,016** | **1,898** | **3,181** | **1,240** | **724** |
-| libdeflate + PRs | 1,680 | 1,111 | 1,130 | 1,183 | 2,173 | 1,131 | 717 |
-| libdeflate | 1,420 | 1,009 | 1,145 | 1,089 | 1,498 | 1,132 | 718 |
-| zlib-ng | 1,236 | 894 | 958 | 893 | 1,316 | 965 | 563 |
-| ISA-L | 1,331 | 949 | 982 | 921 | 427 | 463 | 276 |
-| zlib | 600 | 434 | 449 | 419 | 588 | 471 | 283 |
+| **zmash** | **2,705** | **1,400** | **1,990** | **1,896** | **3,102** | **1,245** | **722** |
+| libdeflate + PRs | 1,666 | 992 | 1,129 | 1,178 | 2,100 | 1,129 | 716 |
+| libdeflate | 1,420 | 905 | 1,143 | 1,085 | 1,446 | 1,129 | 717 |
+| zlib-ng | 1,230 | 805 | 951 | 890 | 1,272 | 962 | 562 |
+| ISA-L | 1,326 | 853 | 982 | 920 | 417 | 462 | 276 |
+| zlib | 596 | 390 | 446 | 418 | 562 | 469 | 282 |
 <!-- end -->
 
 ## How the numbers are made
@@ -97,6 +97,7 @@ The ratios are those on the first CPU that has the level. On ARM, those of ISA-L
 | EPYC 7763 | Zen 3 | server | AVX2 |
 | Core i5-12400T | Alder Lake | desktop | AVX2 |
 | Xeon 6975P-C | Granite Rapids | server | AVX-512 |
+| Xeon 8573C | Emerald Rapids | server | AVX-512 |
 | Core i7-8700B | Coffee Lake | Mac mini | AVX2 |
 | Apple M4 | M4 | Mac mini | NEON |
 | Apple M1 | M1 | MacBook Air | NEON |
@@ -107,6 +108,8 @@ The ratios are those on the first CPU that has the level. On ARM, those of ISA-L
 <!-- end -->
 
 The servers and the i7-8700B are GitHub's machines. Others may use them at the same time, so their numbers can vary by a few percent. The rest are machines of our own, where no other measurement, build or test runs meanwhile.
+
+The memory that a process gets from the system can change its speed, on a Cortex-A72 by up to 15%. So four processes do each test, one after the other, and 16 for decompression on the Cortex-A72. What counts is their median.
 
 **Other libraries** are built from the newest commit of each ([bench/setup.sh](../bench/setup.sh) lists them), for the CPU at hand (`-march=native`, or `-mcpu=native` on ARM), with clang, or with gcc where clang can't build them, and on a Cortex-A72: libdeflate, ISA-L, zlib-ng, zlib-rs, zlib, Cloudflare zlib, Chromium zlib, miniz_oxide, libslz, Intel QPL (software path), 7-Zip, Zopfli and ECT. A first comparison that picks the fastest ones also has miniz, zultra, klauspost/compress, Wuffs, zune-inflate, fdeflate, dougallj's zlib, AOCL-Compression, Apple's zlib and libcompression, crc32fast, simd-adler32 and crc-fast.
 
@@ -176,15 +179,15 @@ Small inputs have a match finder of their own at levels 1 to 8, on all CPUs and 
 <!-- cpus.py small table -->
 | Ratio: MB/s on Ryzen 7 9800X3D, Core i5-12400T, Apple M4 | 64 bytes | 256 bytes | 1 KB | 4 KB |
 |---|---|---|---|---|
-| **zmash, level 1** | 1.18: 358, 290, 423 | 1.37: 584, 443, 613 | 1.53: 1,112, 820, 1,207 | 1.71: 1,204, 833, 1,351 |
-| **zmash, level 3** | 1.18: 379, 302, 430 | 1.54: 232, 149, 251 | 1.94: 326, 225, 362 | 2.19: 600, 414, 673 |
-| **zmash, level 8** | 1.18: 383, 299, 427 | 1.54: 228, 149, 249 | 1.94: 327, 226, 364 | 2.22: 205, 139, 202 |
-| **zmash, level 9** | 1.18: 12, 8.1, 13 | 1.55: 24, 16, 26 | 1.95: 33, 21, 34 | 2.24: 36, 22, 37 |
-| **zmash, level 10** | 1.19: 0.68, 0.49, 0.77 | 1.57: 0.78, 0.56, 0.88 | 1.97: 1.6, 1.1, 1.7 | 2.26: 2.6, 1.9, 2.9 |
-| libslz, level 1 | 1.12: 169, 65, 75 | 1.31: 445, 214, 250 | 1.46: 775, 497, 556 | 1.52: 979, 732, 878 |
-| libdeflate + PRs, level 1 | 1.18: 168, 120, 154 | 1.50: 210, 160, 208 | 1.84: 401, 308, 392 | 2.07: 630, 479, 584 |
-| libdeflate + PRs, level 6 | 1.17: 38, 16, 15 | 1.52: 95, 47, 48 | 1.90: 161, 95, 117 | 2.20: 191, 125, 192 |
-| libdeflate + PRs, level 12 | 1.18: 12, 6.1, 6.6 | 1.53: 26, 15, 18 | 1.92: 34, 21, 31 | 2.24: 28, 18, 29 |
+| **zmash, level 1** | 1.18: 356, 289, 423 | 1.37: 582, 436, 611 | 1.53: 1,083, 813, 1,204 | 1.71: 1,184, 812, 1,369 |
+| **zmash, level 3** | 1.18: 374, 296, 426 | 1.54: 217, 151, 249 | 1.94: 316, 225, 360 | 2.19: 591, 411, 685 |
+| **zmash, level 8** | 1.18: 381, 300, 429 | 1.54: 215, 150, 253 | 1.94: 315, 223, 365 | 2.22: 203, 138, 206 |
+| **zmash, level 9** | 1.18: 13, 8.9, 14 | 1.55: 25, 17, 28 | 1.95: 32, 23, 37 | 2.24: 35, 24, 40 |
+| **zmash, level 10** | 1.19: 0.70, 0.49, 0.79 | 1.57: 0.79, 0.57, 0.89 | 1.97: 1.6, 1.1, 1.7 | 2.26: 2.7, 1.9, 2.9 |
+| libslz, level 1 | 1.12: 167, 64, 73 | 1.31: 439, 213, 252 | 1.46: 758, 488, 569 | 1.52: 1,003, 723, 903 |
+| libdeflate + PRs, level 1 | 1.18: 170, 119, 157 | 1.50: 207, 158, 209 | 1.84: 399, 306, 393 | 2.07: 628, 476, 602 |
+| libdeflate + PRs, level 6 | 1.17: 38, 16, 15 | 1.52: 93, 47, 48 | 1.90: 160, 94, 119 | 2.20: 184, 124, 185 |
+| libdeflate + PRs, level 12 | 1.18: 12, 6.1, 6.9 | 1.53: 26, 15, 18 | 1.92: 34, 21, 31 | 2.24: 28, 18, 29 |
 | Zopfli, level 15 | 1.19: 0.05, 0.03, 0.04 | 1.55: 0.04, 0.03, 0.04 | 1.96: 0.03, 0.02, 0.03 | 2.26: 0.12, 0.08, 0.12 |
 | ECT, level 9 | 1.18: 9.5, 4.0, 6.3 | 1.56: 0.22, 0.15, 0.20 | 1.97: 0.35, 0.24, 0.33 | 2.26: 0.67, 0.43, 0.59 |
 <!-- end -->

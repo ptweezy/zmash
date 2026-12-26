@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # cpus.sh [compress|decompress|pieces|checksums|smallest|files] - times this library beside the fastest others on this machine, in the tests that
-# the tables of docs/design.md and RESULTS.md are made from, and prints one line per measurement. Takes about five minutes, or with a word,
+# the tables of docs/design.md and RESULTS.md are made from, and prints one line per measurement. Takes about ten minutes, or with a word,
 # only this part of them. "smallest" are the other libraries that make the smallest output, whatever it takes: one round of about a minute, or
 # five on the slowest CPUs. "files" is only done when asked for: the table of the smallest output, file by file, is the same for all CPUs.
 # It takes about ten minutes on four cores, and cpus.py adds it as "files".
 # The other libraries and the test data come from 'TAGS="gccn clangn" setup.sh ~/bench-data all' (or the folder that BENCH_DATA names).
 # It names those that are missing, and does without them.
 #   BUILT=1  uses what was built last time.  BUILD_ONLY=1  stops after building.  CPU=N  runs on this one (Linux, default 2)
+#   PROCESSES=N  see below. On a Cortex-A72, 16 of them are better for "decompress".
 # Example: bench/cpus.sh >raw.tsv; bench/cpus.py add zen5 raw.tsv; bench/cpus.py
 set -eu
 cd "$(dirname "$0")/.."; R=$PWD; PATH=$HOME/.cargo/bin:$PATH; what=${1:-all}
@@ -30,37 +31,41 @@ if grep -qs '^Features' /proc/cpuinfo && ! grep -q pmull /proc/cpuinfo; then mak
 find_it() { for d in $makers; do [ ! -e "$B/libraries/out/$d/$1.$X" ] || { echo "$B/libraries/out/$d/$1.$X"; return; }; done; echo "cpus.sh: no $1" >&2; }
 libs=$to/zmash.$X levels=()
 add() { local f; f=$(find_it "$1"); [ -z "$f" ] || { libs=$libs,$f; [ -z "${2:-}" ] || levels+=(-L "$2"); }; }
-# TEST BENCH_ARGS...
+# TEST BENCH_ARGS... The memory that a process gets from the system can change its speed, on a Cortex-A72 by up to 15%. So four processes do
+# the same, one after the other, and cpus.py takes the median.
+processes=${PROCESSES:-4}
 t() {
-	local n=$1; shift
-	(cd "$B/corpus/s1" && { $PIN "$to/bench" -R "$libs" "$@" -- * 2>"$to/err" || echo "cpus.sh: the benchmark for '$n' ended with exit code $?" >&2; } | sed "s/^/$n	/")
-	grep -E 'FAILED|skipped' "$to/err" >&2 || true
+	local n=$1 i; shift
+	for ((i = 0; i < processes; i++)); do
+		(cd "$B/corpus/s1" && { $PIN "$to/bench" -R "$libs" "$@" -- * 2>"$to/err" || echo "cpus.sh: the benchmark for '$n' ended with exit code $?" >&2; } | sed "s/^/$n	/")
+		grep -E 'FAILED|skipped' "$to/err" >&2 || true
+	done
 }
 wants() { [ "$what" = all ] && [ "$1" != files ] || [ "$what" = "$1" ]; }
 if wants compress; then
 	libs=$to/zmash.$X; levels=(-L zmash=1,2,3,4,5,6,7,8,9,10)
 	add libdeflate-prs libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12; add libdeflate libdeflate=1; add isal isa-l=0,1,2,3
 	add libslz libslz=1; add zlib-ng zlib-ng=1,2,3,6,9; add zlib zlib=6,9
-	t c -m c -r 9 -T 45 "${levels[@]}"
-	t c -m c -r 25 -T 35 -s 64,256,1024,4096 -B 32768 "${levels[@]}"
+	t c -m c -r 5 -T 12 "${levels[@]}"
+	t c -m c -r 9 -T 9 -s 64,256,1024,4096 -B 32768 "${levels[@]}"
 fi
 if wants decompress; then
 	libs=$to/zmash.$X; for l in libdeflate-prs libdeflate isal zlib-ng zlib; do add $l; done
 	z=$(find_it zlib) l=$(find_it libdeflate)
-	t d -m d -r 40 -T 20 -S "$z:6"
-	t d -m d -r 40 -T 20 -s 64,256,1024,4096,65536 -B 131072 -S "$z:6,$l:12"
+	t d -m d -r 15 -T 5 -S "$z:6"
+	t d -m d -r 15 -T 5 -s 64,256,1024,4096,65536 -B 131072 -S "$z:6,$l:12"
 fi
 if wants pieces; then
 	# gzip files that arrive bit by bit, like everything that a program gets from a network
 	libs=$to/zmash.$X; for l in isal zlib-ng zlib zlib-rs dougallj chromium cloudflare; do add $l; done
-	for n in 1024 4096 65536; do t "s$n" -m ds -f gzip -k "$n,65536" -r 40 -T 6 -S "$(find_it zlib):6"; done
+	for n in 1024 4096 65536; do t "s$n" -m ds -f gzip -k "$n,65536" -r 15 -T 2 -S "$(find_it zlib):6"; done
 fi
 if wants checksums; then
 	libs=$to/zmash.$X; for l in libdeflate isal zlib-ng zlib crcfast crc32fast dougallj; do add $l; done
-	t k -m k -r 60 -T 6 -s 64,-64,1024,-1024,65536,0 -B 262144
+	t k -m k -r 20 -T 2 -s 64,-64,1024,-1024,65536,0 -B 262144
 fi
 if wants smallest; then
-	libs= levels=(); add ect ect=9; add zopfli zopfli=15; libs=${libs#,}
+	libs= levels=() processes=1; add ect ect=9; add zopfli zopfli=15; libs=${libs#,}
 	t c -m c -r 1 "${levels[@]}"
 	t c -m c -r 1 -s 64,256,1024,4096 -B 32768 "${levels[@]}"
 fi
