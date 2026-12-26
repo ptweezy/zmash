@@ -84,14 +84,14 @@ def add(name, files):
                 sys.exit(f"cpus.py: wrong output: {line}")
             # In pieces, what counts is their size, which is behind the s. The files are whole.
             key = r[0][0], int(r[0][1:] or r[8]), r[4], int(r[5])
-            same[key, *r[2:12]].append(float(r[12]))
+            same[(key, *r[2:12])].append(float(r[12]))
     # Several processes do the same. If the system stops one of them for a moment, that doesn't change the median.
     for (key, *_, file, _, _, size, packed), times in same.items():
         values = int(size), int(packed), statistics.median(times)
         for i, value in enumerate(values):
             sums[key][i] += value
         if key[:2] == ("c", 0):
-            files_alone[Path(file).name, *key[2:]] = values
+            files_alone[(Path(file).name, *key[2:])] = values
     if not sums:
         sys.exit("cpus.py: no numbers in " + " ".join(files))
     alone = DATA / f"files/{name}.tsv"
