@@ -634,4 +634,5 @@ def main():
     fill(ROOT / "README.md", {"levels": picture("levels", lines_words, "docs/", "https://raw.githubusercontent.com/ptweezy/zmash/main/docs/")})
 
 
-main()
+if __name__ == "__main__":
+    main()

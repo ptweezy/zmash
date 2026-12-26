@@ -5,3 +5,4 @@ build/
 *.a
 *.dylib
 __pycache__/
+/zmash-benchmark.txt

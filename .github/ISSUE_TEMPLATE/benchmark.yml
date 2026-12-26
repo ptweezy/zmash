@@ -1,0 +1,36 @@
+name: Benchmark my CPU
+description: Add the numbers of your computer to the results
+title: "Benchmark: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! Every CPU helps, above all where zmash is slower than others.
+
+        Run `bench/contribute.sh` in a checkout of zmash. It writes `zmash-benchmark.txt`. This issue is public, and so is that file: it has the names of your CPU, system and compilers, but not yours or your computer's.
+  - type: input
+    id: computer
+    attributes:
+      label: Computer
+      description: What it is, such as a laptop, a server or a board, and its CPU
+      placeholder: ThinkPad T14, Ryzen 7 PRO 7840U
+    validations:
+      required: true
+  - type: textarea
+    id: numbers
+    attributes:
+      label: zmash-benchmark.txt
+      description: The whole text of the file
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything unusual?
+      description: Other programs that were running, battery, overclocking, a virtual machine, or something that didn't work
+  - type: input
+    id: credit
+    attributes:
+      label: Credit
+      description: The name to thank on the results page, if you want that

@@ -2,6 +2,12 @@
 
 A DEFLATE, zlib and gzip library in Rust.
 
+## Why
+
+I want to help speed up DNA research. Sequencing data is mostly stored and exchanged in formats that use DEFLATE, such as gzipped FASTQ files and BAM, so many of the programs that work with it spend time on compressing and decompressing.
+
+I also like the idea of doing the same work with less energy and hardware, especially now that AI makes both more expensive.
+
 ## Goals
 
 - Better compression ratios than all other libraries
@@ -22,6 +28,24 @@ Speed and output size of every level with files of 1 MB. Higher is faster, furth
 "libdeflate + PRs" is libdeflate with all open pull requests that make it faster, which no release has.
 
 See [the results](RESULTS.md#direct-comparisons-at-every-level) for ten more CPUs, decompression, small inputs and checksums, and what is still slower than in other libraries. [The design](docs/design.md) explains how it works.
+
+## Benchmark your CPU
+
+The results only cover the CPUs at hand. If you have another one, please add it:
+
+```sh
+git clone https://github.com/ptweezy/zmash && cd zmash
+bench/contribute.sh
+```
+
+It shows how zmash does on your computer, and writes a text file for [this form](https://github.com/ptweezy/zmash/issues/new?template=benchmark.yml). It needs Linux, WSL or macOS, with Rust 1.100, Python 3.9, git, cmake, make, and clang or gcc. On x86, nasm lets ISA-L take part. It asks before it downloads the other libraries and the test data, installs nothing, and sends nothing.
+
+These are missing most:
+
+- Apple M2, M3 and M5
+- AMD Zen 2, and Zen 3 and Zen 4 in desktops and laptops
+- Intel N100, Lunar Lake and Arrow Lake
+- Snapdragon X, AWS Graviton 2 and 3, and other 64-bit ARM boards
 
 ## Using it
 
