@@ -3,7 +3,7 @@
 //!
 //! Miri is about a thousand times slower, so each level only gets a few small cases there. A new test with many cases or
 //! large inputs needs `cfg!(miri)`, too.
-use super::block::{BLOCK_MAX, HISTORY, Matches, PADDING, STORED_MAX, Segment, Stream};
+use super::block::{BLOCK_MAX, HISTORY, MANY, Matches, PADDING, STORED_MAX, Segment, Stream};
 use super::counts::{Counts, size_with};
 use super::tables::{NUM_LITLEN_USED, NUM_OFFSET_USED, SYMBOLS, length_slot, offset_symbol};
 use super::tokens::{CAPACITY, LENGTHS, Maker, OFFSETS, list_len};
@@ -595,7 +595,7 @@ fn samples_that_mislead() {
     // The first piece, which is counted as a whole, has the same bytes as the samples of the others. If these are 60 different ones, the
     // codewords of the rest are so long that it has to be stored after all.
     for values in [1, 60] {
-        let pieces = if cfg!(miri) { vec![4100] } else { (4090..4104).chain(16380..16390).collect() };
+        let pieces = if cfg!(miri) { vec![MANY] } else { (MANY - 10..MANY + 6).chain(16380..16390).collect() };
         for piece in pieces {
             for size in [2 * piece, 3 * piece + 1] {
                 let input: Vec<u8> = (0..size)
@@ -604,7 +604,7 @@ fn samples_that_mislead() {
                 let name = format!("{size} bytes, pieces of {piece}, {values} values");
                 let n = compress(&input, &[], &mut (piece..size).step_by(piece), &name);
                 // Smaller pieces are always counted as a whole.
-                assert!(values == 1 || piece < 4096 || n > size - piece, "{name}: {n}");
+                assert!(values == 1 || piece < MANY || n > size - piece, "{name}: {n}");
             }
         }
     }

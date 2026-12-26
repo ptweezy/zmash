@@ -194,7 +194,7 @@ zeroable! {
 /// [`Stream::price`] for large segments at levels 1 and 2, where a part of the tokens and literals in a piece is enough if there are so
 /// [`MANY`]. By chance, two samples of the same data look a bit different, so it's higher than without them.
 pub(crate) const SAMPLED: u32 = 2700;
-const MANY: usize = 4096;
+pub(crate) const MANY: usize = 3000;
 
 /// The largest stored block
 pub(crate) const STORED_MAX: usize = 65535;
