@@ -98,7 +98,7 @@ pub(crate) fn is_zero<T: Zeroable + Clone + PartialEq + Default>(numbers: &[T]) 
     *numbers == *std::vec![T::default(); numbers.len()]
 }
 
-/// `zeroable! { struct ... }` defines a structure that [`zeroed`] can make, if all of its fields allow that. The last one may have a
+/// `zeroable! { struct ... }` defines a structure that may begin as zeros, if all of its fields allow that. The last one may have a
 /// type that is a parameter. `zeroable! { @check Name { field: type, ... } }` does the same for one that is already defined.
 macro_rules! zeroable {
     (@check $name:ident $(<$p:ident>)? { $($f:ident: $t:ty),* $(,)? }) => {
