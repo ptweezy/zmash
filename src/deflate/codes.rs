@@ -265,7 +265,8 @@ impl Code {
     }
 
     /// Takes a code whose lengths are known.
-    #[inline(never)]
+    // 64-bit ARM has enough registers for it within its caller, where it takes fewer bytes.
+    #[cfg_attr(not(target_arch = "aarch64"), inline(never))]
     pub(crate) fn set(&mut self, first: u32, parts: &[Part]) {
         (self.first, self.count) = (first, parts.len());
         for (to, part) in self.parts[1..].iter_mut().zip(parts) {

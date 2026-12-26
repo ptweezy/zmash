@@ -343,14 +343,14 @@ impl<'a, 'o> Stream<'a, 'o> {
     /// everything gets written.
     ///
     /// The output never gets larger than if the whole segment were stored, however the pieces are cut.
-    pub(crate) fn add(&mut self, end: usize, matches: &Matches) -> Result<(), NoSpace> {
+    pub(crate) fn add(&mut self, matches: &Matches, end: usize) -> Result<(), NoSpace> {
         if self.few {
             // This is all of the segment, even if a finder has stopped in front of the last few bytes, where it can't look anything up.
             debug_assert!(self.pieces[0].at == self.segment.from && self.segment.input.len() < end + 8, "only a part");
             // It has all of what there is to write, too.
             const { assert!(super::batches::FEW <= HAND_OVER) };
             debug_assert!(self.segment.unwritten == 0);
-            write_few(&self.segment, matches, &self.constants.table, self.list, self.out);
+            write_few(&self.segment, matches, self.out, self.list, &self.constants.table);
             return self.out.fits();
         }
         let at = self.pieces[self.waiting % PIECES].at;
@@ -413,7 +413,7 @@ impl<'a, 'o> Stream<'a, 'o> {
         let maker = &mut Maker::new(self.segment.padded, [from, end], matches);
         piece.rows = !0;
         (next.at, next.word) = (end, maker.fill(self.list, 0).0 as u32);
-        self.write_as(sizes, Some(maker));
+        self.write_as(Some(maker), sizes);
         self.pieces[0].at = end;
         self.out.fits()
     }
@@ -551,15 +551,15 @@ impl<'a, 'o> Stream<'a, 'o> {
     fn write_block(&mut self) {
         let [Piece { word, counts, .. }, Piece { word: next, .. }, ..] = &mut *self.pieces;
         let sizes = prof!(codes, self.scratch.choose_codes(counts, *next - *word));
-        if !self.write_as(sizes, None) {
+        if !self.write_as(None, sizes) {
             // The size came from samples, and was wrong. So the block gets stored after all.
-            self.write_as([1 << 60; 2], None);
+            self.write_as(None, [1 << 60; 2]);
         }
     }
 
     /// Writes the first piece as a block that takes so many bits with the codes in memory and with the static ones, or stores it. A
     /// maker may still have to make some of its tokens. Returns `false`, and nothing is written, if the block turns out to be too large.
-    fn write_as(&mut self, [dynamic, fixed]: [u64; 2], mut maker: Option<&mut Maker>) -> bool {
+    fn write_as(&mut self, mut maker: Option<&mut Maker>, [dynamic, fixed]: [u64; 2]) -> bool {
         let [Piece { at: from, word, rows, .. }, Piece { at: end, word: next, .. }, ..] = *self.pieces;
         let mut words = word as usize..next as usize;
         let done = end == self.segment.input.len();
@@ -691,7 +691,7 @@ impl<'a, 'o> Stream<'a, 'o> {
 /// Writes a whole segment as a single block with the static codes, or stores it if that isn't larger. Without a look at how often there
 /// is what, messages of 64 bytes take half as many instructions. There has to be room for all tokens in the list.
 #[inline(never)]
-pub(crate) fn write_few(segment: &Segment, matches: &Matches, table: &Table, list: &mut List, out: &mut BitWriter) {
+pub(crate) fn write_few(segment: &Segment, matches: &Matches, out: &mut BitWriter, list: &mut List, table: &Table) {
     let Segment { input, padded, from, last, .. } = *segment;
     debug_assert!(matches.are_right(input, [from, input.len()]), "a match that isn't one");
     let mut maker = Maker::new(padded, [from, input.len()], matches);

@@ -232,7 +232,6 @@ simd! {
     ///
     /// Mixing the two halves of 16 columns like cards makes rows out of them if it's done four times. A large register has the columns
     /// of two neighbouring tiles. With small ones, the half that a short chunk doesn't use is left out.
-    #[inline(never)]
     pub(super) fn turn(cpu, size: usize, from: &Turned, to: &mut Turned) {
         for both in 0..if S::N == LANES { LANES / 16 } else { parts(size, S::N) } * ROWS / S::N {
             let (half, tile) = (both / (ROWS / S::N), both % (ROWS / S::N));

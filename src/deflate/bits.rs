@@ -11,6 +11,12 @@ pub(crate) struct BitWriter<'a> {
     last: u64,
 }
 
+/// How many bytes it takes to have room for so many bits. `div_ceil` needs more code, because it works for the largest numbers, too.
+#[inline(always)]
+fn bytes_for(bits: u64) -> u64 {
+    (bits + 7) >> 3
+}
+
 /// What is known about an output, and what the next one has to know if the stream goes on there
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Bits {
@@ -121,9 +127,9 @@ impl<'a> BitWriter<'a> {
 
     /// Appends the lowest `count` bits (1 to 57). The others have to be zeros.
     #[inline(never)]
-    pub(crate) fn put(&mut self, bits: u64, count: u32) {
+    pub(crate) fn put(&mut self, bits: u64, count: u64) {
         debug_assert!((1..=57).contains(&count) && bits >> count == 0);
-        self.append(bits << (count.wrapping_neg() & 63) | count as u64);
+        self.append(bits << (count.wrapping_neg() & 63) | count);
     }
 
     /// Appends the highest n bits of an entry, where n is the lowest 6 bits. The bits between have to be zeros. If there is no room,
@@ -133,7 +139,7 @@ impl<'a> BitWriter<'a> {
         self.last = self.last.wrapping_shr(entry as u32) | entry & !63;
         self.size += entry & 63;
         // The last 8 bytes, or the first ones while there aren't so many
-        let start = self.size.div_ceil(8).saturating_sub(8);
+        let start = bytes_for(self.size).saturating_sub(8);
         let bits = self.last.wrapping_shr((start * 8).wrapping_sub(self.size) as u32).to_le_bytes();
         let Some(out) = self.out.get_mut(start as usize..) else { return };
         if let Some(to) = out.first_chunk_mut() {
@@ -166,7 +172,7 @@ impl<'a> BitWriter<'a> {
     /// Appends the start of a stored block with so many bytes, which begin at the next whole byte.
     #[inline(never)]
     pub(crate) fn put_stored(&mut self, last: bool, len: usize) {
-        let before = 3 + (self.size as u32).wrapping_add(3).wrapping_neg() % 8;
+        let before = 3 + (self.size + 3).wrapping_neg() % 8;
         let len = len as u16 as u64;
         self.put(last as u64 | (BLOCK_STORED as u64) << 1 | (len | (len ^ 0xffff) << 16) << before, before + 32);
     }
@@ -174,7 +180,7 @@ impl<'a> BitWriter<'a> {
     /// Goes on to the next whole byte and appends these.
     #[inline(never)]
     pub(crate) fn put_bytes(&mut self, bytes: &[u8]) {
-        let start = self.size.div_ceil(8);
+        let start = bytes_for(self.size);
         self.last >>= start * 8 - self.size;
         let end = start + bytes.len() as u64;
         self.size = end * 8;
@@ -225,7 +231,7 @@ mod tests {
                 let mut add = |bits: u64, n: u64| want.extend((0..n).map(|i| (bits >> i & 1) as u8));
                 if start != 0 {
                     w.put(0x55 >> (8 - start), start);
-                    add(0x55 >> (8 - start), start as u64);
+                    add(0x55 >> (8 - start), start);
                 }
                 for round in 0..rounds {
                     let entries = [(); 3].map(|_| {

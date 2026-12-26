@@ -75,7 +75,7 @@ impl Header {
         let [litlens, offsets, precodes] = self.sent;
         let kind = last as usize | (BLOCK_DYNAMIC as usize) << 1;
         out.put((kind | (litlens - 257) << 3 | (offsets - 1) << 8 | (precodes - 4) << 13) as u64, 17);
-        out.put(self.precode_lens, 3 * precodes as u32);
+        out.put(self.precode_lens, 3 * precodes as u64);
         write_entries(table, reversed, &self.code, PRECODE + 16);
         self.tokens[0] = ((self.count - HEAD) as u32).to_le_bytes();
         write(table, &self.tokens[..self.count % ROOM], &[], out);

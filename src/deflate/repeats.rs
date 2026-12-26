@@ -74,12 +74,13 @@ impl Repeats {
             ends[i - 1] = ends[i - 1].min(starts[i]);
         }
         (self.found.base, self.found.count) = (from, count);
-        stream.add(to, &self.found)
+        stream.add(&self.found, to)
     }
 
     /// Goes on with the next piece of a stream. If the finder is `new`, it doesn't know yet what is in front of that. It looks at
     /// so many earlier places to replace a match.
-    #[inline(never)]
+    // 64-bit ARM has enough registers for it within its caller, where it takes fewer bytes.
+    #[cfg_attr(not(target_arch = "aarch64"), inline(never))]
     pub(super) fn compress(&mut self, new: bool, tries: u32, stream: &mut Stream) -> Result<(), NoSpace> {
         let Segment { input, base, .. } = stream.segment;
         // Where this one is at work, it stays for a bit longer than it would need to take over. The first piece is never given back:

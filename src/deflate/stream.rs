@@ -399,7 +399,7 @@ impl Place {
                 let tried = 0xffff_e550_u32.wrapping_shr(2 * level) & 3;
                 // The second byte for each of these, and then with a dictionary. With the first one, it's a multiple of 31.
                 let flags = 0xf9bb_7d3f_da9c_5e01_u64.wrapping_shr(8 * tried + 32 * named as u32) as u8;
-                (0x78 | (flags as u64) << 8 | (id.swap_bytes() as u64) << 16, 2 + 4 * named as u32)
+                (0x78 | (flags as u64) << 8 | (id.swap_bytes() as u64) << 16, 2 + 4 * named as u64)
             }
         };
         out.put(header, 8 * bytes);

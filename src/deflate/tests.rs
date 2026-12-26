@@ -237,11 +237,11 @@ impl Case {
             let counts = counts([from, *end], &self.input, matches);
             let matches = list_of(base, &list, 0x5555_5555);
             if !self.blocks {
-                stream.add(*end, &matches)?;
+                stream.add(&matches, *end)?;
             } else if self.pieces.len() == 1 && tokens % 2 == 0 && *end <= 1 << 15 {
                 // A single piece is a block in any case, so then `blocks` is just a random choice. The list has room for all of its tokens.
                 stream.few = true;
-                stream.add(*end, &matches)?;
+                stream.add(&matches, *end)?;
             } else {
                 let sizes = block_sizes(&mut stream, &counts, *end);
                 stream.block(*end, &matches, sizes)?;
@@ -585,7 +585,7 @@ fn samples_that_mislead() {
         for end in ends.chain([input.len()]) {
             // All matches are in the last piece.
             let all = if end == input.len() { all } else { &[] };
-            stream.add(end, &list_of(0, all, 0)).unwrap_or_else(|_| panic!("{name}: larger than stored bytes"));
+            stream.add(&list_of(0, all, 0), end).unwrap_or_else(|_| panic!("{name}: larger than stored bytes"));
         }
         let n = stream.finish();
         check(&out[..n], input, name);

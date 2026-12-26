@@ -79,7 +79,7 @@ struct Calloc;
 unsafe impl GlobalAlloc for Calloc {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         // That's what calloc() does for everybody, and nothing here asks for more.
-        if l.align() <= align_of::<usize>() { unsafe { calloc(1, l.size()) }.cast() } else { ptr::null_mut() }
+        if l.align() <= align_of::<usize>() { unsafe { calloc(l.size(), 1) }.cast() } else { ptr::null_mut() }
     }
     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
         unsafe { self.alloc(l) }

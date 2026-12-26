@@ -35,9 +35,9 @@ pub(crate) static EXTRA: [u8; PRECODE + NUM_PRECODE - (EOB + 1)] = {
 /// For a length minus 3: its symbol minus 257, and the number of extra bits
 pub(crate) const fn length_slot(x: usize) -> (usize, u32) {
     // Length 258 has a symbol of its own, the one that 259 would have, but no extra bits.
-    let x = x + (x == 255) as usize;
-    let extra = (x as u32 | 4).ilog2() - 2;
-    (4 * extra as usize + (x >> extra), if x > 255 { 0 } else { extra })
+    let x = x as u32 + (x == 255) as u32;
+    let extra = (x | 4).ilog2() - 2;
+    ((4 * extra + (x >> extra)) as usize, if x > 255 { 0 } else { extra })
 }
 const _: () = assert!(length_slot(255).0 == NUM_LITLEN_USED - 1 - (EOB + 1));
 

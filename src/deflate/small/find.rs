@@ -118,7 +118,8 @@ impl Finder {
     /// Finds the matches of a segment with at most [`MOST`] new bytes, and a way through them. What was in front of it in the
     /// stream has to have gone through the same finder before, or the last [`LIMIT`] bytes of that. If the new bytes are `known`,
     /// they only have to get into the table, and there can be [`LIMIT`] of them.
-    #[inline(never)]
+    // 64-bit ARM has enough registers for it within its caller, where it takes fewer bytes.
+    #[cfg_attr(not(target_arch = "aarch64"), inline(never))]
     pub(in crate::deflate) fn find(&mut self, segment: &Segment) {
         let (new, whole) = (segment.input.get(segment.from..).unwrap_or_default(), segment.from == 0);
         let mut from = if whole { 0 } else { self.len };
@@ -152,7 +153,7 @@ impl Finder {
             self.look_up(next, size);
             // If the compiler knew that this is always the same, it would write the loop twice.
             if !hidden(segment.known) {
-                let count = self.measure(next, size, from);
+                let count = self.measure(from, size, next);
                 at = self.choose(count, at);
             }
             next += size;
@@ -259,7 +260,7 @@ impl Finder {
     /// This compares all bytes, also those of the hit. So whatever the hash table says, a match is always a real one. Only what is
     /// behind `from` counts.
     #[inline(never)]
-    fn measure(&mut self, chunk: usize, size: usize, from: usize) -> usize {
+    fn measure(&mut self, from: usize, size: usize, chunk: usize) -> usize {
         let count = prof!(last, self.last_hits(size));
         prof!(measure, {
             // The distance of the last long match, where it starts, and where it ends
@@ -303,7 +304,8 @@ impl Finder {
     ///
     /// The way from each match on is the best one of three: that from the next match on, and the two that were the best before that one.
     /// If a way begins before the match ends, then its first match gets shorter, and that many literals are lost.
-    #[inline(never)]
+    // 64-bit ARM has enough registers for it within its caller, where it takes fewer bytes.
+    #[cfg_attr(not(target_arch = "aarch64"), inline(never))]
     fn choose(&mut self, count: usize, mut at: usize) -> usize {
         // For each of them: how many bits it saves compared to literals alone, and the same plus what those cost up to its start. Both
         // are multiples of LIST, plus the number of its first match. At first, that's nothing, wherever a match ends.

@@ -30,7 +30,6 @@ const BASE: u16 = 17 * 15 << 4 | LITERAL;
 
 simd! {
     /// Finds the best step from each position of a part, if those behind it are known.
-    #[inline(never)]
     pub(super) fn find(cpu, work: &mut Passes, from: usize, to: usize) {
         let Passes { steps, costs, prices, rows, .. } = work;
         let offsets = prices[OFFSETS..].first_chunk().unwrap();

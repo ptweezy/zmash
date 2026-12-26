@@ -83,10 +83,11 @@ macro_rules! simd {
             #[inline(always)]
             #[allow(clippy::too_many_arguments)]
             fn all<S: Simd>($cpu: S, $($a: $t),*) $(-> $r)? $body
+            // The functions for one kind of CPU are never a part of others, which would take registers away from them.
             match cpu {
                 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
                 Cpu::Avx2(cpu) => {
-                    simd_fn! { Avx2 = "avx2,bmi1,bmi2,lzcnt,popcnt";
+                    simd_fn! { Avx2 = "avx2,bmi1,bmi2,lzcnt,popcnt", inline(never);
                     fn avx2(cpu: crate::cpu::Avx2, $($a: $t),*) $(-> $r)? {
                         all(cpu, $($a),*)
                     } }
@@ -97,7 +98,6 @@ macro_rules! simd {
                     all(target_arch = "wasm32", target_feature = "simd128")
                 ))]
                 Cpu::Neon(cpu) => {
-                    // This is never a part of another function, which would take registers away.
                     #[inline(never)]
                     #[allow(clippy::too_many_arguments)]
                     fn neon(cpu: crate::cpu::Neon, $($a: $t),*) $(-> $r)? {

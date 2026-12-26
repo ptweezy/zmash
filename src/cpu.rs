@@ -554,16 +554,18 @@ pub(crate) fn hidden<T: Hide>(x: T) -> T {
 }
 
 /// Defines a function for the CPUs that a type from this module stands for. The features have to be written out, because
-/// Rust wants a literal there, and all of them must be among those of the type.
+/// Rust wants a literal there, and all of them must be among those of the type. An attribute behind them is for the function that has
+/// them. What calls it, with a value of the type, is always a part of the caller.
 #[cfg(not(target_arch = "wasm32"))]
 #[allow(unused_macros)]
 macro_rules! simd_fn {
-    ($cpu:ident = $features:literal; $(#[$m:meta])* $v:vis fn $name:ident $(<$(const $c:ident: $ct:ty),*>)? ($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)? $body:block) => {
+    ($cpu:ident = $features:literal $(, $inner:meta)?; $(#[$m:meta])* $v:vis fn $name:ident $(<$(const $c:ident: $ct:ty),*>)? ($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)? $body:block) => {
         $(#[$m])*
         #[inline(always)]
         #[allow(clippy::too_many_arguments)]
         $v fn $name $(<$(const $c: $ct),*>)? (_: crate::cpu::$cpu, $($a: $t),*) $(-> $r)? {
             const { assert!(crate::cpu::covers(crate::cpu::$cpu::FEATURES, $features)) };
+            $(#[$inner])?
             #[target_feature(enable = $features)]
             #[allow(clippy::too_many_arguments)]
             fn inner $(<$(const $c: $ct),*>)? ($($a: $t),*) $(-> $r)? $body

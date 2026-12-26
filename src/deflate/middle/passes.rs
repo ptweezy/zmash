@@ -56,7 +56,6 @@ zeroable! {
 }
 
 simd! {
-    #[inline(never)]
     pub(crate) fn compress(cpu, work: &mut Passes, stream: &mut Stream) -> Result<(), NoSpace> {
         let Segment { input, mut from, closed, known, .. } = stream.segment;
         // The finder for long matches never takes over: it would give text back, and the next region would begin there.
@@ -107,7 +106,7 @@ simd! {
                         at = prof!(walk, work.walk(input, at.max(start), end));
                         i += 1;
                         if last {
-                            prof!(join, stream.add(from + at, &work.matches))?;
+                            prof!(join, stream.add(&work.matches, from + at))?;
                         } else {
                             work.behind[group] = work.counts;
                             at = if group == 0 { size } else { 0 };

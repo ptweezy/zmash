@@ -157,9 +157,12 @@ impl<'a> Maker<'a> {
     /// Where the next match starts, or the end if there is none
     #[inline(never)]
     fn next_match(&self) -> usize {
-        match self.matches.lists.get(self.next) {
-            Some(start) if self.next <= self.matches.count => self.matches.base + *start as usize,
-            _ => self.end,
+        if self.next <= self.matches.count
+            && let Some(start) = self.matches.lists.get(self.next)
+        {
+            self.matches.base + *start as usize
+        } else {
+            self.end
         }
     }
 
@@ -201,7 +204,7 @@ struct Words<'a> {
 }
 
 impl Words<'_> {
-    /// What the next words overwrite. In small functions like this one, `chunk_mut` would take 14 bytes more on x86-64: it makes a
+    /// What the next words overwrite. In small functions like this one, `chunk_mut` would take 14 bytes more on x86-64: the compiler makes a
     /// number out of its two checks, and then looks at that.
     #[inline(always)]
     fn next<const N: usize>(&mut self) -> &mut [[u8; 4]; N] {

@@ -52,7 +52,7 @@ impl Constant for Constants {
         write_entries(table, reversed, code, LENGTHS + 8);
         code.set(OFFSETS as u32, &[[SYMBOLS as u32, 5]]);
         write_entries(table, reversed, code, OFFSETS + 4);
-        fill_rows(table, !0, SYMBOLS);
+        fill_rows(SYMBOLS, !0, table);
     }
 }
 
@@ -108,12 +108,12 @@ const ROOM: usize = 512;
 pub(crate) fn fill(table: &mut Table, reversed: &Reversed, codes: &[Code; 2], rows: u32) {
     write_entries(table, reversed, &codes[0], LENGTHS + 8);
     let end = write_entries(table, reversed, &codes[1], OFFSETS + 4);
-    fill_rows(table, rows, end);
+    fill_rows(end, rows, table);
 }
 
 /// Fills in the entries for matches. They take the longest, so only the lengths that occur get theirs.
 #[inline(never)]
-fn fill_rows(table: &mut Table, mut rows: u32, end: usize) {
+fn fill_rows(end: usize, mut rows: u32, table: &mut Table) {
     let (symbols, matches) = table.split_at_mut(MATCHES);
     // Small inputs only need the first 24, which stand for all offsets up to 4 KB.
     let offsets = &symbols[OFFSETS..][..if end <= OFFSETS + 24 { 24 } else { COLUMNS }];

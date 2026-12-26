@@ -259,7 +259,7 @@ pub(super) fn compress(
         let [_, ends, offsets] = found.parts::<ROOM>();
         offsets[0] = offsets[last];
         at = at.max(start + ends[last] as usize);
-        prof!(encode, stream.add(at, found))?;
+        prof!(encode, stream.add(found, at))?;
         if (at == stream.segment.input.len()) | stream.long | stream.few {
             return Ok(());
         }

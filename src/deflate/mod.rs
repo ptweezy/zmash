@@ -542,7 +542,7 @@ impl Compressor {
             // Behind others, such messages hardly ever need other codes: what they have in common with those is in the matches.
             let whole = |bytes| segment.from != 0 || are_varied(bytes, tokens);
             if tokens <= few && (self.level <= 2 || segment.input.last_chunk().is_none_or(whole)) {
-                write_few(segment, matches, &constants.table, list, out);
+                write_few(segment, matches, out, list, &constants.table);
                 return Ok(());
             }
             found = Some(matches);
@@ -557,7 +557,7 @@ impl Compressor {
         if hidden(small)
             && let Some(matches) = &found
         {
-            return Ok(stream.add(segment.input.len(), matches)?);
+            return Ok(stream.add(matches, segment.input.len())?);
         }
         let level = if cfg!(test) { self.level % ALONE } else { self.level };
         (stream.long, stream.least) = (*long, if level == 1 { *least } else { 22 });

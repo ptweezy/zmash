@@ -67,7 +67,6 @@ zeroable! {
 simd! {
     /// Adds one more byte to each string up to an end, puts those from a start on into their sets, and finds out how far away the nearest
     /// one before was. The first position has a number.
-    #[inline(never)]
     fn look_up(cpu,
         table: &mut Table,
         bits: u32,
