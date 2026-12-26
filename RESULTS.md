@@ -205,7 +205,9 @@ A win at a level doesn't mean that nothing is faster: with small inputs, and on 
 ## Every level
 
 <!-- cpus.py levels -->
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/levels-dark.svg"><img alt="Speed and ratio of every level, with a chart for each of four CPUs" src="docs/levels.svg"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/levels-dark.svg"><img alt="Speed and ratio of every level of zmash and other libraries, with a chart for each CPU" src="docs/levels.svg"></picture>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/levels-more-dark.svg"><img alt="Speed and ratio of every level of zmash and other libraries, with a chart for each CPU" src="docs/levels-more.svg"></picture>
 <!-- end -->
 
 Files of 1 MB, sorted by the size of the output:

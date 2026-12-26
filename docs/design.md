@@ -37,7 +37,7 @@ How many times as fast zmash is as the best other library, on each CPU. "Best ot
 Higher is faster, and further to the right is smaller output. The scale for the speed is logarithmic.
 
 <!-- cpus.py levels -->
-<picture><source media="(prefers-color-scheme: dark)" srcset="levels-dark.svg"><img alt="Speed and ratio of every level, with a chart for each of four CPUs" src="levels.svg"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="levels-dark.svg"><img alt="Speed and ratio of every level of zmash and other libraries, with a chart for each CPU" src="levels.svg"></picture>
 <!-- end -->
 
 <!-- cpus.py level table -->
@@ -314,7 +314,7 @@ Some targets surely have SIMD with 16 bytes, but nothing in the library is made 
 - **Language**: Rust, without dependencies and without its standard library. It needs Rust 1.100 or newer, because recent versions can do more without unsafe code. A thin layer (`capi/`) makes a C library out of it.
 - **Unsafe code** is denied by default. Most code gets by without it at no cost: arrays of a fixed size with an index that can't be too large, one check in front of a loop instead of one inside, and small wrappers for SIMD loads and stores. What remains is in a few small modules with safe interfaces.
 - **CPU support**: every solution should work on as many CPUs as possible. So each part has a good version in plain code for all of them, including 32-bit and big-endian ones, and versions for the instructions that most CPUs have (AVX2, NEON). The best one is chosen at run time. One case is still open: compiled for `riscv64gc` with `-Ctarget-feature=+v`, levels 9 and 10 don't end. `riscv64a23`, which always has these vectors, is fine.
-- **Binary size** isn't the primary goal, but a priority. With everything in it, the library has to stay smaller than libdeflate, ISA-L and zlib, the libraries that are most like it, and it may only grow where that clearly pays off in speed or output size. **The goal is at most 78 KB of code and read-only data on x86-64 and 61 KB on 64-bit ARM**, with all levels and decompression in pieces. That is what libdeflate 1.25 has with its own settings on x86-64, and what Ubuntu's libdeflate has on 64-bit ARM. zmash has 78 KB and 61 KB, so there is no room for more unless something else gets smaller.
+- **Binary size** isn't the primary goal, but a priority. With everything in it, the library has to stay smaller than libdeflate and zlib, the libraries that are most like it, and it may only grow where that clearly pays off in speed or output size. **The goal is at most 78 KB of code and read-only data on x86-64 and 61 KB on 64-bit ARM**, with all levels and decompression in pieces. That is what libdeflate 1.25 has with its own settings on x86-64, and what Ubuntu's libdeflate has on 64-bit ARM. zmash has 78 KB and 61 KB, so there is no room for more unless something else gets smaller.
 
   | KB of code and read-only data | x86-64 | 64-bit ARM |
   |---|---:|---:|
