@@ -11,9 +11,8 @@ use super::*;
 pub(super) const NOTHING: u8 = 16;
 
 zeroable! {
+    #[repr(C)] // What comes first needs less code.
     pub(super) struct Prices {
-        /// The price of each literal, which is less than 16: the upper half of a byte is for one that is 128 more
-        literal: [u8; 128],
         /// The loss of a literal without its price, compared to the best step
         no_literal: u8,
         /// What a match loses with only its first 3 to 8 bytes, without its offset. For each of these, there are 8 numbers for how
@@ -23,8 +22,6 @@ zeroable! {
         pub(super) long: u8,
         /// What one byte more in front of a match is worth, for each length - 1 with it, plus [`NOTHING`]
         pub(super) more: [u8; 16],
-        /// The price of each offset symbol with its extra bits
-        offset: [u8; 32],
         /// The gain of the best step
         pub(super) best: u8,
         /// What a byte costs on average, but not more than 4 bits: then gains can't get too large for their type.
@@ -33,6 +30,10 @@ zeroable! {
         pub(super) above: u8,
         /// Which look-ups are the best ones: a number for [`Effort`]
         pub(super) effort: u8,
+        /// The price of each offset symbol with its extra bits
+        offset: [u8; 32],
+        /// The price of each literal, which is less than 16: the upper half of a byte is for one that is 128 more
+        literal: [u8; 128],
     }
 }
 
@@ -107,8 +108,7 @@ zeroable! {
 
 simd! {
     pub(super) fn price(cpu, work: &mut Middle) {
-        let Middle { priced, found, prices, .. } = work;
-        let chunk = &found.chunk;
+        let Middle { priced, found, prices, chunk, .. } = work;
         let no_literal = cpu.all(prices.no_literal);
         let parts: &[[u8; 16]; 8] = prices.literal.as_chunks().0.first_chunk().unwrap();
         let mut literals = [no_literal; 8];

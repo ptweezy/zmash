@@ -223,8 +223,9 @@ fn chunks_fit_into_the_window() {
     found.start(&LEVELS[1][2], input.len());
     for_all_cpus(|cpu| {
         for rest in (1..=2 * PIECE).step_by(if cfg!(miri) { 2 * PIECE } else { 1 }) {
-            found.chunk(cpu, &LEVELS[1][2], &Segment::whole(&input), WINDOW - rest, 0);
-            assert_eq!(found.chunk.size, rest);
+            let chunk = Chunk::new(WINDOW - rest, WINDOW - rest, CHUNK + rest);
+            assert_eq!(chunk.size, rest);
+            found.chunk(cpu, &LEVELS[1][2], &input, &chunk, 0);
         }
     });
 }
@@ -243,8 +244,9 @@ fn candidates_are_matches() {
                 if from == find::FRONT {
                     found.start(&effort[2], len);
                 }
-                found.chunk(cpu, &effort[from % 3], segment, from, 0);
-                let (input, chunk) = (segment.input, found.chunk);
+                let input = segment.input;
+                let chunk = Chunk::new(from, segment.base + from, input.len() - from);
+                found.chunk(cpu, &effort[from % 3], input, &chunk, 0);
                 for i in 0..chunk.end() {
                     let at = chunk.from + i;
                     let (offset, bytes, front) = (found.offset[i], found.len[i], found.front[i]);
@@ -281,9 +283,11 @@ fn steps_are_matches() {
                 if from == find::FRONT {
                     middle.found.start(&effort[2], len);
                 }
-                middle.found.chunk(cpu, &effort[from % 3], segment, from, 0);
+                let input = segment.input;
+                let chunk = Chunk::new(from, segment.base + from, input.len() - from);
+                middle.chunk = chunk;
+                middle.found.chunk(cpu, &effort[from % 3], input, &chunk, 0);
                 middle.prices = *some_prices(&mut r);
-                let (input, chunk) = (segment.input, middle.found.chunk);
                 long::find(cpu, &mut middle, input.len() - from);
                 price::price(cpu, &mut middle);
                 path::find(cpu, &mut middle);

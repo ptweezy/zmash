@@ -70,9 +70,8 @@ zeroable! {
 simd! {
     /// Finds the long matches of a chunk. `left` is how much of the input there is from its beginning on.
     pub(super) fn find(cpu, work: &mut Middle, left: usize) {
-        let Middle { longs, found, .. } = work;
-        let chunk = &found.chunk;
-        let count = longs.find_runs(cpu, found, chunk.end());
+        let Middle { longs, found, chunk, .. } = work;
+        let count = longs.find_runs(cpu, found, chunk);
         let count = longs.extend(cpu, found, chunk.position, count, left.min(chunk.size + MAX_MATCH));
         longs.schedule(cpu, count, chunk.size);
     }
@@ -106,8 +105,9 @@ impl Longs {
     /// too. If the next one has another match, nobody knows yet how far this one goes. Then 2 are enough, or none in a small chunk.
     /// In all of them, that would take 10% longer for 0.5% less output.
     #[inline(always)]
-    fn find_runs<S: Simd>(&mut self, cpu: S, found: &Found, end: usize) -> usize {
-        let need = if found.chunk.size < SMALL { 0 } else { 0xc0 };
+    fn find_runs<S: Simd>(&mut self, cpu: S, found: &Found, chunk: &Chunk) -> usize {
+        let end = chunk.end();
+        let need = if chunk.size < SMALL { 0 } else { 0xc0 };
         let (eight, all, need) = (cpu.all(8), cpu.all(255), cpu.all(need));
         // Whether the next position belongs to the same run
         let mut before = cpu.all(0);

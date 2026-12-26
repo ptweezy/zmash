@@ -101,6 +101,8 @@ zeroable! {
     pub(crate) struct Middle {
         /// The offset of the last match if that went as far as it could, or 0
         goes_on: usize,
+        /// The chunk that the rest is about
+        chunk: Chunk,
         prices: Prices,
         path: Path,
         priced: Priced,
@@ -227,10 +229,11 @@ impl Middle {
                 useful = at - self.goes_on;
             }
             if next < input.len() {
-                let rounds = &effort[self.prices.effort as usize % 3];
-                self.found.chunk(cpu, rounds, &stream.segment, next, useful);
+                let rounds = &effort[(self.prices.effort as usize).min(2)];
                 let left = input.len() - next;
-                next += self.found.chunk.size;
+                self.chunk = Chunk::new(next, stream.segment.base + next, left);
+                self.found.chunk(cpu, rounds, input, &self.chunk, useful);
+                next += self.chunk.size;
                 if at < next {
                     prof!(ends, long::find(cpu, self, left));
                     prof!(price, price::price(cpu, self));

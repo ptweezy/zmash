@@ -24,8 +24,6 @@ zeroable! {
     /// The input, and what is known about each position of a chunk
     #[repr(C)]
     pub(super) struct Found {
-        /// The chunk that all this is about
-        pub(super) chunk: Chunk,
         /// So many entries of each table are enough for this stream, as a power of 2.
         enough: u32,
         /// Where the same bytes were last
@@ -62,13 +60,10 @@ impl Found {
         }
     }
 
-    /// Finds candidates for the next chunk of the input, which begins at `from`. If it's all in front of `useful`, it only gets
-    /// into the window.
+    /// Finds candidates for the next chunk of the input. If it's all in front of `useful`, it only gets into the window.
     #[inline(never)]
-    pub(super) fn chunk(&mut self, cpu: Cpu, rounds: &Rounds, segment: &Segment, from: usize, useful: usize) {
-        let input = segment.input;
-        let chunk = Chunk::new(from, segment.base + from, input.len() - from);
-        self.chunk = chunk;
+    pub(super) fn chunk(&mut self, cpu: Cpu, rounds: &Rounds, input: &[u8], chunk: &Chunk, useful: usize) {
+        let from = chunk.from;
         // The bytes in front of it are read, too, and those behind it.
         let first = chunk.position % WINDOW;
         let bytes = crate::common::part(input, from - FRONT..input.len().min(from + chunk.size + AHEAD));

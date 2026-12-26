@@ -64,11 +64,11 @@ zeroable! {
 simd! {
     /// Finds the best way from each position to the end of its segment.
     pub(super) fn find(cpu, work: &mut Middle) {
-        let Middle { path, found, longs, priced, prices, .. } = work;
+        let Middle { path, found, longs, priced, prices, chunk, .. } = work;
         let Path { way, codes, gain, highest, literal, matches, front: fronts, long: new_long, numbers, .. } = path;
-        turn(cpu.into(), found.chunk.size, turned(&priced.literal), literal);
-        turn(cpu.into(), found.chunk.size, turned(&priced.matches), matches);
-        turn(cpu.into(), found.chunk.size, turned(&found.front), fronts);
+        turn(cpu.into(), chunk.size, turned(&priced.literal), literal);
+        turn(cpu.into(), chunk.size, turned(&priced.matches), matches);
+        turn(cpu.into(), chunk.size, turned(&found.front), fronts);
         // Nobody knows how it goes on behind a segment. Bytes that a match already has are worth what they cost on average.
         for (i, row) in gain[ROWS..].iter_mut().enumerate() {
             no_unrolling();
@@ -79,7 +79,9 @@ simd! {
         let (more, nothing, low) = (cpu.table(&prices.more), cpu.all(NOTHING), cpu.all(15));
         let losses = prices.loss.as_chunks::<2>().0.first_chunk::<3>().unwrap().each_ref().map(|loss| cpu.table(loss.as_flattened().first_chunk().unwrap()));
         numbers[ROWS / TILE] = [[u16::MAX; 16]; LANES / 16];
-        for part in 0..parts(found.chunk.size, S::N) {
+        // With AVX2, a constant that only one place needs takes 32 bytes. This way, it is made in a register.
+        let eight = cpu.all(if S::N == LANES { hidden(8u32) as u8 } else { 8 });
+        for part in 0..parts(chunk.size, S::N) {
             // The best match with 3 bytes or more: its gain, its step, and which bytes in front of it are the same, too
             let [mut most, mut old, mut front] = [none; 3];
             // The long match that is possible here: its gain, its length - 1, and in how many more rows it is
@@ -110,7 +112,7 @@ simd! {
                     // chosen, which has to be the shortest.
                     let new = cpu.turned(matches, part, r, tile);
                     let len = cpu.top_3(new);
-                    let len = [len, cpu.or(len, cpu.all(8))];
+                    let len = [len, cpu.or(len, eight)];
                     let gain_with =
                         |i: usize| cpu.minus(cpu.row(&gain[i + 3], part), cpu.look_up_16(losses[i / 2], len[i % 2]));
                     let (mut gain_new, mut kind) = (gain_with(5), none);
@@ -279,8 +281,7 @@ simd! {
     /// Follows the best way from `at` until it leaves the chunk, and adds its matches to the list. The block begins at `base`,
     /// and the input ends at `end`. Returns where it leaves the chunk.
     pub(super) fn walk(cpu, work: &mut Middle, at: usize, base: usize, end: usize) -> usize {
-        let Middle { path, found, longs, lists, .. } = work;
-        let chunk = &found.chunk;
+        let Middle { path, found, longs, lists, chunk, .. } = work;
         let leave = path.sweep(cpu, longs, chunk, at - chunk.from);
         let (first, add) = (lists.count.max(1), chunk.from.wrapping_sub(base));
         path.list(cpu, found, longs, chunk, add as u32, lists);
@@ -378,6 +379,7 @@ impl Path {
         let [starts, ends, offsets] = lists.parts::<LIST>();
         let mut long = 0;
         for (i, &place) in self.places.list[..more].iter().enumerate() {
+            no_unrolling();
             let to = (from + i) % LIST;
             let here = place as usize % CHUNK;
             let code = self.steps[here];
