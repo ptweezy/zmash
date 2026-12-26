@@ -128,8 +128,8 @@ pub(super) struct Place {
     bits: Bits,
 }
 
-/// The most that waits, and is then compressed together. A block can't go on in the next segment, which makes the output up to 0.13%
-/// larger on average. With 128 KB, it would be up to 0.05% less than that, but a stream would use up to 0.1 MB more memory.
+/// The most that waits, and is then compressed together. A block can't go on in the next segment, which makes the output up to 0.15%
+/// larger on average. With 128 KB, it would be up to 0.07% less than that, but a stream would use up to 0.1 MB more memory.
 const SEGMENT: usize = 3 << 15;
 
 /// The most that comes out of so many bytes, with everything that can be around them. A segment takes up to 15 more if it is
@@ -320,7 +320,7 @@ impl Waiting {
         let Buffers { used, data, .. } = buffers;
         if self.from >= 2 * HISTORY || self.from > HISTORY && self.end + new.len() > HISTORY + SEGMENT {
             // What is still needed moves to the front. So it doesn't depend on the caller's pieces how long a segment gets, and
-            // a stream of short messages only uses two thirds of the memory.
+            // a stream of short messages only uses half of the memory.
             let start = self.from - HISTORY;
             let n = self.end - start;
             keep(data, &mut self.end, n);

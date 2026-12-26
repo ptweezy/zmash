@@ -510,11 +510,14 @@ fn longest_matches() {
         let mut case = Case { input, blocks: false, price: 0, learns: true, pieces };
         let mut out = vec![0; compress_bound(Format::Raw, case.input.len())];
         simd_and_plain(|| {
-            for price in [0, 1 << 20] {
-                case.price = price;
+            for (price, learns) in [(0, true), (1 << 20, true), (0, false)] {
+                (case.price, case.learns) = (price, learns);
                 let size = case.encode(&mut scratch, &mut out).unwrap();
-                check(&out[..size], &case.input, &format!("{groups} groups, price {price}"));
-                assert!(size < 2 * BLOCK_MAX / 1000 + 5 * groups, "{groups} groups, price {price}: {size} bytes");
+                check(&out[..size], &case.input, &format!("{groups} groups, price {price}, learns: {learns}"));
+                assert!(
+                    size < 2 * BLOCK_MAX / 1000 + 5 * groups,
+                    "{groups} groups, price {price}, learns: {learns}: {size} bytes"
+                );
             }
         });
     }
@@ -792,7 +795,7 @@ fn waiting_memory() {
         all.extend(parts.iter().map(|part| (part.1, ())));
     }
     assert!(all.keys().sum::<usize>() <= 2_100_000);
-    assert!(size_of::<stream::Buffers>() <= 310_000);
+    assert!(size_of::<stream::Buffers>() <= 250_000);
 }
 
 /// Compresses an input in segments that end at these places. Each of them comes from memory of its own, with no more history

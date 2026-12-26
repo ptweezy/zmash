@@ -286,8 +286,8 @@ pub(crate) struct Stream<'a, 'o> {
     pub(crate) any_long: bool,
     /// Whether the segment is a short input that becomes one block with the static codes
     pub(crate) few: bool,
-    /// Whether [`lengths`](Self::lengths) has to know the symbols, as at levels 4 to 8. These hardly ever use more than half of the list,
-    /// which is 128 KB less. For the others, more blocks would take up to 1% of the time, but these hardly notice, and their output
+    /// Whether [`lengths`](Self::lengths) has to know the symbols, as at levels 4 to 8. These use little more than half of the list, which
+    /// is about 100 KB less. For the others, more blocks would take up to 1% of the time, but these hardly notice, and their output
     /// only gets up to 0.02% larger.
     pub(crate) learns: bool,
     /// Whether the last piece and the one before are better as two blocks. Then the data has changed.
