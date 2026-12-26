@@ -140,7 +140,7 @@ impl From<NoSpace> for CompressError {
 
 /// Compresses any number of buffers with one level.
 ///
-/// It gets its memory when it first needs it, and keeps it for the next buffers. That is up to 1.1 MB at levels 1 to 3, and 1.4 MB at
+/// It gets its memory when it first needs it, and keeps it for the next buffers. That is up to 1 MB at levels 1 to 3, and 1.4 MB at
 /// levels 4 to 8. If no input has more than 512 bytes (128 at level 1), it's 0.2 MB. Level 9 asks the system for 12 MB at once, but only
 /// uses 0.3 MB of them and 40 to 100 bytes for each one of the input, up to 5.6 MB. Level 10 asks for 56 MB, and uses 0.5 MB and 20 to 100
 /// bytes for each one of the input. All but these 12 or 56 MB wait for the next compressor when this one is gone, until
@@ -272,7 +272,7 @@ reused! {
 /// [`StreamDecompressor`](crate::StreamDecompressor).
 ///
 /// When one of them is gone, what it had is kept for the next one, so programs can make a new one for each message, and lose no time.
-/// It is never more than a single one needs: at most 1.1 MB after levels 1 to 3, 1.4 MB after levels 4 to 8, and 0.5 MB after levels 9
+/// It is never more than a single one needs: at most 1 MB after levels 1 to 3, 1.4 MB after levels 4 to 8, and 0.5 MB after levels 9
 /// and 10. If a program uses all levels, it's 2 MB, as they share some of it. Streams have 0.2 MB more. Decompressors leave up to 0.4 MB,
 /// or 0.6 MB on 64-bit ARM. The next ones have to get new memory after this. It is for programs that need none of them any more or have
 /// little memory, and for libraries that are about to be unloaded. Two tables with 44 KB in all, which everything here shares, stay
