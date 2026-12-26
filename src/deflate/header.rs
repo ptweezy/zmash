@@ -14,17 +14,18 @@ const ROOM: usize = 512;
 
 zeroable! {
     /// A header that is ready to be written
+    #[repr(C)] // What comes first needs less code.
     pub(crate) struct Header {
         /// How many lengths are sent for literals and lengths, for offsets, and for the precode
         sent: [usize; 3],
-        /// How often each symbol of the precode comes: the lengths themselves, and 16 to 18, which repeat a length
-        counts: [u32; 40],
-        code: Code,
         /// The lengths of the precode's codewords as they are sent
         pub(super) precode_lens: u64,
+        count: usize,
+        /// How often each symbol of the precode comes: the lengths themselves, and 16 to 18, which repeat a length
+        counts: [u32; 40],
         /// The symbol where tokens have the number of an entry, and its extra bits where they have those of an offset
         tokens: [[u8; 4]; ROOM + 1],
-        count: usize,
+        code: Code,
     }
 }
 
@@ -111,7 +112,7 @@ fn put(tokens: &mut [[u8; 4]; ROOM + 1], counts: &mut [u32; 40], mut at: usize, 
         at += n as usize;
         counts[(token >> ENTRY) as usize % 32] += n;
         left -= some;
-        if likely(left == 0) {
+        if left == 0 {
             return at;
         }
     }

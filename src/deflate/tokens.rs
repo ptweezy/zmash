@@ -132,16 +132,16 @@ pub(crate) fn parts<'a>(words: &'a [[u8; 4]], input: &'a [u8]) -> impl Iterator<
 }
 
 /// Goes through a piece of the input and makes its tokens.
+#[repr(C)] // What comes first needs less code.
 pub(crate) struct Maker<'a> {
-    /// The input, and where the piece ends. What is behind that doesn't matter, but if there is something, the literals behind the
-    /// last matches can be read faster.
-    input: &'a [u8],
-    end: usize,
-    /// How far the tokens go
+    /// How far the tokens go, and where the piece ends
     pub(crate) at: usize,
-    pub(crate) matches: &'a Matches,
+    end: usize,
     /// The next match to look at
     next: usize,
+    pub(crate) matches: &'a Matches,
+    /// What is behind the piece doesn't matter, but if there is something, the literals behind the last matches can be read faster.
+    input: &'a [u8],
 }
 
 impl<'a> Maker<'a> {
