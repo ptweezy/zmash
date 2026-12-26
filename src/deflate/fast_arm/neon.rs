@@ -141,6 +141,9 @@ pub(super) fn find(
         // Each slot takes the position with the largest last two bytes. This is minus its distance from the slot's start, and where
         // its 4 bytes are.
         let next: &[[u8; 16]; 2] = w_at(b.window, at);
+        // Not every CPU asks for the input early enough by itself. A Cortex-A72 would spend an eighth of level 1's time waiting for it.
+        #[cfg(all(target_arch = "aarch64", not(target_vendor = "apple")))]
+        fetch_ahead(next.as_flattened().first_chunk().unwrap(), b.window);
         bytes = uint8x16x2_t(load128(&next[0]), load128(&next[1]));
         if step != 1 {
             let key = |places| vreinterpretq_u16_u8(vqtbl2q_u8(bytes, places));
