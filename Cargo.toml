@@ -5,15 +5,17 @@ exclude = ["bench", "fuzz"]
 
 [package]
 name = "zmash"
-version = "0.1.0"
+version = "0.0.1"
 edition = "2024"
 rust-version = "1.100" # recent on purpose: it can do more without unsafe code
-description = "DEFLATE, zlib and gzip (early work in progress)"
+description = "DEFLATE, zlib and gzip: small, memory-safe and fast. Work in progress, not ready for use yet."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/ptweezy/zmash"
+keywords = ["deflate", "zlib", "gzip", "compression", "no_std"]
+categories = ["compression", "no-std"]
 # What the crate's package has: all that one needs to use it, and to test it. ci/release/crate.sh tries this out.
 include = ["/src/**/*.rs", "/tests/all/**", "/tests/util/**", "/README.md", "/CHANGELOG.md", "/LICENSE-*"]
-publish = false
+publish = ["crates-io"]
 
 [features]
 default = ["std"]

@@ -565,7 +565,7 @@ class Release(Folder):
         code, said = self.publish("-n", github=github)
         self.assertEqual((code, github.calls), (0, []), said)
         self.assertIn("324 files", said)
-        github = GitHub(releases=[{"id": 1, "tag_name": "v0.0.1", "draft": False, "html_url": "", "assets": []}])
+        github = GitHub(releases=[{"id": 1, "tag_name": f"v{versions.NEVER}", "draft": False, "html_url": "", "assets": []}])  # another one
         code, said = self.publish(github=github)
         self.assertEqual(code, 0, said)
         github.releases.pop(0)

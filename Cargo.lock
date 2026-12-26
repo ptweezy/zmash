@@ -4,18 +4,18 @@ version = 4
 
 [[package]]
 name = "zmash"
-version = "0.1.0"
+version = "0.0.1"
 
 [[package]]
 name = "zmash-capi"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "zmash",
 ]
 
 [[package]]
 name = "zmash-wasm"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "zmash",
 ]

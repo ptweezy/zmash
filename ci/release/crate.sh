@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # crate.sh - makes the package of the crate as crates.io would get it, looks at what is in it, and builds and tests that.
-#   Nothing gets published: Cargo.toml says "publish = false".
+#   Nothing gets uploaded. "cargo publish" does that.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 name=$(ci/release/version.py --name) version=$(ci/release/version.py)

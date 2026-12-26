@@ -1,6 +1,6 @@
 [package]
 name = "zmash-capi"
-version = "0.1.0"
+version = "0.0.1"
 edition = "2024"
 rust-version = "1.100"
 description = "The C interface of the library zmash: libzmash.a and libzmash.so, with include/zmash.h"

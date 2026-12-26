@@ -73,7 +73,13 @@ These settings make a release safer. Only an owner of the repository can change 
 
 8. **Check it like a user**: download one file and `SHA256SUMS`, and try the commands in "Checking a download".
 
-Nothing goes to crates.io or another registry. `Cargo.toml` says `publish = false`, and no workflow has a key for one.
+9. **Upload the crate** to crates.io, from the commit of the tag and with no changes in the checkout. No workflow has a key for that, so
+   it happens on your computer. `cargo login` asks for one: make it at <https://crates.io/settings/tokens>, so that it is only good for
+   this crate. What has been uploaded stays there. Nobody can exchange it, and `cargo yank` only keeps new projects from using it.
+
+       ci/release/crate.sh && cargo publish
+
+The packages for C and JavaScript don't go to any registry.
 
 ## If something is wrong
 

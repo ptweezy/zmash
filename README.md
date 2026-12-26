@@ -54,7 +54,7 @@ fn unpack(from: &str, to: &str) -> io::Result<u64> {
 
 Where there is no writer or reader, `StreamCompressor` and `StreamDecompressor` take the pieces as they come, and need no standard library. The first one also has flushes, for messages that have to arrive at once, and both have preset dictionaries.
 
-It isn't on crates.io, so clone the repository to try it. It needs Rust 1.100 or newer, because recent versions can do more without unsafe code. It has no dependencies and works without the standard library. Unsafe code is denied by default, and the few modules that need some are listed in [src/lib.rs](src/lib.rs).
+`cargo add zmash` adds it to a project. It is an early version, and its interface can still change. It needs Rust 1.100 or newer, because recent versions can do more without unsafe code. It has no dependencies and works without the standard library. Unsafe code is denied by default, and the few modules that need some are listed in [src/lib.rs](src/lib.rs).
 
 - `cargo test` builds and tests it. [What the tests do](tests/README.md)
 - `cargo build --release -p zmash-capi` makes a C library out of it, with [this header](capi/include/zmash.h). That part needs unsafe code for C's pointers. Rust puts functions like `sqrt()` and `fmod()` of its own into every static library, so name `-lm` in front of `libzmash.a` if your program should get those of your system.
