@@ -19,7 +19,15 @@ I also like the idea of doing the same work with less energy and hardware, espec
 
 ## Direct Comparisons at Every Level
 
-Speed and output size of every level with files of 1 MB. Higher is faster, further to the right is smaller, and the scale for the speed is logarithmic.
+Speed and output size of every level with files of 1 MB, and the speed of decompression from 64 bytes to 1 MB. Higher is faster, and the scale for the speed is logarithmic. For compression, further to the right is smaller.
+
+<!-- cpus.py average -->
+The average of all 14 CPUs, in which each one counts the same (geometric mean):
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ptweezy/zmash/main/docs/average-dark.svg"><img alt="Average of all CPUs: speed and ratio of every level, and speed of decompression for each size, of zmash and other libraries" src="docs/average.svg"></picture>
+<!-- end -->
+
+Compression on four of these CPUs:
 
 <!-- cpus.py levels -->
 <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ptweezy/zmash/main/docs/levels-dark.svg"><img alt="Speed and ratio of every level of zmash and other libraries, with a chart for each CPU" src="docs/levels.svg"></picture>
@@ -87,6 +95,10 @@ Where there is no writer or reader, `StreamCompressor` and `StreamDecompressor` 
 - `bench/` compares it with [other libraries](bench/README.md).
 
 A project that has zmash as a dependency doesn't get the compiler settings of this repository. Without them, zmash is as fast, and only checksums of less than 300 bytes can take a few CPU cycles longer. But it takes more room: a program for x86-64 that compresses and decompresses grows by 106 KB instead of 84. For the smallest code, take the `[profile.release]` section of [Cargo.toml](Cargo.toml) and the `[build]` section of [.cargo/config.toml](.cargo/config.toml). With only the second one, it's 89 KB. All of this applies to every crate of your project, and a future compiler may refuse the options for LLVM.
+
+## Contributing
+
+AI-assisted contributions are welcome. But this project doesn't accept commits with a "Co-Authored-By" line that names the agent, because it doesn't want to advertise specific agents.
 
 ## Licence
 

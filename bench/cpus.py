@@ -5,7 +5,8 @@
                             in bench/cpus/files/NAME.tsv. NAME is one of CPUS below
   cpus.py add files RAW...  keeps what "cpus.sh files" printed, the size of the output for each file, in bench/smallest.tsv
   cpus.py add memory RAW... keeps what "cpus.sh memory" printed in bench/memory.tsv, for each test the largest number of all files
-  cpus.py                   writes RESULTS.md, the marked parts of README.md and docs/design.md, and the pictures docs/cpus*.svg and docs/levels*.svg
+  cpus.py                   writes RESULTS.md, the marked parts of README.md and docs/design.md, and the pictures docs/average*.svg, docs/cpus*.svg
+                            and docs/levels*.svg
 
 For a new version: run cpus.sh on every machine, add its numbers, run this again. "What to improve next" then has a new order.
 """
@@ -513,72 +514,147 @@ def mark(shape, x, y, color, theme, r=4.5):
     return f'<polygon points="{" ".join(f"{x + dx:.1f},{y + dy:.1f}" for dx, dy in corners)}" {look}/>'
 
 
-def level_lines(data, theme, which):
-    """Speed and size of the output: one chart for each CPU, with a line for each library, and above it how zmash does at each level"""
-    W, H, left, right, top, bottom, head = 540, 590, 62, 24, 118, 50, 72
-    r0, r1 = 2.4, 2.965
-    shown = [v for c in which for v in data[c]["c", 0].values() if v[1] >= r0]
-    s0, s1 = 0.7 * min(v[0] for v in shown), 1.5 * max(v[0] for v in shown)
-    px = lambda r: left + (r - r0) / (r1 - r0) * (W - left - right)
-    py = lambda s: H - bottom - math.log(s / s0) / math.log(s1 / s0) * (H - top - bottom)
-    body, away = [], defaultdict(list)
-    for i, c in enumerate(which):
-        them, g = data[c]["c", 0], []
-        name, design, kind, _ = CPUS[c]
-        g += [text(left, 24, name, kind="bold"), text(W - right, 24, ", ".join(w for w in (design, kind) if w not in name), "end", "soft")]
-        g.append(text(left, 45, "Level, and times as fast as the best other library with output as small:", kind="soft"))
-        wide = (W - right - left) / len(LEVELS)
-        for n, l in enumerate(LEVELS):
-            x = beside(data[c], "c", 0, l)
-            fill, ink = cell_color(x[0], theme)
-            at = left + wide * n
-            g.append(f'<rect x="{at + 1:.1f}" y="54" width="{wide - 2:.1f}" height="40" rx="3" fill="{fill}"/>')
-            g.append(text(at + wide / 2, 70, str(l), "middle", "bold", f' style="fill: {ink}"'))
-            g.append(text(at + wide / 2, 87, times(x[0]), "middle", "soft", f' style="fill: {ink}{"; font-size: 10px" if x[0] == math.inf else ""}"'))
-        for s in (0.1, 1, 10, 100, 1000):
-            if s > s0:
-                g += [f'<path d="M{left} {py(s):.1f}H{W - right}" stroke="{theme["grid"]}"/>', text(left - 8, py(s) + 4, f"{s:,}", "end", "soft")]
-        for r in (2.4, 2.5, 2.6, 2.7, 2.8, 2.9):
-            g += [f'<path d="M{px(r):.1f} {top}V{H - bottom}" stroke="{theme["grid"]}"/>', text(px(r), H - bottom + 19, f"{r:.1f}", "middle", "soft")]
-        g.append(text((left + W - right) / 2, H - 10, "Ratio: smaller output →", "middle", "soft"))
-        g.append(text(0, 0, "MB/s: faster →", "middle", "soft", f' transform="translate(14 {(top + H - bottom) / 2}) rotate(-90)"'))
-        by = defaultdict(list)
-        for (lib, l), (speed, ratio) in them.items():
-            if ratio >= r0:
-                by[lib].append((l, px(ratio), py(speed)))
-            else:
-                away[lib, l].append(ratio)
-        for lib in [lib for lib in reversed(LOOKS) if lib in by]:
-            color, shape = theme[LOOKS[lib][0]], LOOKS[lib][1]
-            points = sorted(by[lib])
-            if len(points) > 1:
-                g.append(f'<polyline fill="none" stroke="{color}" stroke-width="2" points="{" ".join(f"{x:.1f},{y:.1f}" for _, x, y in points)}"/>')
-            g += [mark(shape, x, y, color, theme) for _, x, y in points]
-            for l, x, y in points:
-                if lib in ("ect", "zopfli"):
-                    near = abs(by["ect"][0][2] - by["zopfli"][0][2]) < 14 if len(by["ect"]) == len(by["zopfli"]) == 1 else False
-                    g.append(text(x - 10, y + 5 + (0 if not near else -4 if lib == "ect" else 5), called(lib), "end", "soft"))
-                elif lib == "libdeflate+PRs" and l >= 10:  # They are almost above each other
-                    g.append(text(x - 9, y + 4 + (l - 11) * 4, str(l), "end", "soft"))
-                elif lib != "libdeflate" and not (lib == "libdeflate+PRs" and l == 8):  # as small as level 9
-                    above = lib == "libdeflate+PRs" and l < 9 or lib == "zlib-ng" and l == 1  # where fewer other lines are
-                    g.append(text(x, y + (-9 if above else 18), str(l), "middle", "soft"))
-        own = sorted(by[US])
-        g.append(f'<polyline fill="none" stroke="{theme["us"]}" stroke-width="3" points="{" ".join(f"{x:.1f},{y:.1f}" for _, x, y in own)}"/>')
-        for l, x, y in own:
-            g += [mark("circle", x, y, theme["us"], theme, 5.5), text(x + (9 if l >= 9 else 3), y - 10, str(l), "middle", "bold")]
-        body.append(f'<g transform="translate({i % 2 * W} {head + i // 2 * H})">{"".join(g)}</g>')
-    x = left
+# The charts with lines: the size of each one, its margins, the height of what is above all of them, and the ratios from left to right
+W, H, LEFT, RIGHT, TOP, BOTTOM, HEAD = 540, 590, 62, 24, 118, 50, 72
+R0, R1 = 2.4, 2.965
+OUTPUT = "Level, and times as fast as the best other library with output as small:"
+
+
+def boxes(words, factors, theme):
+    """The row above a chart: what each box is about, and how many times as fast zmash is there"""
+    wide, out = (W - RIGHT - LEFT) / len(factors), [text(LEFT, 45, words, kind="soft")]
+    for n, (name, f) in enumerate(factors):
+        fill, ink = cell_color(f, theme)
+        at = LEFT + wide * n
+        out.append(f'<rect x="{at + 1:.1f}" y="54" width="{wide - 2:.1f}" height="40" rx="3" fill="{fill}"/>')
+        out.append(text(at + wide / 2, 70, name, "middle", "bold", f' style="fill: {ink}"'))
+        out.append(text(at + wide / 2, 87, times(f), "middle", "soft", f' style="fill: {ink}{"; font-size: 10px" if f == math.inf else ""}"'))
+    return out
+
+
+def speed_scale(theme, speeds, lines):
+    """Where a speed is in a chart, and what shows that"""
+    s0, s1 = 0.7 * min(speeds), 1.5 * max(speeds)
+    s1 = max([s1] + [1.05 * s for s in lines if s1 <= s < 2 * max(speeds)])  # a line just above the chart belongs to it
+    py = lambda s: H - BOTTOM - math.log(s / s0) / math.log(s1 / s0) * (H - TOP - BOTTOM)
+    out = [text(0, 0, "MB/s: faster →", "middle", "soft", f' transform="translate(14 {(TOP + H - BOTTOM) / 2}) rotate(-90)"')]
+    for s in lines:
+        if s0 < s < s1:
+            out += [f'<path d="M{LEFT} {py(s):.1f}H{W - RIGHT}" stroke="{theme["grid"]}"/>', text(LEFT - 8, py(s) + 4, f"{s:,}", "end", "soft")]
+    return py, out
+
+
+def ratio_scale(theme, words, places):
+    """The names below a chart, each with a line above it"""
+    out = [text((LEFT + W - RIGHT) / 2, H - 10, words, "middle", "soft")]
+    for x, name in places:
+        out += [f'<path d="M{x:.1f} {TOP}V{H - BOTTOM}" stroke="{theme["grid"]}"/>', text(x, H - BOTTOM + 19, name, "middle", "soft")]
+    return out
+
+
+def line(points, color, wide=2):
+    return [f'<polyline fill="none" stroke="{color}" stroke-width="{wide}" points="{" ".join(f"{x:.1f},{y:.1f}" for x, y in points)}"/>'] if len(points) > 1 else []
+
+
+def level_chart(them, speeds, theme, away):
+    """Speed and size of the output of every level, with a line for each library. What is too far to the left goes into `away`"""
+    px = lambda r: LEFT + (r - R0) / (R1 - R0) * (W - LEFT - RIGHT)
+    py, g = speed_scale(theme, speeds, (0.1, 1, 10, 100, 1000))
+    g += ratio_scale(theme, "Ratio: smaller output →", [(px(r), f"{r:.1f}") for r in (2.4, 2.5, 2.6, 2.7, 2.8, 2.9)])
+    by = defaultdict(list)
+    for (lib, l), (speed, ratio) in them.items():
+        if ratio >= R0:
+            by[lib].append((l, px(ratio), py(speed)))
+        else:
+            away[lib, l].append(ratio)
+    top = min(("isa-l", "zlib-ng"), key=lambda lib: min((y for l, _, y in by.get(lib, []) if l == 1), default=H))
+    for lib in [lib for lib in reversed(LOOKS) if lib in by]:
+        color, shape = theme[LOOKS[lib][0]], LOOKS[lib][1]
+        points = sorted(by[lib])
+        g += line([p[1:] for p in points], color)
+        g += [mark(shape, x, y, color, theme) for _, x, y in points]
+        for l, x, y in points:
+            if lib in ("ect", "zopfli"):
+                near = abs(by["ect"][0][2] - by["zopfli"][0][2]) < 14 if len(by["ect"]) == len(by["zopfli"]) == 1 else False
+                g.append(text(x - 10, y + 5 + (0 if not near else -4 if lib == "ect" else 5), called(lib), "end", "soft"))
+            elif lib == "libdeflate+PRs" and l >= 10:  # They are almost above each other
+                g.append(text(x - 9, y + 4 + (l - 11) * 4, str(l), "end", "soft"))
+            elif lib != "libdeflate" and not (lib == "libdeflate+PRs" and l == 8):  # as small as level 9
+                above = lib == "libdeflate+PRs" and l < 9 or lib == top and l == 1  # where fewer other lines are
+                g.append(text(x, y + (-9 if above else 18), str(l), "middle", "soft"))
+    own = sorted(by[US])
+    g += line([p[1:] for p in own], theme["us"], 3)
+    for l, x, y in own:
+        g += [mark("circle", x, y, theme["us"], theme, 5.5), text(x + (9 if l >= 9 else 3), y - 10, str(l), "middle", "bold")]
+    return g
+
+
+def size_chart(by_size, theme):
+    """Speed of decompression for each size of the data, with a line for each library"""
+    level, wide = 6, (W - RIGHT - LEFT) / len(by_size)
+    px = lambda n: LEFT + wide * (n + 0.5)
+    libs = [lib for lib in (*reversed(LOOKS), US) if all((lib, level) in them for them in by_size.values())]
+    py, g = speed_scale(theme, [them[lib, level][0] for them in by_size.values() for lib in libs], (100, 200, 500, 1000, 2000))
+    g += ratio_scale(theme, "Size of the data", [(px(n), SIZES[s]) for n, s in enumerate(by_size)])
+    for lib in libs:
+        color, shape = LOOKS.get(lib, ("us", "circle"))
+        points = [(px(n), py(them[lib, level][0])) for n, them in enumerate(by_size.values())]
+        g += line(points, theme[color], 3 if lib == US else 2) + [mark(shape, x, y, theme[color], theme, 5.5 if lib == US else 4.5) for x, y in points]
+    return g
+
+
+def panel(i, name, about, parts):
+    parts = [text(LEFT, 24, name, kind="bold"), text(W - RIGHT, 24, about, "end", "soft"), *parts]
+    return f'<g transform="translate({i % 2 * W} {HEAD + i // 2 * H})">{"".join(parts)}</g>'
+
+
+def legend(theme, newest, note, away):
+    """What is above all charts: the libraries, and a note"""
+    x, out = LEFT, []
     for lib in (US, "libdeflate+PRs", "libdeflate", "isa-l", "zlib-ng", "zlib"):
         color, shape = LOOKS.get(lib, ("us", "circle"))
-        words = called(lib) if lib != "libdeflate" else "libdeflate, newest source, level 1"
-        body += [mark(shape, x + 6, 20, theme[color], theme, 5), text(x + 18, 25, words, kind="bold" if lib == US else "")]
+        words = called(lib) if lib != "libdeflate" else newest
+        out += [mark(shape, x + 6, 20, theme[color], theme, 5), text(x + 18, 25, words, kind="bold" if lib == US else "")]
         x += 44 + 7.4 * len(words)
     size = lambda r: f"{min(r):.2f}" if f"{min(r):.2f}" == f"{max(r):.2f}" else f"{min(r):.2f} to {max(r):.2f}"
     left_out = " and ".join(f"{called(lib, l)} (ratio {size(r)})" for (lib, l), r in sorted(away.items()))
-    note = f"Left of the charts: {left_out}. " if left_out else ""
-    body.append(text(left, 50, f"The numbers are levels. {note}“Smallest”: no other library's output is as small.", kind="soft"))
-    return svg(2 * W, head + (len(which) + 1) // 2 * H, "Speed and size of the output of every level, zmash beside other libraries", theme, body)
+    if left_out:
+        note += f": {left_out}"
+    return [*out, text(LEFT, 50, f"The numbers are levels. {note}. “Smallest”: no other library's output is as small.", kind="soft")]
+
+
+def level_lines(data, theme, which):
+    """Speed and size of the output: one chart for each CPU, and above it how zmash does at each level"""
+    speeds, away = [v[0] for c in which for v in data[c]["c", 0].values() if v[1] >= R0], defaultdict(list)
+    charts = []
+    for i, c in enumerate(which):
+        name, design, kind, _ = CPUS[c]
+        parts = boxes(OUTPUT, [(str(l), beside(data[c], "c", 0, l)[0]) for l in LEVELS], theme) + level_chart(data[c]["c", 0], speeds, theme, away)
+        charts.append(panel(i, name, ", ".join(w for w in (design, kind) if w not in name), parts))
+    head = legend(theme, "libdeflate, newest source, level 1", "Left of the charts", away)
+    return svg(2 * W, HEAD + (len(which) + 1) // 2 * H, "Speed and size of the output of every level, zmash beside other libraries", theme, head + charts)
+
+
+def average_lines(data, theme):
+    """The same for the average of all CPUs, and beside it the speed of decompression. All averages are geometric means"""
+    mean = lambda xs: math.exp(sum(map(math.log, xs)) / len(xs))
+    all_cpus, sizes, away = list(data.values()), (64, 256, 1024, 4096, 65536, 0), defaultdict(list)
+    numbers = lambda *of: {k: tuple(mean([d[of][k][i] for d in all_cpus]) for i in (0, 1)) for k in all_cpus[0][of] if all(k in d[of] for d in all_cpus)}
+
+    def factor(*of):
+        """How many times as fast as what is best on each CPU"""
+        them = [beside(d, *of)[0] for d in all_cpus]
+        return mean([f for f in them if f < math.inf] or [math.inf])
+
+    them = numbers("c", 0)
+    parts = boxes(OUTPUT, [(str(l), factor("c", 0, l)) for l in LEVELS], theme) + level_chart(them, [v[0] for v in them.values() if v[1] >= R0], theme, away)
+    charts = [panel(0, f"Compression, average of {len(data)} CPUs", "files of 1 MB", parts)]
+    parts = boxes("Size, and times as fast as the best other library:", [(SIZES[s], factor("d", s, None)) for s in sizes], theme)
+    charts.append(panel(1, f"Decompression, average of {len(data)} CPUs", "streams of zlib -6", parts + size_chart({s: numbers("d", s) for s in sizes}, theme)))
+    return svg(2 * W, HEAD + H, AVERAGE, theme, legend(theme, "libdeflate, newest source", "Left of the first chart", away) + charts)
+
+
+AVERAGE = "Average of all CPUs: speed and ratio of every level, and speed of decompression for each size, of zmash and other libraries"
 
 
 def both(data):
@@ -616,22 +692,25 @@ def main():
             (ROOT / f"docs/cpus-{cpus}{kind}.svg").write_text(grid(those, theme))
         for name, which in ("levels", first), ("levels-more", rest):
             (ROOT / f"docs/{name}{kind}.svg").write_text(level_lines(data, theme, which))
+        (ROOT / f"docs/average{kind}.svg").write_text(average_lines(data, theme))
     some = {("libslz", 1), ("isa-l", 0), ("isa-l", 1), ("isa-l", 3), ("zlib-ng", 1), ("zlib", 6), ("libdeflate+PRs", 1), ("ect", 9), ("zopfli", 15)} | {("libdeflate+PRs", l) for l in (2, 5, 6, 7, 9, 10, 12)}
     grid_words, lines_words = "How many times as fast zmash is as the best other library, for each task and CPU", "Speed and ratio of every level of zmash and other libraries, with a chart for each CPU"
     grids = lambda up: "\n\n".join(f"**{name}**\n\n{picture(f'cpus-{cpus}', f'{grid_words}, {name}', up)}" for cpus, name, _ in both(data))
     few = {c: data[c] for c in SOME if c in data}
+    average = f"The average of all {len(data)} CPUs, in which each one counts the same (geometric mean):\n\n"
     parts = {
         "cpus": grids(""), "levels": picture("levels", lines_words), "level table": all_levels(few, some),
         "decoding table": decoding(few, 0), "machines": machines(data), "small table": small(data),
     }  # fmt: skip
     fill(ROOT / "docs/design.md", parts)
     parts = {
-        "improve": improve(data), "cpus": grids("docs/"), "factors": "\n\n".join(factors(those) for _, _, those in both(data)), "levels": picture("levels", lines_words, "docs/") + "\n\n" + picture("levels-more", lines_words, "docs/"),
+        "average": average + picture("average", AVERAGE, "docs/"), "improve": improve(data), "cpus": grids("docs/"), "factors": "\n\n".join(factors(those) for _, _, those in both(data)), "levels": picture("levels", lines_words, "docs/") + "\n\n" + picture("levels-more", lines_words, "docs/"),
         "level table": all_levels(data), "files": files_alone(data), "smallest": smallest(), "memory": memory(), "decoding table": decoding(data, 0), "small decoding table": "\n\n".join(f"{SIZES[s]}:\n\n{decoding(data, s)}" for s in (64, 1024, 4096)), "machines": machines(data),
     }  # fmt: skip
     fill(ROOT / "RESULTS.md", parts)
     # crates.io shows the README, too, and there, the address of a picture for dark mode has to be complete.
-    fill(ROOT / "README.md", {"levels": picture("levels", lines_words, "docs/", "https://raw.githubusercontent.com/ptweezy/zmash/main/docs/")})
+    there = "docs/", "https://raw.githubusercontent.com/ptweezy/zmash/main/docs/"
+    fill(ROOT / "README.md", {"average": average + picture("average", AVERAGE, *there), "levels": picture("levels", lines_words, *there)})
 
 
 if __name__ == "__main__":

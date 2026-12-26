@@ -218,6 +218,14 @@ A win at a level doesn't mean that nothing is faster: with small inputs, and on 
 
 ## Direct Comparisons at Every Level
 
+<!-- cpus.py average -->
+The average of all 14 CPUs, in which each one counts the same (geometric mean):
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/average-dark.svg"><img alt="Average of all CPUs: speed and ratio of every level, and speed of decompression for each size, of zmash and other libraries" src="docs/average.svg"></picture>
+<!-- end -->
+
+Compression on each of them:
+
 <!-- cpus.py levels -->
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/levels-dark.svg"><img alt="Speed and ratio of every level of zmash and other libraries, with a chart for each CPU" src="docs/levels.svg"></picture>
 
