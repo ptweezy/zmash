@@ -55,6 +55,18 @@ These are missing most:
 - Intel N100, Lunar Lake and Arrow Lake
 - Snapdragon X, AWS Graviton 2 and 3, and other 64-bit ARM boards
 
+## Download
+
+Each version is on [GitHub](https://github.com/ptweezy/zmash/releases) and on [crates.io](https://crates.io/crates/zmash). A release on GitHub has files for:
+
+- **Rust**: the same crate as on crates.io, where `cargo add zmash` takes it from.
+- **C and C++**: a package for each of about 300 platforms, among them Linux, Windows, macOS, the BSDs, and CPUs without an operating system. It has the header, a static library and mostly a shared one, and files for pkg-config and CMake.
+- **JavaScript**: a package with WebAssembly that `npm install` takes by its address.
+- **Swift and Xcode**: an XCFramework for all of Apple's systems.
+- **Android**: a package for Gradle, with both libraries for all CPUs.
+
+The text of each release has links to the most common ones. It also says how each platform was tested, and how to check that a file was built from this source.
+
 ## Using it
 
 ```rust
@@ -87,7 +99,7 @@ fn unpack(from: &str, to: &str) -> io::Result<u64> {
 
 Where there is no writer or reader, `StreamCompressor` and `StreamDecompressor` take the pieces as they come, and need no standard library. The first one also has flushes, for messages that have to arrive at once, and both have preset dictionaries.
 
-`cargo add zmash` adds it to a project. It is an early version, and its interface can still change. It needs Rust 1.100 or newer, because recent versions can do more without unsafe code. It has no dependencies and works without the standard library. Unsafe code is denied by default, and the few modules that need some are listed in [src/lib.rs](src/lib.rs).
+It is an early version, and its interface can still change. It needs Rust 1.100 or newer, because recent versions can do more without unsafe code. It has no dependencies and works without the standard library. Unsafe code is denied by default, and the few modules that need some are listed in [src/lib.rs](src/lib.rs).
 
 - `cargo test` builds and tests it. [What the tests do](tests/README.md)
 - `cargo build --release -p zmash-capi` makes a C library out of it, with [this header](capi/include/zmash.h). That part needs unsafe code for C's pointers. Rust puts functions like `sqrt()` and `fmod()` of its own into every static library, so name `-lm` in front of `libzmash.a` if your program should get those of your system.

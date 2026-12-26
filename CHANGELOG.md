@@ -6,6 +6,10 @@ What is new in each version, for people who use the library.
 
 - Has an interface for C, and comes as a C library for almost every platform that Rust knows. The list of platforms says for each whether it was tested on a real CPU, in an emulator, or not at all.
 - Comes as a package for JavaScript, with WebAssembly, for browsers, Node.js, Deno and Bun.
+- Every version is a release on GitHub, too, with ready-made files for all platforms, the crate, checksums, and a proof for each file that GitHub's machines have built it from this source.
+- Levels 1, 2 and 9 and the decompressor have new inner loops, and levels 3 to 8 give messages from 64 bytes on codes of their own where that makes them smaller. [The results](https://github.com/ptweezy/zmash/blob/main/RESULTS.md) say how fast each level is beside other libraries.
+- Low memory use is one of the goals. The results also have how much memory each level and the decompressor have in use, beside other libraries.
+- `bench/contribute.sh` measures all of this on your computer, for a CPU that isn't in the results yet.
 
 ## 0.0.1 (2026-12-26)
 
