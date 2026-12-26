@@ -172,7 +172,8 @@ fn streams_in_pieces() {
 fn matches_end_at_chunks() {
     let mut r = Random::new(5);
     let noise: Vec<u8> = (0..20_000).map(|_| r.next() as u8).collect();
-    for level in levels() {
+    // Only the levels in the middle have chunks. The others are here for their own sake, but in Miri, all together take too long.
+    for level in levels().filter(|&level| !cfg!(miri) || level == 8) {
         let mut c = Compressor::new(level).unwrap();
         // The first chunk begins behind the first bytes of the stream.
         for end in [find::FRONT + CHUNK - ROWS, find::FRONT + CHUNK] {
