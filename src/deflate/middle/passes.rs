@@ -3,7 +3,7 @@
 //!
 //! 1. [`rows`] finds the matches of a region.
 //! 2. [`ways`] finds the cheapest way through each group of 4096 positions. The first pass goes backward through the groups, and only
-//!    through half of each, to see which symbols come. The last pass goes forward. Its prices come from the symbols of the groups around,
+//!    through a part of each, to see which symbols come. The last pass goes forward. Its prices come from the symbols of the groups around,
 //!    above all of the next few, and it knows what it costs to go on behind each group.
 //! 3. The last pass gives its matches to the stream, which makes blocks of them.
 use super::rows::{FRONT, LONGEST, REGION, Rows};
@@ -37,8 +37,8 @@ zeroable! {
     /// The first numbers are what all others need, and each list begins where a page of memory does: the shortest code has these places.
     #[repr(C)]
     pub(crate) struct Passes {
-        /// How often each symbol came in the groups that the pass has been through, times [`ONE`], and less with each group. There are more
-        /// numbers than symbols.
+        /// How often each symbol came in the groups that the pass has been through, times [`ONE`] or more, and less with each group. There
+        /// are more numbers than symbols.
         counts: Counts,
         /// The price of each symbol with its extra bits, and behind them those of all lengths - 3
         pub(super) prices: [u8; 2016],
@@ -100,8 +100,10 @@ simd! {
                         let last = hidden(work.passes) == 1;
                         let group = (if last { i } else { size.saturating_sub(1) / GROUP - i }) % GROUPS;
                         let start = group * GROUP;
-                        // The first pass is only there for the prices, so half of each group is enough. That's all of a shorter one.
-                        let end = size.min(start + if last { GROUP } else { GROUP / 2 });
+                        // The first pass is only there for the prices, so a part of each group is enough: an eighth of it if the input has
+                        // more than 64 KB, a quarter above 32 KB, and otherwise half. In the two smaller ones, each symbol counts twice.
+                        let less = if last { 0 } else { work.bits.max(5) - 4 };
+                        let end = size.min(start + (GROUP >> less));
                         let behind = &mut work.behind[group];
                         let counts = if last {
                             for (behind, counts) in behind.as_chunks_mut::<8>().0.iter_mut().zip(work.counts.as_chunks::<8>().0) {
@@ -116,7 +118,7 @@ simd! {
                         let table = (end < SHORT).then_some(&stream.constants.table);
                         prof!(price, ways::set(&mut work.prices, counts, table));
                         prof!(find, ways::find(cpu.into(), work, start, end));
-                        at = prof!(walk, work.walk(input, at.max(start), end));
+                        at = prof!(walk, work.walk(input, at.max(start), end, ONE << (less / 2)));
                         i += 1;
                         if last {
                             prof!(join, stream.add(&work.matches, from + at))?;
@@ -167,10 +169,10 @@ impl Passes {
         }
     }
 
-    /// Goes on along the way from a position until it comes to the end of a group or behind it. Counts the symbols of that group, and
-    /// lists its matches. Returns where that is.
+    /// Goes on along the way from a position until it comes to the end of a group or behind it. Counts the symbols of that group, each
+    /// as `one`, and lists its matches. Returns where that is.
     #[inline(always)]
-    fn walk(&mut self, input: &[u8], mut at: usize, to: usize) -> usize {
+    fn walk(&mut self, input: &[u8], mut at: usize, to: usize, one: u32) -> usize {
         let Passes { rows, steps, counts, matches, .. } = self;
         for count in counts.iter_mut() {
             no_unrolling();
@@ -190,7 +192,7 @@ impl Passes {
                 // comes here, because of its price, but this doesn't have to rely on that.
                 if by <= here && by <= WINDOW_SIZE && equal(input, here + len, here, by) == len {
                     symbol = LENGTHS + slot(len.wrapping_sub(MIN_MATCH)).0;
-                    counts[(OFFSETS + offset as usize) % 512] += ONE;
+                    counts[(OFFSETS + offset as usize) % 512] += one;
                     matches.count += 1;
                     let i = matches.count % LIST;
                     let [starts, ends, offsets] = matches.parts::<LIST>();
@@ -199,7 +201,7 @@ impl Passes {
                     len = 1;
                 }
             }
-            counts[symbol % 512] += ONE;
+            counts[symbol % 512] += one;
             // Whatever the steps say, this ends.
             at += len.max(1);
         }
