@@ -11,7 +11,7 @@ use super::NoSpace;
 use super::batches::{self, Batch, Found, MATCHES, ROOM, Space, equal};
 use super::block::Stream;
 use crate::common::*;
-use core::hint::select_unpredictable as pick;
+use core::hint::{black_box, select_unpredictable as pick};
 use core::mem::replace;
 
 #[cfg(test)]
@@ -69,14 +69,16 @@ impl FastPlain {
             // Where the next look-ups are, and where the last match ended
             let (mut p, mut last) = (b.from, b.from);
             let mut again = PLACES - found.parts::<ROOM>()[2][0] as usize;
+            // As constants, these would take 10 bytes in each place that needs one.
+            let factors = black_box(FACTORS);
             while p < to {
                 no_unrolling();
-                let (mut first, mut second) =
-                    (look_up(&mut tables[0], FACTORS[0], b, p), look_up(&mut tables[0], FACTORS[0], b, p + 1));
-                if !fastest {
-                    first = better(first, look_up(&mut tables[1], FACTORS[1], b, p));
-                    second = better(second, look_up(&mut tables[1], FACTORS[1], b, p + 1));
-                }
+                // The best of one place, which gets into the tables, too
+                let mut one = |at| {
+                    let found = look_up(&mut tables[0], factors[0], b, at);
+                    if fastest { found } else { better(found, look_up(&mut tables[1], factors[1], b, at)) }
+                };
+                let (first, second) = (one(p), one(p + 1));
                 let (mut differs, mut back) = better(first, second);
                 let mut start = p + (differs != first.0) as usize;
                 if (differs as u32 != 0) | (start + back < PLACES) {
@@ -110,10 +112,7 @@ impl FastPlain {
                     // Three other positions of the match get into the tables, too.
                     for at in [p + 2, p + 3, end - 1] {
                         no_unrolling();
-                        look_up(&mut tables[0], FACTORS[0], b, at);
-                        if !fastest {
-                            look_up(&mut tables[1], FACTORS[1], b, at);
-                        }
+                        one(at);
                     }
                 }
                 p = end;
