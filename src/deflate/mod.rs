@@ -513,7 +513,7 @@ impl Compressor {
                     Segment { closed: false, last: false, known: true, ..Segment::whole(part(input, start..from)) };
                 self.run(small, &history, &mut [from; 2], out)?;
             }
-            // Only the lowest bits matter, so this may go around.
+            // Only the lowest 17 bits matter, so this may go around.
             segment.base = base.wrapping_sub(self.start) % (1 << 29);
             let mut ends = [input.len(); 2];
             self.run(small, &segment, &mut ends, out)?;

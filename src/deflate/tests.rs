@@ -826,7 +826,7 @@ fn in_segments(
             memory.resize(memory.len() + PADDING + r.size(if cfg!(miri) { 100 } else { 100_000 }), 0);
         }
         if first - start > 1 << 16 {
-            skipped = r.below(4) << 16; // Only the lowest bits of the position matter.
+            skipped = r.below(4) << 17; // Only the lowest 17 bits of the position matter, see `denser`.
         }
         let last = i + 1 == ends.len();
         let (input, padded) = (&memory[..to - first], &memory[..]);

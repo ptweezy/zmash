@@ -50,7 +50,7 @@ fn are_long(matches: usize, more: usize) -> bool {
 /// How many positions a slot has: `step`, or [`LONG`] if the last batch had `long` matches. But there is one for each position if the
 /// batch needs other strings than most.
 fn step_for(b: &Batch, long: bool) -> usize {
-    if long && b.strings == 0 { LONG } else { b.step as usize }
+    if long && b.strings == 0 { LONG } else { batches::denser(b.step as usize, b.base.wrapping_add(b.from)) }
 }
 /// Multiplier for the hash of 4 bytes
 const FACTOR: u32 = 0x9e37_79b1;

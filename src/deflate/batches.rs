@@ -247,6 +247,8 @@ pub(super) fn compress(
             let hash = !0 >> if whole { (limit as u32).leading_zeros().saturating_sub(18) } else { 0 };
             let base = before.wrapping_add(origin);
             let step = if strings == 0 { step } else { 1 };
+            // x86-64 has no registers left for this here, so its finder does it.
+            let step = if cfg!(target_arch = "x86_64") { step } else { denser(step, before.wrapping_add(at)) };
             // 29 is more than 2 literals cost. In tables of numbers, literals cost more, so a match costs one less of them. (There, a match
             // of 2 bytes with a near offset may seem to be worth it. Nobody writes it down then.)
             const _: () = assert!(THREE >> 28 == 8 && EVERY_OTHER >> 28 == 0);
@@ -264,6 +266,13 @@ pub(super) fn compress(
             return Ok(());
         }
     }
+}
+
+/// At level 1, the batches look up one of 3 positions, but every eighth one looks up one of 2. This takes 1 to 2% more time for 0.4% less
+/// output, because the batches behind it find more, too.
+#[inline(always)]
+pub(super) fn denser(step: usize, position: usize) -> usize {
+    if position & 0x1c000 == 0x10000 { step & !(step >> 1) } else { step }
 }
 
 /// Which bytes the finders have to look up here, see [`Batch::strings`]. In most data, that's 4 in a row. In tables of numbers, few of
