@@ -105,7 +105,8 @@ impl<'a> BitWriter<'a> {
 
     /// Goes on behind the last output. If that ended with a byte that isn't complete, it is the first one here.
     pub(crate) fn after(out: &'a mut [u8], bits: Bits) -> BitWriter<'a> {
-        BitWriter { out, size: bits.size % 8, last: bits.last }
+        // With a 7 that the compiler knows, it would take both numbers at once, and need 16 bytes of memory for that.
+        BitWriter { out, size: bits.size & hidden(7), last: bits.last }
     }
 
     /// How many bits there are so far
