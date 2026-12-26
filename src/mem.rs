@@ -618,15 +618,16 @@ mod vectors {
     }
 
     /// Right before a loop of up to eight instructions over `s`, this lets it begin at a multiple of 32 bytes. A Cortex-A76 fetches 32
-    /// bytes of code per cycle from such a place, and a loop across the border takes one cycle more for each round.
+    /// bytes of code per cycle from such a place, and a loop across the border takes one cycle more for each round. On Windows, this does
+    /// nothing: there, LLVM has to know how long each function is, and stops with an error if the length depends on such a step.
     #[inline(always)]
     #[allow(clippy::pointers_in_nomem_asm_block)] // Nothing gets read. The compiler has the bounds ready before because of them.
     pub(crate) fn short_loop<T>(s: &[T]) {
         let r = s.as_ptr_range();
-        #[cfg(miri)]
+        #[cfg(any(miri, windows))]
         let _ = r;
         // SAFETY: this only adds up to seven instructions that do nothing.
-        #[cfg(not(miri))]
+        #[cfg(not(any(miri, windows)))]
         unsafe {
             core::arch::asm!(".p2align 5 /* {:x} {:x} */", in(reg) r.start, in(reg) r.end, options(nomem, nostack, preserves_flags));
         }
