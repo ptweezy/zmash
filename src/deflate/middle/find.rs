@@ -51,8 +51,6 @@ zeroable! {
 
 impl Found {
     /// Before the first chunk of a stream with so many bytes
-    // 64-bit ARM has enough registers for it within its caller, where it takes fewer bytes.
-    #[cfg_attr(not(target_arch = "aarch64"), inline(never))]
     pub(super) fn start(&mut self, rounds: &Rounds, len: usize) {
         self.enough = (len.max(128).ilog2() + 1).min(16);
         // The compiler doesn't have to know that there are only four.

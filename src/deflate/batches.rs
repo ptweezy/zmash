@@ -278,7 +278,6 @@ pub(super) fn compress(
 /// takes every other byte.
 ///
 /// It doesn't matter what is in the list of `places` before: each string gets there before it can come again.
-#[inline(never)]
 fn strings(window: &Window, [from, limit]: [usize; 2], places: &mut [u8; 256], care: usize) -> u32 {
     let other = care as i32 / 2 - 1;
     // Which bytes there are: one bit for each 8 values. Without care, all of them count as there.

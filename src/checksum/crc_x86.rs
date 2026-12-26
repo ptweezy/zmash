@@ -277,7 +277,6 @@ pub(super) fn crc_avx512(crc: u32, data: &[u8]) -> u32 {
 
 /// The same for more than 64 bytes
 #[target_feature(enable = "avx512f,avx512bw,avx512dq,avx2,vpclmulqdq,pclmulqdq,sse4.1,bmi2")]
-#[inline(never)]
 fn long(crc: u32, data: &[u8]) -> u32 {
     let (first, rest) = data.split_at(data.len().wrapping_sub(1) % 64 + 1);
     let mut x = last512(first);

@@ -113,7 +113,6 @@ fn collect(entries: &mut [Count; ENTRIES], symbols: &mut Counts) -> u32 {
 }
 
 /// The size of all extra bits
-#[inline(never)]
 pub(crate) fn extra_size(counts: &Counts) -> u64 {
     // The first 8 lengths don't have any.
     bits(&counts[LENGTHS + 8..], &EXTRA[8..])
@@ -207,7 +206,6 @@ pub(crate) fn estimate(a: &Counts, b: &Counts, price: u32) -> u32 {
 }
 
 /// Adds the counts of a piece with so many bytes, and forgets as many of the others that are the oldest.
-#[inline(never)]
 pub(crate) fn learn(recent: &mut Counts, counts: &Counts, bytes: usize) {
     let part = (bytes.min(MEMORY) / (MEMORY / 1024)) as u32;
     for (recent, counts) in recent.as_chunks_mut::<4>().0.iter_mut().zip(counts.as_chunks::<4>().0) {

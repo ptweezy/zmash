@@ -158,7 +158,6 @@ impl MiddlePlain {
 
 impl Work {
     /// Uses the prices of the latest symbols from now on. Returns whether the look-ups for more bytes are better with them.
-    #[inline(never)]
     fn set(&mut self, stream: &mut Stream) -> bool {
         let (lens, _, literal) = stream.lengths();
         // Symbols that weren't used get typical prices. If they were expensive, they would never be used again.
@@ -190,7 +189,6 @@ impl Work {
 
     /// Lists a match for each position of a part, which goes from `from` to `end` at most, and puts all of them into the table. If a
     /// match has [`ENOUGH`] bytes, then the part ends in front of it.
-    #[inline(never)]
     fn look_up(&mut self, b: &Batch, from: usize, end: usize, part: &mut Part) {
         let count = LIST.min(end - from);
         debug_assert!(from + count <= b.limit);

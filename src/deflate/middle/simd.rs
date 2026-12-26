@@ -124,7 +124,6 @@ zeroable! {
 simd! {
     /// Lists where the bytes in front of `end` are that aren't 0, and returns how many there are. `end` is a multiple of 64. It's
     /// fastest if there are seldom more than `few` in 64 of them.
-    #[inline(never)]
     pub(super) fn places(cpu, bytes: &List<u8>, end: usize, few: usize, to: &mut Places) -> usize {
         let masks = &mut to.masks[..end.min(CHUNK) / 64];
         // All masks are there before the CPU guesses how many bits each one has. Then a wrong guess takes less time.

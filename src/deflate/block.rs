@@ -140,7 +140,6 @@ impl Scratch {
     }
 
     /// How many bits a block with these symbols takes, with a header, if its codes are made for other counts
-    #[inline(never)]
     fn size(&mut self, reversed: &Reversed, counts: &Counts, model: &Counts) -> u64 {
         // A model is made for as few bits as possible. With other counts, a shorter header may be worth it.
         self.make_codes(model, core::ptr::eq(counts, model));

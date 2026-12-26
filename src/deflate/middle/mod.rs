@@ -254,7 +254,6 @@ impl Middle {
 
     /// For how many bytes the last match goes on from `at` to the end of this input, or 0 if they aren't worth it to leave out
     /// the search
-    #[inline(never)]
     fn repeated(&self, input: &[u8], at: usize) -> usize {
         if self.goes_on == 0 || self.goes_on > at || at > input.len() {
             return 0;
