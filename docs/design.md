@@ -148,11 +148,11 @@ CRC-32 has a different limit: the carry-less multiplier. Every fast library reac
 
 ## How it works
 
-### 1. Decoding: ten lanes per block
+### 1. Decoding: lanes in each block
 
 Lanes start at guessed bit positions in one block. A DEFLATE decoder that starts in the wrong place falls into step with the right one after 8 to 15 symbols on average (99% within 66, or 117 on `samba`). Each lane only finds symbols and records them. The lanes are then joined where they meet, and the records are replayed to write the output.
 
-libdeflate + PRs also works with lanes on some CPUs, in short rounds, with 5 of them on x86 and 6 on the M4. zmash gives every lane one long stretch of the block, so that less work is done twice where lanes meet, and more lanes pay off. There are ten, on x86-64 CPUs with AVX2 and on 64-bit ARM. ARM's cores before Neoverse V1 and Cortex-X2, such as the Cortex-A72 and A76, decode without lanes: they take at most four instructions per cycle, so one symbol after the other is faster there. They are told from others by missing SHA-3 instructions. WebAssembly has no lanes either, because they would only pay off in some of its engines.
+libdeflate + PRs also works with lanes on some CPUs, in short rounds, with 5 of them on x86 and 6 on the M4. zmash gives every lane one long stretch of the block, so that less work is done twice where lanes meet, and more lanes pay off. There are ten on x86-64 CPUs with AVX2 and on Apple's cores, and five on other 64-bit ARM CPUs. There, the state of more than six wouldn't fit into the registers, and only Apple's cores are wide enough to make up for that. ARM's cores before Neoverse V1 and Cortex-X2, such as the Cortex-A72 and A76, decode without lanes: they take at most four instructions per cycle, so one symbol after the other is faster there. They are told from others by missing SHA-3 instructions. WebAssembly has no lanes either, because they would only pay off in some of its engines.
 
 **Block ends.** The code for the end comes up once in a block, so if it has n bits, there are about 2ⁿ symbols. That, and how many the block before had, tells the lanes how far to go. The first one that comes to the end stops those behind it.
 
