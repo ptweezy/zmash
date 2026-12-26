@@ -23,7 +23,7 @@ Where zmash is weakest today, and what could help. Everything here is a number t
 | Checksums, CRC-32, 1 to 1024 bytes | Core i7-8700B (Coffee Lake) | **0.86×** | ISA-L | 1.03×: 16% less time | Cortex-A72 1.05×, Cortex-A76 1.09× |
 | Checksums, Adler-32, 1 KB | Ryzen 7 9800X3D (Zen 5) | **0.89×** | zlib-ng | 1.03×: 13% less time | Cortex-A72 0.96×, EPYC 7763 0.98× |
 | Checksums, CRC-32, 1 to 64 bytes | Core i7-8700B (Coffee Lake) | **0.91×** | libdeflate | 1.03×: 12% less time | Cortex-A72 1.23×, Core i5-12400T 1.24× |
-| Checksums, CRC-32, 1 MB | Xeon 8573C (Emerald Rapids) | **0.94×** | zlib-ng | 1.04×: 10% less time | Apple M1 0.99×, EPYC 9V74 1.00× |
+| Checksums, CRC-32, 1 MB | Xeon 8573C (Emerald Rapids) | **0.94×** | zlib-ng | 1.04×: 10% less time | Xeon 8370C 0.99×, Apple M1 0.99× |
 | Decompression, files of 1 MB | Cortex-A72 | **0.97×** | libdeflate | 1.07×: 9% less time | Cortex-A76 1.02×, Neoverse N2 1.27× |
 | Decompression, 4 KB | Core i7-8700B (Coffee Lake) | **0.98×** | libdeflate + PRs | 1.08×: 9% less time | Cortex-A72 1.02×, EPYC 7763 1.06× |
 | Checksums, Adler-32, 1 MB | Cortex-A72 | **1.00×** | libdeflate | 1.10×: 9% less time | EPYC 7763 1.01×, Ryzen 7 9800X3D 1.01× |
