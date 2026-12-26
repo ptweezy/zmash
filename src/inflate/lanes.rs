@@ -51,6 +51,8 @@ const IN_STEP: u32 = 32;
 const COST_MAX: u32 = 4;
 /// Less than this isn't worth it, in bits of the input. (On Neoverse N2, it takes six times as much as elsewhere.)
 const INPUT_MIN: u64 = if ARM_SERVER { 48 << 10 } else { 8 << 10 };
+/// The same if the input comes in pieces. Then many rounds can be as short as that, and on x86-64, the other loop is 5 to 18% faster there.
+const PIECE_MIN: u64 = if cfg!(target_arch = "x86_64") { 10 << 10 } else { INPUT_MIN };
 /// Neither are blocks that probably have less bits than this. They start without lanes, which take over if a block turns out to
 /// be longer. That is checked whenever there is so much more output.
 const BLOCK_MIN: u64 = if ARM_SERVER { 62 << 10 } else { LARGE_MIN << PLAIN_32 as u32 };
@@ -407,11 +409,13 @@ impl Parallel {
 
     /// So many bits are left, or there probably is room for the output of so many. Without that, whatever is behind the stream would count,
     /// too. If the room is all that there ever is, the rest of the block could take more input than so far, but hardly more than its output.
+    /// The second value says whether that is enough for lanes.
     #[inline(never)]
-    fn left(&self, s: &Input, out: &Output) -> u64 {
+    fn left(&self, s: &Input, out: &Output) -> (u64, bool) {
         let room = out.max.saturating_sub(out.at).min(1 << 23) as u32 * 256;
-        let ratio = if s.more { self.ratio.max(1) } else { 32 };
-        s.end.saturating_sub(s.pos).min((room / ratio) as u64)
+        let (ratio, min) = if s.more { (self.ratio.max(1), PIECE_MIN) } else { (32, INPUT_MIN) };
+        let left = s.end.saturating_sub(s.pos).min((room / ratio) as u64);
+        (left, left >= min)
     }
 
     /// About how many bits this block has
@@ -441,8 +445,7 @@ impl Parallel {
         let start = s.pos.wrapping_sub(self.size);
         let result = loop {
             let max = out.max;
-            let left = self.left(s, out);
-            let is_enough = left >= INPUT_MIN;
+            let (left, is_enough) = self.left(s, out);
             if is_new || is_enough || t.are_small() {
                 let expected = self.expected();
                 // No block has more than all of the input, and the last one probably ends with it, unless there is much more. If it comes in
@@ -507,9 +510,9 @@ impl Parallel {
             return false;
         }
         loop {
-            let left = self.left(s, out);
+            let (left, is_enough) = self.left(s, out);
             // If a block is mostly long matches, most of the work is copying, which the other loop does with less steps in between.
-            if left < INPUT_MIN || self.pause > 0 || self.debt > DEBT_MAX || t.matches[2] > 1 << 15 {
+            if !is_enough || self.pause > 0 || self.debt > DEBT_MAX || t.matches[2] > 1 << 15 {
                 return false;
             }
             if !t.is_ready {
@@ -888,7 +891,7 @@ mod tests {
                     result = parallel.block(&mut lanes, small, large, true, block % 2 != 0, &mut s, &mut o);
                 } else if way == Way::Lanes
                     && let (mut t, Some(cpu)) = (tables.build(), Loop::cpu())
-                    && parallel.left(&s, &o) >= INPUT_MIN
+                    && parallel.left(&s, &o).1
                     && parallel.in_lanes(cpu, &mut lanes, &mut t, 0, block % 4 == 0, &mut s, &mut o)
                 {
                     result = Ok(());
