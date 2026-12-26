@@ -46,9 +46,13 @@ impl Counter {
         let mut next = [0; 2];
         for (tokens, literals) in parts(words, input) {
             let tokens = &tokens[HEAD..];
-            while let Some(group) = tokens.get(next[0]..next[0] + TOGETHER) {
-                group.iter().for_each(|token| entries[index(token)] += weight);
-                next[0] += step;
+            if let Some(last) = tokens.len().checked_sub(TOGETHER) {
+                while next[0] <= last
+                    && let Some(group) = tokens.get(next[0]..next[0].wrapping_add(TOGETHER))
+                {
+                    group.iter().for_each(|token| entries[index(token)] += weight);
+                    next[0] += step;
+                }
             }
             while let Some(token) = tokens.get(next[0]) {
                 no_unrolling();
@@ -56,9 +60,13 @@ impl Counter {
                 next[0] += weight as usize;
             }
             next[0] -= tokens.len();
-            while let Some(group) = literals.get(next[1]..next[1] + TOGETHER) {
-                group.iter().for_each(|&byte| entries[byte as usize] += weight);
-                next[1] += step;
+            if let Some(last) = literals.len().checked_sub(TOGETHER) {
+                while next[1] <= last
+                    && let Some(group) = literals.get(next[1]..next[1].wrapping_add(TOGETHER))
+                {
+                    group.iter().for_each(|&byte| entries[byte as usize] += weight);
+                    next[1] += step;
+                }
             }
             next[1] = next[1].saturating_sub(literals.len());
         }
