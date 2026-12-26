@@ -25,6 +25,9 @@ FIRST_LOOK, SECOND_LOOK, LEAST = range(1, 9), range(9, 21), 4
 SEEMS_SLOWER, SLOWER = (0.02, 0.05), (0.03, 0.06)
 SURE = 3  # In the second look, it also has to be so many times its standard error.
 SAME_SIZE = 0.001  # so much more output still counts as the same size, like in bench/results.py
+# For ci/referee.py, the same limits also say what is faster, and so much more or less time counts if it is the average of so many cases.
+# Otherwise, one gain could hide a small loss everywhere else.
+TOGETHER, MANY = 0.01, 20
 MEANT = "This push sets a new reference (ci/performance/since), so what is worse than before doesn't fail here."
 
 # Added to the C library of a copy, so that a CPU with AVX-512 can also run the code for those without. It has to be possible
@@ -72,6 +75,24 @@ def data_for(size, speed):
     bytes = max(1, min(262144 // size, 256, int(enough / max(1, len(files)) / size))) * size
     n = min(len(files), max(3, int(enough / bytes)))
     return bytes, [files[i * len(files) // n] for i in range(n)]
+
+
+def own_runs(files, levels, to, code=""):
+    """The same for files that somebody has named. It takes 1 MB from the middle of each for decompression, and 256 KB for the levels. The
+    copies are called own1, own2 and so on, because the table gets published, and the names of the files can be private."""
+    cut = {}
+    for size in 1 << 20, 1 << 18:
+        os.makedirs(f"{to}/own/{size}", exist_ok=True)
+        cut[size] = [f"{to}/own/{size}/own{i}" for i in range(1, len(files) + 1)]
+        for path, copy in zip(files, cut[size]):
+            with open(path, "rb") as f, open(copy, "wb") as out:
+                f.seek(max(0, os.path.getsize(path) - size) // 2)
+                out.write(f.read(size))
+    yield Run("d-own", f"-m d -S {STREAMS}", cut[1 << 20], "Decompression, own files", code)
+    if all(os.path.getsize(path) >= 65280 for path in files):  # as in BAM files, and in FASTQ files from bgzip
+        yield Run("d-own-65280", f"-m d -s 65280 -S {STREAMS}", cut[1 << 20], "Decompression, own files in blocks of 64 KB", code)
+    for level, (old, _) in levels.items():
+        yield Run(f"c{level}-own", f"-m c -L new={level} -L old={old}", cut[1 << 18], f"Level {level}, own files", code)
 
 
 def runs(levels, modes, code=""):
@@ -282,7 +303,7 @@ def bench(run, seconds, number, to):
     versions = ["new", "old"] if number % 2 else ["old", "new"]  # Who comes first also gets the first memory.
     libraries = ",".join(f"{to}/{v}{run.code}.{number}.{SO}" for v in versions)
     out = f"{to}/raw/{run.name}.{number}.tsv"
-    pin = [] if MAC else ["taskset", "-c", os.environ.get("CPU", "2")]
+    pin = [] if MAC or not seconds else ["taskset", "-c", os.environ.get("CPU", "2")]  # Without a time, only the sizes count, on any core.
     with open(out, "w") as f:
         sh([*pin, f"{to}/bench", "-a", "-r", "100", "-T", f"{seconds:.2f}", *run.options.split(), "-R", libraries, "--", *run.files], stdout=f)
     return read(run, out)
@@ -311,12 +332,16 @@ class Result:
     def files(self):
         return {file: Time(p[file].longer for p in self.processes) for file in self.processes[0]}
 
-    def slower(self, limits, sure=0):
-        """What takes too much time: [(text, Time, limit)], with everything together, or if that is fine, with single files"""
-        too_much = lambda time, limit: time.more > max(limit, sure * time.error)
+    def slower(self, limits, sure=0, sign=1):
+        """What takes too much time: [(text, Time, limit)], with everything together, or if that is fine, with single files. With the sign -1,
+        what takes so much less"""
+        too_much = lambda time, limit: sign * time.more > max(limit, sure * time.error)
         if too_much(time := self.time(), limits[0]):
             return [("", time, limits[0])]
         return [(f", {file}", time, limits[1]) for file, time in self.files().items() if too_much(time, limits[1])]
+
+    def faster(self, limits, sure=0):
+        return self.slower(limits, sure, -1)
 
     def speed(self, version):
         """In MB/s"""
@@ -360,20 +385,20 @@ def mb(x):
     return f"{x:,.0f}" if x >= 100 else f"{x:.3g}"
 
 
-def verdict(result, slower):
+def verdict(result, slower, faster):
     size = result.size() or 0
-    said = ["**slower**" if slower else "faster" if result.time().more < -SEEMS_SLOWER[0] else ""]
+    said = ["**slower**" if slower else "**faster**" if faster else "faster" if result.time().more < -SEEMS_SLOWER[0] else ""]
     said += ["**compresses worse**" if size > SAME_SIZE else "compresses better" if size < -SAME_SIZE else ""]
     return ", ".join(filter(None, said))
 
 
-def table(results, slower):
+def table(results, slower, faster):
     lines = ["| | old, MB/s | new, MB/s | time | ± | worst file | output | |", "|---|---:|---:|---:|---:|---:|---:|---|"]
     for case, r in results.items():
         time, files = r.time(), r.files()
         worst = max(files, key=lambda file: files[file].more)
         cells = [case, mb(r.speed("old")), mb(r.speed("new")), percent(time.more), f"{time.error * 200:.1f}%"]
-        cells += [f"{percent(files[worst].more)} {worst}" if len(files) > 1 else "", percent(r.size()) if r.size() else "", verdict(r, slower.get(case))]
+        cells += [f"{percent(files[worst].more)} {worst}" if len(files) > 1 else "", percent(r.size()) if r.size() else "", verdict(r, slower.get(case), faster.get(case))]
         lines.append(f"| {' | '.join(cells)} |")
     return "\n".join(lines) + "\n"
 
@@ -431,38 +456,53 @@ def build_both(versions, to):
         list(pool.map(lambda v: build(v, versions[v], to), versions))
 
 
-def compare(options, versions, to):
-    """Returns the table, and what is worse than before: a list of (name of the run, text)."""
+def compare(options, versions, to, both=False, own=()):
+    """Returns the table, what is worse than before, and what is better: lists of (name of the run, text). ci/referee.py wants to know
+    `both`, so it also gets measured again what seems faster: the best of many cases always does. `own` are more files."""
+    os.makedirs(f"{to}/raw", exist_ok=True)
+    for path in glob.glob(f"{to}/raw/*.tsv"):
+        os.remove(path)
     build_both(versions, to)
     if not options.anyway and len({code_of(v, source, to) for v, source in versions.items()}) == 1:
-        return "The machine code is the same as in the old version, so there is nothing to measure.\n", []
+        return "The machine code is the same as in the old version, so there is nothing to measure.\n", [], []
     levels, modes, note = levels_and_modes(versions, to)
-    todo = [*runs(levels, modes)]
-    if cpu()[1]:
-        # Most computers have none of this, so what they get is timed, too.
-        with concurrent.futures.ThreadPoolExecutor() as pool:
-            list(pool.map(lambda v: build_without_avx512(v, versions[v], to), versions))
-        todo += runs(levels, modes, "-avx2")
-    todo = [r for r in todo if re.search(options.cases, r.name)]
+    todo = []
+    for code in ["", "-avx2"] if cpu()[1] else [""]:  # Most computers have no AVX-512, so what they get is timed, too.
+        todo += [r for r in [*runs(levels, modes, code), *(own_runs(own, levels, to, code) if own else ())] if re.search(options.cases, r.name)]
     if not todo:
         sys.exit(f"Nothing has a name like {options.cases}.")
+    if any(r.code for r in todo):
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            list(pool.map(lambda v: build_without_avx512(v, versions[v], to), versions))
     seconds = options.seconds or min(240, 5 * len(todo))
     results = measure(todo, versions, FIRST_LOOK, seconds, to)
-    slower = {case: r.run for case, r in results.items() if r.slower(SEEMS_SLOWER)}
-    if slower:
-        print("Once more:", "; ".join(slower), flush=True)
-        todo = [r for r in todo if r in slower.values()]
+    seems = {case: r.run for case, r in results.items() if r.slower(SEEMS_SLOWER) or both and r.faster(SEEMS_SLOWER)}
+    slower, faster = {}, {}
+    if seems:
+        print("Once more:", "; ".join(seems), flush=True)
+        todo = [r for r in todo if r in seems.values()]
         again = measure(todo, versions, SECOND_LOOK, min(seconds / 2, 15 * len(todo)), to)
-        results.update((case, again[case]) for case in slower)
-        slower = {case: said for case in slower if (said := results[case].slower(SLOWER, SURE))}
+        results.update((case, again[case]) for case in seems)
+        slower = {case: said for case in seems if (said := results[case].slower(SLOWER, SURE))}
+        faster = {case: said for case in seems if both and (said := results[case].faster(SLOWER, SURE))}
 
-    wrong = []
+    wrong, better = [], []
+    # Smaller output in one case only counts if it isn't paid for in others.
+    smaller = sum(r.size() or 0 for r in results.values()) < 0
     for case, r in results.items():
         for file, time, limit in slower.get(case, []):
             wrong.append((r.run.name, f"{case}{file}: takes {time.more:.1%} more time, and the limit is {limit:.0%}."))
         if (r.size() or 0) > SAME_SIZE:
             wrong.append((r.run.name, f"{case}: the output is {r.size():.1%} larger, and the limit is {SAME_SIZE:.1%}."))
-    return f"Time is how much longer the new version takes, so less is better.\n{note}\n" + table(results, slower), wrong
+        better += [(r.run.name, f"{case}{file}: takes {-time.more:.1%} less time.") for file, time, _ in faster.get(case, [])]
+        if (r.size() or 0) < -SAME_SIZE and smaller:
+            better.append((r.run.name, f"{case}: the output is {-r.size():.1%} smaller."))
+    if both and len(results) >= MANY:
+        more = math.exp(statistics.mean(math.log(1 + r.time().more) for r in results.values())) - 1
+        note += f"On average, all {len(results)} cases take {percent(more)} time.\n"
+        if abs(more) > TOGETHER:
+            (wrong if more > 0 else better).append(("", f"All {len(results)} cases: take {abs(more):.1%} {'more' if more > 0 else 'less'} time on average."))
+    return f"Time is how much longer the new version takes, so less is better.\n{note}\n" + table(results, slower, faster), wrong, better
 
 
 def main():
@@ -475,11 +515,8 @@ def main():
     options = p.parse_args()
     check_data()
     to = os.path.abspath(options.to)
-    os.makedirs(f"{to}/raw", exist_ok=True)
-    for path in glob.glob(f"{to}/raw/*.tsv"):
-        os.remove(path)
     versions = {"new": ROOT, "old": prepare(options.old)}
-    text, wrong = compare(options, versions, to)
+    text, wrong, _ = compare(options, versions, to)
     text = f"### Speed beside {short(options.old)}, on {cpu()[0]} ({platform.system()})\n\n{text}"
     if wrong:
         names = "|".join(dict.fromkeys(name for name, _ in wrong))

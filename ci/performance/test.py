@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test.py - tests the scripts in this folder and bench/setup.sh with made-up times, versions and libraries, in a few seconds:
+"""test.py - tests the scripts in this folder, the referee and bench/setup.sh with made-up times, versions and libraries, in a few seconds:
 do they say that something got slower or is missing, and only then? The job "Plan" runs it before everything else. It needs
 Python, Git and bash."""
 import contextlib, io, json, math, os, random, re, shutil, subprocess, sys, tempfile, unittest
@@ -8,8 +8,8 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import compare, count, others, plan, size  # noqa: E402
+sys.path[:0] = [str(HERE), str(HERE.parent)]
+import compare, count, others, plan, referee, size  # noqa: E402
 
 
 class Folder(unittest.TestCase):
@@ -21,26 +21,32 @@ class Folder(unittest.TestCase):
         self.at = Path(temporary.name)
 
 
+def timed(longer=lambda case, file, process: 1, sizes=(1000, 1000), code=("a", "b")):
+    """What compare.py starts, with made-up results. `longer` says how many times as long the new version takes, and every process adds its
+    own noise to that. `sizes` are those of the output, or a function that says them for a case and a file, and `code` is the machine code,
+    of the new version and the old one."""
+    chance = random.Random(1)
+
+    def bench(run, seconds, process, to):
+        out = {}
+        for case in [f"CRC-32, {run.title}", f"Adler-32, {run.title}"] if run.name[0] == "k" else [run.title]:
+            every = chance.gauss(0, 0.005)
+            times = {f: math.log(longer(case, f, process)) + every + chance.gauss(0, 0.005) for f in "abcd"}
+            made = lambda f: dict(zip(("new", "old"), sizes(case, f) if callable(sizes) else sizes))
+            out[case] = {f: compare.File(t, 10**6, {"new": math.exp(t) * 1e6, "old": 1e6}, made(f)) for f, t in times.items()}
+        return out
+
+    return {
+        "check_data": lambda: None, "prepare": lambda old: old, "build_both": lambda versions, to: None, "link": lambda *args: "",
+        "corpus": lambda pattern: [pattern], "bench": bench, "code_of": lambda version, source, to: code[version == "old"], "cpu": lambda: ("Test CPU", False),
+        "levels_and_modes": lambda versions, to: ({0: (0, 9000), 1: (1, 200)}, ["c", "d", "k"], ""),
+    }  # fmt: skip
+
+
 class Compare(Folder):
-    def compare(self, longer=lambda case, file, process: 1, sizes=(1000, 1000), code=("a", "b"), old="OLD"):
-        """(exit code, table and list of what is worse) of compare.py. `longer` says how many times as long the new version
-        takes, and every process adds its own noise to that."""
-        chance = random.Random(1)
-
-        def bench(run, seconds, process, to):
-            out = {}
-            for case in [f"CRC-32, {run.title}", f"Adler-32, {run.title}"] if run.name[0] == "k" else [run.title]:
-                every = chance.gauss(0, 0.005)
-                times = {f: math.log(longer(case, f, process)) + every + chance.gauss(0, 0.005) for f in "abcd"}
-                out[case] = {f: compare.File(t, 10**6, {"new": math.exp(t) * 1e6, "old": 1e6}, dict(zip(("new", "old"), sizes))) for f, t in times.items()}
-            return out
-
-        fakes = {
-            "check_data": lambda: None, "prepare": lambda old: old, "build_both": lambda versions, to: None, "link": lambda *args: "",
-            "bench": bench, "code_of": lambda version, source, to: code[version == "old"], "cpu": lambda: ("Test CPU", False),
-            "levels_and_modes": lambda versions, to: ({0: (0, 9000), 1: (1, 200)}, ["c", "d", "k"], ""),
-        }  # fmt: skip
-        with mock.patch.multiple(compare, **fakes), mock.patch.object(sys, "argv", ["compare.py", "-o", str(self.at), old]):
+    def compare(self, *args, old="OLD", **made_up):
+        """(exit code, table and list of what is worse) of compare.py, with the results that timed() makes up"""
+        with mock.patch.multiple(compare, **timed(*args, **made_up)), mock.patch.object(sys, "argv", ["compare.py", "-o", str(self.at), old]):
             with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as end:
                 compare.main()
         return int(end.exception.code), (self.at / "compare.md").read_text()
@@ -173,7 +179,7 @@ class Size(Folder):
         in `used`, which was 90000 bytes"""
         fakes = {
             "limits": lambda: {"cpu": 100}, "code": lambda *args: bytes, "programs": lambda *args: (1, 2, 3), "start_times": lambda to: (1, 2),
-            "memory": lambda versions, to: {("d", 0): {"new": (heap, 0, used), "old": (9000, 0, 90000)}},
+            "memory": lambda versions, to, sizes: {("d", 0, 1 << 20): {"new": (heap, 0, used), "old": (9000, 0, 90000)}},
         }  # fmt: skip
         tools = {"check_data": lambda: None, "prepare": lambda old: old, "build": lambda *args: 1, "on_purpose": lambda versions: meant}
         with mock.patch.multiple(size, **fakes), mock.patch.multiple(compare, **tools):
@@ -189,6 +195,171 @@ class Size(Folder):
     def test_on_purpose(self):
         """More memory can be on purpose. A limit that is too low can't, because the nights would fail then."""
         self.assertEqual([self.size(100, 11000, True), self.size(101, 9000, True), self.size(101, 11000, True)], [0, 1, 1])
+
+
+class Referee(Folder):
+    OLD = "b" * 40
+
+    def judge(self, *args, fails=None, missing=None, bytes=(5000, 5000), heap=(100000, 100000), used=(90000, 90000), lines=(165, 165), **made_up):
+        """(exit code, text for the pull request, what it prints) of the referee. A command with `fails` in it fails, and so does one with
+        `missing`, a tool that isn't there. Of each pair, the first one is the new version's: bytes of code, memory that it asks for and
+        that is in use, lines of unsafe code. The rest is for timed()."""
+        ran = []
+
+        def run(command, **_):
+            ran.append(" ".join(command))
+            return subprocess.CompletedProcess(command, any(x and x in ran[-1] for x in (fails, missing)), "What it says", "")
+
+        changed = ".github/ISSUE_TEMPLATE/a.yml .github/actions/a.yml Cargo.toml src/deflate/tests.rs src/lib.rs src/mem.rs tests/README.md tests/all/sizes.txt"
+        answers = {"merge-base": self.OLD, "rev-parse": "a" * 40, "rev-list": "2", "diff": changed.replace(" ", "\n")}
+        sizes = {
+            "limits": lambda: {"x86_64-test": 6000, "aarch64-test": 6000, "third": 6000}, "installed": lambda: ["x86_64-test", "aarch64-test"],
+            "llvm_size": lambda: "llvm-size", "code": lambda source, platform, to: bytes[source == self.OLD],
+            "memory": lambda versions, to, sizes: {("c", 1, 1 << 20): {"new": (heap[0], 0, used[0]), "old": (heap[1], 0, used[1])}},
+        }  # fmt: skip
+        fakes = {
+            "ROOT": str(self.at), "LINUX": True, "git": lambda *args: answers.get(args[0], ""), "platform": mock.Mock(**{"libc_ver.return_value": ("glibc", ""), "system.return_value": "Linux"}),
+            "subprocess": mock.Mock(run=run), "shutil": mock.Mock(), "unsafe": mock.Mock(crate=lambda source: {"mem": {"lines": lines[source == self.OLD]}}, total=lambda modules: dict.fromkeys(("lines", "blocks", "functions", "traits"), modules["mem"]["lines"])),
+        }  # fmt: skip
+        out = io.StringIO()
+        with mock.patch.multiple(referee, **fakes), mock.patch.multiple(size, **sizes), mock.patch.multiple(compare, MAC=False, **timed(**made_up)):
+            with mock.patch.object(sys, "argv", ["referee.py", *args]), contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as end:
+                referee.main()
+        text = self.at / "target/referee.md"
+        self.ran = ran
+        return end.exception.code, text.read_text() if text.exists() else "", out.getvalue()
+
+    def assert_verdict(self, verdict, judged):
+        code, text, printed = judged
+        self.assertEqual((code, printed.splitlines()[-1]), (referee.CODES[verdict], f"Verdict: {verdict}"), printed)
+        self.assertTrue(text.startswith(f"The referee says: **{verdict}**\n"), text)
+        return text
+
+    def test_no_gain(self):
+        text = self.assert_verdict("no gain", self.judge())
+        self.assertIn("Better:\n\n- nothing\n\nWorse:\n\n- nothing\n", text)
+        self.assertIn("`rustup target add third`", text)
+        self.assertIn("builds or judges it: `.github/actions/a.yml`, `Cargo.toml`, `src/deflate/tests.rs`, `tests/all/sizes.txt`\n", text)
+        self.assertIn("\n- Tests and speed on other kinds of CPUs\n", text)
+        self.assertIn("\n- Whether the unsafe code in `src/mem.rs` is still sound\n", text)
+        self.assertIn("\nAll 4 are as large as before.\n", text)
+        self.assertIn("other kinds of CPUs. On this one, the code that gets timed is the same", self.assert_verdict("no gain", self.judge(code=("a", "a"))))
+        self.assertIn(f"(2 commits) beside `{'b' * 12}`, on", text)
+        self.assertIn(f"beside `{'a' * 12}` (named by hand), on", self.judge(self.OLD)[1])
+
+    def test_win(self):
+        text = self.assert_verdict("a win", self.judge(longer=lambda case, file, process: 0.9 if case == "Level 1, 1 KB" else 1))
+        self.assertRegex(text, r"\n- Level 1, 1 KB: takes (9|10)\.\d% less time\.\n")
+        self.assertEqual(text.count("less time."), 1, text)
+        self.assertIn("**faster**", text)
+
+    def test_other_wins(self):
+        for better, change in {
+            "Level 0, 64 bytes: the output is 0.2% smaller.": {"sizes": (998, 1000)},
+            "The code for x86_64-test has 64 bytes less.": {"bytes": (4936, 5000)},
+            "Level 1: heap, stack": {"used": (60000, 90000)},
+            "Level 1, files of 1 MB: the output is 0.2% smaller.": {"sizes": lambda case, file: (998 if "files" in case else 1000, 1000)},
+            "Level 0, 1 MB of other kinds of data, c: the output is 0.6% smaller.": {"sizes": lambda case, file: (9940, 10000) if "kinds" in case and file == "c" else (10**6, 10**6)},
+            "Only 160 lines are unsafe code, instead of 165.": {"lines": (160, 165)},
+            "% less time on average.": {"longer": lambda *_: 0.985},
+        }.items():
+            with self.subTest(better):
+                self.assertIn(better, self.assert_verdict("a win", self.judge(**change)))
+        for almost, change in {
+            "60 bytes of code": {"bytes": (4940, 5000)},
+            "10 KB in use": {"used": (80000, 90000)},
+            "10 KB asked for": {"heap": (90000, 100000)},
+            "0.5% of all times": {"longer": lambda *_: 0.995},
+            "2.5% of one": {"longer": lambda case, file, process: 0.975 if case == "Level 1, 1 KB" else 1},
+            "4 lines of unsafe code": {"lines": (161, 165)},
+            "a case with smaller output, and a bit more in all others": {"sizes": lambda case, file: (9980 if case == "Level 1, 1 KB" else 10009, 10000)},
+            "whole files with smaller output, and a bit more in all others": {"sizes": lambda case, file: (9980 if case == "Level 1, files of 1 MB" else 10009, 10000)},
+            "a few bytes of a small file": {"sizes": lambda case, file: (990, 1000) if "MB" in case and file == "c" else (10**6, 10**6)},
+        }.items():
+            with self.subTest(almost):
+                self.assert_verdict("no gain", self.judge(**change))
+
+    def test_base(self):
+        """After a forced push, what main had before isn't part of the change."""
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, **{f"GIT_{who}_{what}": "test" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}}
+
+        def git(folder, *commands):
+            for command in commands:
+                subprocess.run(["git", "-C", self.at / folder, *command.split()], check=True, capture_output=True, env=env)
+
+        commit = "commit -q --allow-empty -m "
+        (self.at / "main").mkdir()
+        git("main", "init -q -b main", commit + "1", commit + "2")
+        git("", "clone -q main branch")
+        git("branch", commit + "mine")
+        git("main", "reset -q --hard HEAD~1", commit + "3")
+        git("branch", "fetch -q")
+        with mock.patch.object(referee, "ROOT", str(self.at / "branch")):
+            self.assertEqual(referee.left_main(), referee.git("rev-parse", "HEAD~1"))
+            self.assertIn("` (1 commit) beside `", referee.Referee(referee.left_main()).report())
+
+    def test_only_the_first_look(self):
+        """The best of many noisy cases always looks like a win."""
+        for longer in 0.8, 1.2:
+            text = self.assert_verdict("no gain", self.judge(longer=lambda case, file, process: longer if process in compare.FIRST_LOOK else 1))
+            self.assertIn("Better:\n\n- nothing\n\nWorse:\n\n- nothing\n", text)
+
+    def test_trade(self):
+        slower = {"longer": lambda case, file, process: 1.1 if case == "Level 1, 1 KB" else 1}
+        self.assertIn("more time", self.assert_verdict("a trade", self.judge(bytes=(4000, 5000), **slower)))
+        self.assertIn("more time", self.assert_verdict("no gain", self.judge(**slower)))
+        self.assertIn("lines are unsafe", self.assert_verdict("a trade", self.judge(sizes=(990, 1000), lines=(170, 165))))
+        # The files that compare.py times get smaller, and others get larger, or only one of them does.
+        for file, said in ("abcd", "data: the output is 0.4% larger"), ("d", "data, d: the output is 0.9% larger"):
+            sizes = lambda case, f: ((10040 if len(file) > 1 else 10090) if "kinds" in case and f in file else 9970, 10000)
+            self.assertIn(said, self.assert_verdict("a trade", self.judge(sizes=sizes)))
+        self.assertIn("its limit is 6000", self.assert_verdict("no gain", self.judge(bytes=(6001, 5000))))
+        self.assertIn("- The shared library is too large: What it says.\n", self.assert_verdict("no gain", self.judge(fails="size.sh")))
+
+    def test_broken(self):
+        text = self.assert_verdict("broken", self.judge(longer=lambda *_: 0.5, fails="cargo test"))
+        self.assertIn("- Tests: `cargo test --release` fails\n", text)
+        self.assertNotIn("Better", text)
+        wrong = lambda *_: sys.exit("new: wrong output in Level 1, file")
+        self.assertIn("- new: wrong output in Level 1, file\n", self.assert_verdict("broken", self.judge(longer=wrong)))
+        self.assertEqual(self.judge(longer=lambda *_: sys.exit("old: wrong output in Level 1, file"))[0], 3)
+        text = self.assert_verdict("broken", self.judge(longer=lambda *_: sys.exit(f"This has failed, in {self.at}: cargo build")))
+        self.assertIn("- This has failed, in this checkout: cargo build\n", text)
+
+    def test_missing_tool(self):
+        text = self.assert_verdict("a win", self.judge(longer=lambda *_: 0.9, missing="cargo clippy --version"))
+        self.assertIn("Not checked here:\n\n- Lints. To get it: `rustup component add clippy`\n", text)
+        self.assertNotIn("cargo clippy --all-targets -- -D warnings", self.ran)
+        self.assertIn("cargo test --release", self.ran)
+
+    def test_quick(self):
+        """It only measures what is chosen, and writes nothing. The names of one's own files stay out of what gets published."""
+        for options in ("-q", "-c", "^c1-1024$"), ("-c", "^c1-1024$"):
+            code, text, printed = self.judge(*options, longer=lambda *_: 0.9, lines=(160, 165))
+            self.assertEqual((code, text, self.ran), (0, "", []), printed)
+            self.assertIn("| Level 1, 1 KB |", printed)
+            self.assertNotRegex(printed, "Level 1, 64 bytes|whole files|unsafe")
+            self.assertIn("\nVerdict: a win, as far as this quick look goes.", printed)
+        code, text, printed = self.judge("-s", longer=lambda *_: 0.9, lines=(160, 165))
+        self.assertEqual((code, text, [c for c in self.ran if "size.sh" not in c]), (0, "", []), printed)
+        self.assertRegex(printed, r"(?s)All 4 are as large as before.*\| x86_64-test \|.*Better:\n\n- Only 160 lines")
+        self.assertNotRegex(printed, "less time|MB/s")
+        for name in "secret.fastq", "private.bam":
+            (self.at / name).write_bytes(b"ACGT" * 50000)
+        code, text, printed = self.judge("-f", str(self.at / "secret.fastq"), str(self.at / "private.bam"))
+        self.assertIn("| Decompression, own files in blocks of 64 KB |", text)
+        self.assertNotRegex(text + printed, "secret|private")
+        self.assertEqual((self.at / "target/performance/own/262144/own2").stat().st_size, 200000)
+        self.assertEqual(self.judge("-f", str(self.at / "nothing"))[0], 3)
+
+
+class Help(unittest.TestCase):
+    def test_help(self):
+        """argparse takes a % in the text for something else."""
+        for script in "../referee.py", "compare.py", "count.py", "../emulators/run.py":
+            with self.subTest(script):
+                r = subprocess.run([sys.executable, HERE / script, "-h"], capture_output=True, text=True)
+                self.assertIn(f"{Path(script).name} ", r.stdout, r.stderr)
 
 
 class Plan(Folder):
