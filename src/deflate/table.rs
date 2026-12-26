@@ -34,9 +34,6 @@ pub(crate) static CONSTANTS: Once<Constants> = Once::new();
 
 impl Constant for Constants {
     fn make(&mut self) {
-        // Nothing gets compressed before this. So from here on, the encoder only looks at the features that are known.
-        #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
-        crate::cpu::cpu_features();
         let Constants { table, reversed, orders, ones, code } = self;
         if VECTORS {
             for (set, (order, ones)) in orders.iter_mut().zip(ones).enumerate() {

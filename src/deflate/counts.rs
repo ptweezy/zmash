@@ -5,7 +5,6 @@ use super::tables::*;
 use super::tokens::*;
 use crate::common::*;
 use core::cell::Cell;
-use core::hint::black_box;
 
 /// Counts are kept in several tables, because each one of the same thing has to wait for the one before it. It's an odd
 /// number, because numbers of 2 or 4 bytes, in which some bytes are nearly always the same, are common.
@@ -70,8 +69,7 @@ impl Counter {
                 }
             }
         }
-        // Without `black_box`, the compiler would write down the loop once for each table.
-        black_box(&mut self.entries[..tables]).iter_mut().fold(0, |rows, entries| rows | collect(entries, symbols))
+        self.entries[..tables].iter_mut().fold(0, |rows, entries| rows | collect(entries, symbols))
     }
 }
 

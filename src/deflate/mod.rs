@@ -370,6 +370,7 @@ impl Compressor {
         }
         Some(Compressor {
             level,
+            // From here on, the encoder only looks at the features that are known.
             cpu: middle::Cpu::get(),
             parts: Parts::new(),
             best: None,
