@@ -28,17 +28,20 @@ pub(super) const FAR: u16 = 0x7f7f;
 /// saves more than that, its cost goes around and it isn't taken. That only happens if the positions behind its start don't know it.
 const BASE: u16 = 17 * 15 << 4 | LITERAL;
 
+/// What no length costs in addition: 1024 bits, which is more than all literals together that such a match could stand for
+const NEVER: [u16; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 << 14, 1 << 14];
+
 simd! {
     /// Finds the best step from each position of a part, if those behind it are known.
     pub(super) fn find(cpu, work: &mut Passes, from: usize, to: usize) {
         let Passes { steps, costs, prices, rows, .. } = work;
         let offsets = prices[OFFSETS..].first_chunk().unwrap();
-        // Longer matches have smaller numbers, so they win if the cost is the same. The last two places belong to no length, and their
-        // prices are 240 bits or more. That's only less than 17 literals with 15 bits each, and even then, the step is a literal or a
-        // match that is there, because of their numbers.
+        // Longer matches have smaller numbers, so they win if the cost is the same. The last two places belong to no length, and get a
+        // price that never wins.
         let mut lens = cpu.prices(prices[SYMBOLS - 2..].first_chunk().unwrap(), &[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0, 1]);
         for (half, x) in lens.iter_mut().enumerate() {
             *x = cpu.sub_16(cpu.sub_16(*x, cpu.all_16(2 + 8 * half as u16)), cpu.numbers());
+            *x = cpu.add_16(*x, cpu.row_16(&NEVER, half));
         }
         // No position is so near to the first place that a match could end there.
         let (mut base, mut next, mut behind, mut rest, mut cut) = (0, 0, 0, [cpu.all(0); 2], usize::MAX);

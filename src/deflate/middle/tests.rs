@@ -394,15 +394,22 @@ fn passes_find_the_cheapest_way() {
         let mut r = Random::new(seed);
         let len = match seed % 8 {
             _ if cfg!(miri) => 300,
+            6 => 2201 + r.below(1896),
             7 => 16_384 + r.below(16_384),
             _ => r.size(4096).max(1),
         };
         let mut input = some_input(&mut r, len);
         input.truncate(len);
+        // In some of them, the last bytes come nowhere else, and are behind what the first pass sees. So each costs 15 bits. Then nothing
+        // is cheaper, also not what is left in memory of a match with offset 1.
+        let new = seed % 8 == 6 && len > 2200;
+        if new {
+            input[len - 50..].iter_mut().zip(200..).for_each(|(byte, new)| *byte = new);
+        }
         // Strings go on with zeros behind the end.
         let bytes = [&input[..], &[0; 32]].concat();
         for_all_cpus(|cpu| {
-            let (mut out, junk) = (vec![0; 2 * len + 100], r.next());
+            let (mut out, junk) = (vec![0; 2 * len + 100], if new { 0 } else { r.next() });
             work.spoil(&mut |bytes| bytes.fill(junk as u8));
             let mut writer = BitWriter::new(&mut out);
             passes(cpu, &mut work, &mut Stream::new(&input, &mut writer, &mut memory)).unwrap();
