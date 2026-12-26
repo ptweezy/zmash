@@ -597,28 +597,41 @@ fn samples_that_mislead() {
         check(&out[..n], input, name);
         n
     };
-    let is_counted = |i: usize| i % 17 < 3;
-    // The first piece, which is counted as a whole, has the same bytes as the samples of the others. If these are 60 different ones, the
-    // codewords of the rest are so long that it has to be stored after all.
+    // Which of so many tokens or literals are in a sample
+    let counted = |n: usize| {
+        let (mut counted, mut next) = (vec![false; n + 3], 0);
+        while next < n {
+            counted[next..next + 3].fill(true);
+            next += 17 + (next >> 8 & 2);
+        }
+        counted
+    };
+    // The first piece, which is counted as a whole, has the same bytes as the samples of the others. The codewords of the rest are so long
+    // that it has to be stored after all, which nobody knows before the block has been written.
     for values in [1, 60] {
         let pieces = if cfg!(miri) { vec![MANY] } else { (MANY - 10..MANY + 6).chain(16380..16390).collect() };
         for piece in pieces {
+            let is_counted = counted(piece);
             for size in [2 * piece, 3 * piece + 1] {
                 let input: Vec<u8> = (0..size)
-                    .map(|i| if i < piece || is_counted(i % piece) { r.below(values) as u8 } else { r.next() as u8 })
+                    .map(|i| if i < piece || is_counted[i % piece] { r.below(values) as u8 } else { r.next() as u8 })
                     .collect();
                 let name = format!("{size} bytes, pieces of {piece}, {values} values");
+                block::MISLED.set(0);
                 let n = compress(&input, &[], &mut (piece..size).step_by(piece), &name);
-                // Smaller pieces are always counted as a whole.
-                assert!(values == 1 || piece < MANY || n > size - piece, "{name}: {n}");
+                // Smaller pieces are always counted as a whole, and so is the last one.
+                // One value leaves enough short codewords, and in pieces that are just large enough for a sample, 60 of them look too bad.
+                assert_eq!(block::MISLED.get() > 0, values == 60 && piece > 5 * MANY, "{name}: {n}");
+                // What was larger than expected is stored now.
+                assert!(block::MISLED.get() == 0 || n > size, "{name}: {n}");
             }
         }
     }
     // The last symbols of both codes only come where nobody looks.
     let mut input: Vec<u8> = (0..WINDOW_SIZE).map(|_| r.next() as u8).collect();
-    let (mut all, mut tokens) = (vec![], 0);
+    let (mut all, mut tokens, is_counted) = (vec![], 0, counted(5000));
     while tokens < 5000 {
-        let [len, offset] = if is_counted(tokens) || is_counted(tokens + 1) || r.below(9) != 0 {
+        let [len, offset] = if is_counted[tokens] || is_counted[tokens + 1] || r.below(9) != 0 {
             [4, 100]
         } else {
             [MAX_MATCH, WINDOW_SIZE]

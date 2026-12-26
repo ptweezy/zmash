@@ -33,6 +33,7 @@ inflate::input::peek: everybody who calls it knows that there are 8 bytes, becau
 inflate::lanes::Parallel::round: left() has just said that there is still something left of the input
 inflate::lanes::run::inner: every lane has just taken some steps, and stops before its place in the store is full
 inflate::lanes_plain::Loop::new: `last` is at least 64 bits in front of the end of the input, see Parallel::in_lanes. An input that gets copied is shorter than the window
+inflate::lanes_plain::run: every lane has its place in the store, with room for these steps
 inflate::lanes_plain::take_steps::inner: each lane has taken 8 steps or more by then, and there is room for more than that
 inflate::lanes_x86::Loop::new: `last` is at least 64 bits in front of the end of the input, see Parallel::in_lanes
 inflate::replay::groups::drive: `base` is `last` at most, which is inside of the output

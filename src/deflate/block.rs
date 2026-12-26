@@ -556,6 +556,8 @@ impl<'a, 'o> Stream<'a, 'o> {
         let sizes = prof!(codes, self.scratch.choose_codes(counts, *next - *word));
         if !self.write_as(None, sizes) {
             // The size came from samples, and was wrong. So the block gets stored after all.
+            #[cfg(test)]
+            MISLED.set(MISLED.get() + 1);
             self.write_as(None, [1 << 60; 2]);
         }
     }
@@ -764,6 +766,8 @@ std::thread_local! {
     /// A random number if blocks have to end, and match finders to take turns or change what they look up, at random places. With 0, they
     /// don't.
     pub(crate) static CHANCE: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
+    /// How many blocks were larger than their samples have said, and got stored
+    pub(crate) static MISLED: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
 }
 
 /// This is true for one of `n` calls in unit tests that have set `CHANCE`, and otherwise never.
