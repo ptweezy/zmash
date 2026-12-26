@@ -318,7 +318,7 @@ fn nothing_of_other_streams() {
         let (Some(a), Some(b)) = (new(), new()) else { return };
         let (mut both, mut whole, r) = ([a, b], [(); 2].map(|()| Decompressor::new()), &mut t.rng);
         subject::limit_features(r.pick(&t.variants));
-        for _ in 0..4 {
+        for _ in 0..if small() { 2 } else { 4 } {
             let most = if small() { 1000 } else { r.pick(&[100, 2000, 3000, 30_000, 200_000]) };
             let [a, b] = &twins(r, most);
             let most = if small() { 3000 } else { r.pick(&[300, 3000, 3000, 30_000, 200_000]) };

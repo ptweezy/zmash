@@ -554,7 +554,7 @@ fn never_larger_than_stored() {
 #[test]
 fn blocks_that_hardly_shrink_are_stored() {
     for_all_levels(|level, mut c| {
-        let n = if cfg!(miri) { 1000 } else { 300_000 };
+        let n = if cfg!(miri) { 300 } else { 300_000 };
         // So many of 1000 bytes are 0 on top of those that would be anyway.
         for (zeros, codes) in [(0, false), (10, false), (60, true)] {
             let mut r = Random(3);

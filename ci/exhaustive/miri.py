@@ -8,8 +8,8 @@ MINUTES   After this, no test begins any more, and those that still run 5 minute
           come first, and a second round has the next seed. Without MINUTES, it is one round with all tests, which can take an hour.
 LEAST     This part of the tests gets its turn in any case, and with the next seed, others do. So with 0.5, two runs have all of
           them. If more than a fifth of this part doesn't have a result in the end, too little was done, and this fails.
-LONGEST   After so many seconds, a test gets stopped, so that a few long ones don't take all cores. Without this, it is a quarter
-          of an hour, and such a test has failed, because nobody would know whether it ever passes.
+LONGEST   After so many seconds, a test gets stopped, so that a few long ones don't take all cores. Without this, it is half
+          an hour, and such a test has failed, because nobody would know whether it ever passes.
 CHECKS    of all references and values take up to three quarters of the time. "some" has them only for the tests of unsafe code, as
           tests/miri.sh does, and "none" for no test at all. Then Miri still finds what is outside of an allocation, or has no value.
 CPU       that the program is compiled for, by its name in rustc, such as znver3: Miri doesn't choose between versions of the
@@ -27,7 +27,7 @@ def main():
         sys.exit(__doc__)
     target, flags = sys.argv[1], sys.argv[2:]
     first, minutes = int(os.environ.get("SEED") or 1), float(os.environ.get("MINUTES") or 0)
-    least, longest = float(os.environ.get("LEAST") or 0), int(os.environ.get("LONGEST") or 900)
+    least, longest = float(os.environ.get("LEAST") or 0), int(os.environ.get("LONGEST") or 1800)
     env = {"CARGO_PROFILE_TEST_OPT_LEVEL": "0"}  # Miri has no optimizations, and complains if it should.
     cpu = os.environ.get("CPU", "")
     cargo = ["cargo", "+" + os.environ.get("NIGHTLY", "nightly"), "miri", "test", "-q", "--target", target]

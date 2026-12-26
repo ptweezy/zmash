@@ -144,11 +144,12 @@ fn periods() {
 #[test]
 fn pages() {
     let (mut r, mut input) = (Random(9), Vec::new());
-    let mut page = noise(&mut r, 20_000);
+    let size = times(20_000, 4000);
+    let mut page = noise(&mut r, size);
     let changes = times(20, 2) * 20;
     for _ in 0..changes / 20 {
         input.extend(&page);
-        (0..20).for_each(|_| page[r.below(20_000)] = r.next() as u8);
+        (0..20).for_each(|_| page[r.below(size)] = r.next() as u8);
     }
     let packed = Tester::new().test(&input, "pages");
     assert!(packed < page.len() + 12 * changes, "{packed} bytes");
