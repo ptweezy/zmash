@@ -246,6 +246,10 @@ unsafe fn layout(size: usize) -> Layout {
     // SAFETY: `block` has made sure of that.
     unsafe { Layout::from_size_align_unchecked(size, align_of::<usize>()) }
 }
+#[cfg(all(miri, not(zmash_without_miri)))]
+unsafe extern "Rust" {
+    fn miri_promise_symbolic_alignment(p: *const (), align: usize);
+}
 /// Memory for a structure, or null if that runs out. The two bytes in front of it say how far behind the start of the block it is.
 ///
 /// # Safety
@@ -262,6 +266,9 @@ unsafe fn zeros(size: usize) -> *mut u8 {
         let line = line(size);
         let skip = line - (block.addr() & (line - 1));
         let p = block.add(skip);
+        // With -Zmiri-symbolic-alignment-check, Miri only believes what the allocator has promised, unless somebody else does. It checks that.
+        #[cfg(all(miri, not(zmash_without_miri)))]
+        miri_promise_symbolic_alignment(p.cast(), line);
         p.sub(2).cast::<u16>().write(skip as u16);
         p
     }
