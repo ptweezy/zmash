@@ -1,6 +1,7 @@
 //! The replay for NEON, with groups of 8 records, which stay in registers
 use super::groups::*;
 use super::*;
+use crate::cpu::hidden;
 use crate::mem::*;
 use core::arch::aarch64::*;
 
@@ -110,9 +111,11 @@ fn prepare(e: &[u32; G], c: &[u32; G], x: &[u32; G], copied: uint16x8_t) -> Grou
     let two = vbslq_u16(vtstq_u16(el, set(2 << 6)), eh, vsliq_n_u16::<8>(eh, xh));
     let text = [vzip1q_u16(two, xh), vzip2q_u16(two, xh)];
     let reach = vbicq_u16(offset, none);
-    // One byte for each record, as in `too_long`, but bit 6 says whether its entry is `OPEN`.
+    // One byte for each record, as in `too_long`, but bit 6 says whether its entry is `OPEN`. (If the compiler knows which bit that is, it
+    // takes three instructions instead of one to put it there, and another constant.)
     let special = vcgtq_u16(size, vaddq_u16(literals, vminq_u16(reach, copied)));
-    let special = vget_lane_u64::<0>(vreinterpret_u64_u8(vshrn_n_u16::<8>(vbslq_u16(set(OPEN), el, special))));
+    let open = vreinterpretq_u16_u8(hidden(vreinterpretq_u8_u16(set(OPEN))));
+    let special = vget_lane_u64::<0>(vreinterpret_u64_u8(vshrn_n_u16::<8>(vbslq_u16(open, el, special))));
     Group { size, literals, offset, reach, text, special }
 }
 
@@ -234,7 +237,8 @@ fn work(
             }
         }
         let mut g = group;
-        let sums = halves(g.size).map(|size| size.wrapping_mul(EACH));
+        // (Hidden, or else the compiler replaces the shifts below by multiplications with one more constant.)
+        let sums = halves(g.size).map(|size| hidden(size.wrapping_mul(EACH)));
         let middle = begin + (sums[0] >> 48);
         let end = middle + (sums[1] >> 48);
         if end > limit as u64 {
