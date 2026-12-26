@@ -2,14 +2,15 @@
 //! all of them, in two passes
 //!
 //! 1. [`rows`] finds the matches of a region.
-//! 2. [`ways`] finds the cheapest way through each group of 4096 positions. The prices come from the symbols that the
-//!    groups before it have got, above all the last few. The second pass begins with those from the end of the first one, and it knows
-//!    what it costs to go on behind each group.
+//! 2. [`ways`] finds the cheapest way through each group of 4096 positions. The first pass goes backwards through the groups, and only
+//!    through half of each, to see which symbols come. The last pass goes forwards. Its prices come from the symbols of the groups around,
+//!    above all of the next few, and it knows what it costs to go on behind each group.
 //! 3. The last pass gives its matches to the stream, which makes blocks of them.
 use super::rows::{FRONT, LONGEST, REGION, Rows, SETS};
 use super::simd::*;
 use super::ways::{self, BEHIND, GROUP, LITERAL, PLACES};
 use super::*;
+use crate::cpu::hidden;
 use crate::deflate::batches::equal;
 use crate::deflate::best::slot;
 use crate::deflate::tokens::{LENGTHS, OFFSETS};
@@ -25,6 +26,7 @@ const GROUPS: usize = REGION / GROUP;
 const SHORT: usize = 128;
 /// What each symbol adds to its count. It is much more than what [`guess`](Passes::guess) says, so that this doesn't matter for long.
 const ONE: u32 = 256;
+type Counts = [u32; 512];
 /// A group has at most a third as many matches.
 const LIST: usize = GROUP / 2;
 const _: () = assert!(LIST > GROUP / MIN_MATCH + 1 + Matches::SLACK);
@@ -33,8 +35,9 @@ zeroable! {
     /// The first numbers are what all others need, and each list begins where a page of memory does: the shortest code has these places.
     #[repr(C)]
     pub(crate) struct Passes {
-        /// How often each symbol came lately, times [`ONE`]. There are more numbers than symbols.
-        counts: [u32; 512],
+        /// How often each symbol came in the groups that the pass has been through, times [`ONE`], and less with each group. There are more
+        /// numbers than symbols.
+        counts: Counts,
         /// The price of each symbol with its extra bits, and behind them those of all lengths - 3
         pub(super) prices: [u8; 2016],
         /// So many passes are left.
@@ -48,6 +51,8 @@ zeroable! {
         /// What it costs from there on up to the end of the region, with a [`LITERAL`]
         pub(super) costs: [u16; PLACES],
         pub(super) rows: Rows,
+        /// The counts of the first pass for each group and those behind it
+        behind: [Counts; GROUPS],
     }
 }
 
@@ -71,25 +76,42 @@ simd! {
             if !known {
                 work.matches.base = from;
                 work.costs[..size + BEHIND].fill(ways::FAR);
+                work.costs[size] = LITERAL;
                 let table = (from > 0 && size < SHORT).then_some(&stream.constants.table);
-                // This isn't a variable, because the compiler would write down each pass on its own.
                 work.passes = PASSES;
                 while work.passes > 0 {
+                    let mut i = 0;
                     let mut at = 0;
                     // An empty segment also needs a block.
                     loop {
-                        no_unrolling();
-                        let group = at / GROUP % GROUPS;
-                        let end = size.min((group + 1) * GROUP);
-                        prof!(price, ways::set(&mut work.prices, &work.counts, table));
-                        if work.passes == PASSES {
-                            // Nothing is known yet about the positions behind it, so no match goes on there.
+                        // Otherwise, the compiler would write all this once for each pass.
+                        let last = hidden(work.passes) == 1;
+                        let group = (if last { i } else { size.saturating_sub(1) / GROUP - i }) % GROUPS;
+                        let start = group * GROUP;
+                        let mut end = size.min(start + GROUP);
+                        let behind = &mut work.behind[group];
+                        let counts = if last {
+                            for (behind, counts) in behind.as_chunks_mut::<8>().0.iter_mut().zip(work.counts.as_chunks::<8>().0) {
+                                no_unrolling();
+                                behind.iter_mut().zip(counts).for_each(|(behind, count)| *behind += count);
+                            }
+                            behind
+                        } else {
+                            // The first pass is only there for the prices, so half of each group is enough. Nothing is known yet about
+                            // the positions behind it, so no match goes on there.
+                            end = (start + end).div_ceil(2);
                             work.costs[end] = LITERAL;
-                        }
-                        prof!(find, ways::find(cpu.into(), work, group * GROUP, end));
-                        at = prof!(walk, work.walk(input, at, end));
-                        if work.passes == 1 {
+                            &work.counts
+                        };
+                        prof!(price, ways::set(&mut work.prices, counts, table));
+                        prof!(find, ways::find(cpu.into(), work, start, end));
+                        at = prof!(walk, work.walk(input, at.max(start), end));
+                        i += 1;
+                        if last {
                             prof!(join, stream.add(from + at, &work.matches))?;
+                        } else {
+                            work.behind[group] = work.counts;
+                            at = if group == 0 { size } else { 0 };
                         }
                         if at >= size {
                             break;
@@ -128,7 +150,7 @@ impl Passes {
             *count = 1;
         }
         let mut some = 0;
-        for &byte in &input[..input.len().min(GROUP)] {
+        for &byte in input[..input.len().min(GROUP)].iter().step_by(4) {
             no_unrolling();
             let count = &mut self.counts[byte as usize];
             some += (*count == 1) as u32 * 8;

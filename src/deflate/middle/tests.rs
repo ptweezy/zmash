@@ -192,6 +192,25 @@ fn matches_end_at_chunks() {
     }
 }
 
+/// The level above these takes no match that goes on behind the end of a region. Until the next one comes, strings go on with zeros there,
+/// which may be right.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn matches_end_with_a_region() {
+    let mut r = Random::new(5);
+    let mut c = Compressor::new(ALONE + PASSES).unwrap();
+    for n in 1..20 {
+        let mut input: Vec<u8> = (0..rows::REGION + 1000).map(|_| r.next() as u8).collect();
+        input[rows::REGION..][..300].fill(0);
+        input.copy_within(rows::REGION - n..rows::REGION + 300, rows::REGION - 5000);
+        let packed = c.compress_to_vec(Format::Raw, &input);
+        let mut back = vec![0; input.len()];
+        let done = Decompressor::new().decompress(Format::Raw, &packed, &mut back).unwrap();
+        assert_eq!((done.read, done.written), (packed.len(), input.len()), "{n} bytes in front of the end");
+        assert!(back == input, "{n} bytes in front of the end");
+    }
+}
+
 /// A match goes back to the beginning of the stream at most, even if the window still has the same bytes in front of that, from
 /// another stream. Steps for them would be missing for other matches of the chunk.
 #[test]
