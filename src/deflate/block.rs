@@ -18,6 +18,7 @@ use super::write::write;
 #[cfg(test)]
 use super::{Parts, table::CONSTANTS};
 use crate::common::*;
+#[cfg(test)]
 use crate::mem::Reused;
 #[cfg(test)]
 use crate::mem::{Junk, spoil};
@@ -32,6 +33,8 @@ zeroable! {
     /// The three lists are apart, because that suits SIMD on both sides: `vpcompressd` can write 16 entries at a time,
     /// which needs some room behind the last one. In return, the encoder may read there, too, so the lists have to be
     /// [`SLACK`](Matches::SLACK) longer than the entries in use. What is in there doesn't matter.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
     pub(crate) struct Matches<T: ?Sized = [u32]> {
         /// Where in the input position 0 is. It can be before the piece, which saves match finders a subtraction.
         pub(crate) base: usize,
@@ -116,7 +119,7 @@ impl Parts {
     /// Gets the memory that the block encoder needs, and puts junk into what an earlier stream may have changed.
     pub(super) fn spoil_encoder(&mut self, junk: &mut Junk) {
         spoil(Reused::get(&mut self.tokens).unwrap(), junk);
-        let Work { pieces, scratch } = Reused::get(&mut self.work).unwrap();
+        let Work { pieces, scratch } = &mut Reused::get(&mut self.first).unwrap().work;
         let Scratch { counter, runs, codes, recent, typical, nothing, header, table } = scratch;
         assert!(counter.is_empty() && nothing.iter().all(|&n| n == 0));
         spoil(pieces, junk);
@@ -302,22 +305,21 @@ impl<'a, 'o> Stream<'a, 'o> {
     pub(crate) fn new(input: &'a [u8], out: &'a mut BitWriter<'o>, memory: &'a mut Parts) -> Stream<'a, 'o> {
         let segment = Segment::whole(input);
         let list = &mut Reused::get(&mut memory.tokens).unwrap().list;
-        Stream::go_on(segment, CONSTANTS.for_ever(), out, list, &mut memory.work).unwrap()
+        Stream::go_on(segment, CONSTANTS.for_ever(), out, list, &mut Reused::get(&mut memory.first).unwrap().work)
     }
 
-    /// Returns `None` if there isn't enough memory.
     #[inline(always)]
     pub(crate) fn go_on(
         segment: Segment<'a>,
         constants: &'a Constants,
         out: &'a mut BitWriter<'o>,
         list: &'a mut List,
-        work: &'a mut Option<Reused<Work>>,
-    ) -> Option<Stream<'a, 'o>> {
-        let Work { pieces, scratch } = Reused::find(work)?;
+        work: &'a mut Work,
+    ) -> Stream<'a, 'o> {
+        let Work { pieces, scratch } = work;
         let (start, written) = (out.position(), segment.from - segment.unwritten);
         (pieces[0].at, pieces[0].word) = (segment.from, 0);
-        Some(Stream {
+        Stream {
             segment,
             out,
             list,
@@ -335,7 +337,7 @@ impl<'a, 'o> Stream<'a, 'o> {
             written,
             waiting: 0,
             pieces,
-        })
+        }
     }
 
     /// Goes on with the next piece, which is everything up to `end`. Pieces of 16 KB are best. [`BLOCK_MAX`] is the most, of

@@ -8,8 +8,7 @@ use super::NoSpace;
 use super::batches::equal;
 use super::block::{Matches, Segment, Stream};
 use crate::common::*;
-#[cfg(test)]
-use crate::mem::{Junk, spoil};
+use crate::mem::clear;
 use core::num::NonZeroU32;
 
 /// The size of a piece. It gets larger if the last match goes on.
@@ -25,11 +24,14 @@ const BITS: u32 = 13;
 /// So many bytes of a position get looked up.
 const LONG: usize = 16;
 
+type Found = [u32; 3 * LIST];
 zeroable! {
+    /// If the other finder is [`Middle`](super::middle::Middle), this is in the memory of its tables.
     #[repr(C)]
+    #[derive(Clone, Copy)]
     pub(crate) struct Repeats {
         /// The matches of a piece. While it is being made, some of them end behind the start of the next one.
-        found: Matches<[u32; 3 * LIST]>,
+        found: Matches<Found>,
         /// For each position, the one before with the same hash value of 16 bytes
         before: [u16; WINDOW_SIZE],
         /// The last position with each hash value of 16 bytes, and with each one of 5 bytes, modulo 2^16
@@ -37,16 +39,8 @@ zeroable! {
     }
 }
 
-#[cfg(test)]
-impl Repeats {
-    /// Puts junk into all that an earlier stream may have changed.
-    pub(super) fn spoil(&mut self, junk: &mut Junk) {
-        let first = |r: &mut Repeats| r.found.parts::<LIST>().map(|list| core::mem::take(&mut list[0]));
-        assert_eq!(first(self), [0; 3]);
-        spoil(self, junk);
-        first(self);
-    }
-}
+plain_struct! { Matches<Found> { base: usize, count: usize, lists: Found } }
+plain_struct! { Repeats { found: Matches<Found>, before: [u16; WINDOW_SIZE], last: [[u16; 1 << BITS]; 2] } }
 
 impl Repeats {
     /// Puts a position with these bytes into the tables, and returns how far away the last ones with the same hash values are.
@@ -98,8 +92,8 @@ impl Repeats {
         let (mut at, mut covered, mut count) = (from, from, 0);
         let mut fixed = from;
         if new {
-            self.last.as_flattened_mut().fill(0);
-            self.before.fill(0);
+            // This is cheaper than to write zeros where they are needed: into the tables, and in front of the matches.
+            clear(self);
             (at, covered) = (from.saturating_sub(WINDOW_SIZE), from + last);
         }
         loop {

@@ -87,7 +87,6 @@ use repeats::Repeats;
 use stream::Place;
 pub use stream::{Flush, StreamCompressor};
 use table::{CONSTANTS, Constants};
-use tokens::List;
 #[cfg(feature = "std")]
 pub use writer::CompressWriter;
 
@@ -141,7 +140,7 @@ impl From<NoSpace> for CompressError {
 
 /// Compresses any number of buffers with one level.
 ///
-/// It gets its memory when it first needs it, and keeps it for the next buffers. That is up to 1.1 MB at levels 1 to 3, and 1.6 MB at
+/// It gets its memory when it first needs it, and keeps it for the next buffers. That is up to 1.1 MB at levels 1 to 3, and 1.4 MB at
 /// levels 4 to 8. If no input has more than 512 bytes (128 at level 1), it's 0.2 MB. Level 9 asks the system for 21 MB at once, but only
 /// uses 0.4 MB of them and 110 to 160 bytes for each one of the input, up to 15 MB. Level 10 asks for 56 MB, and uses 0.5 MB and 20 to 100
 /// bytes for each one of the input. All but these 21 or 56 MB wait for the next compressor when this one is gone, until
@@ -206,15 +205,26 @@ enum Finder {
     MiddlePlain,
 }
 
+zeroable! {
+    /// What the first message needs, however short it is: the finder for `small` inputs, and what the encoder works with. In one piece, this
+    /// is large enough for the system's allocator to get fresh memory, in which only what somebody writes to takes room. It would
+    /// fill smaller pieces with zeros itself.
+    #[repr(C)]
+    pub(crate) struct First {
+        work: block::Work,
+        small: small::Finder,
+    }
+}
+const _: () = assert!(size_of::<First>() > 128 << 10, "The usual allocator of Linux clears pieces of up to 128 KB.");
+
 reused! {
     /// Where the memory of compressors and decompressors that are gone waits for the next ones
     static SPARES;
     /// What a compressor has
     struct Parts {
-        small: small::Finder,
+        first: First,
         buffers: stream::Buffers,
         tokens: block::Tokens,
-        work: block::Work,
         repeats: Repeats,
         middle: Middle,
         #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
@@ -262,7 +272,7 @@ reused! {
 /// [`StreamDecompressor`](crate::StreamDecompressor).
 ///
 /// When one of them is gone, what it had is kept for the next one, so programs can make a new one for each message, and lose no time.
-/// It is never more than a single one needs: at most 1.1 MB after levels 1 to 3, 1.6 MB after levels 4 to 8, and 0.4 MB after levels 9
+/// It is never more than a single one needs: at most 1.1 MB after levels 1 to 3, 1.4 MB after levels 4 to 8, and 0.5 MB after levels 9
 /// and 10. If a program uses all levels, it's 2 MB, as they share some of it. Streams have 0.3 MB more. Decompressors leave up to 0.4 MB,
 /// or 0.6 MB on 64-bit ARM. The next ones have to get new memory after this. It is for programs that need none of them any more or have
 /// little memory, and for libraries that are about to be unloaded. Two tables with 44 KB in all, which everything here shares, stay
@@ -420,8 +430,8 @@ impl Compressor {
         spoil(long, junk);
         spoil(least, junk);
         parts.spoil_encoder(junk);
-        Reused::get(&mut parts.small).unwrap().spoil(junk);
-        Reused::get(&mut parts.repeats).unwrap().spoil(junk);
+        Reused::get(&mut parts.first).unwrap().small.spoil(junk);
+        spoil(Reused::get(&mut parts.repeats).unwrap(), junk);
         match Finder::of(*level, *cpu).unwrap() {
             #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
             Finder::FastAvx2(..) => Reused::get(&mut parts.fast_avx2).unwrap().spoil(junk),
@@ -525,17 +535,16 @@ impl Compressor {
     ) -> Result<(), CompressError> {
         let Compressor { parts, best, passes, long, least, seen, constants, .. } = self;
         let constants = CONSTANTS.get(constants).ok_or(NoMemory)?;
-        let mut found = None;
-        let list: &mut List;
+        let First { work, small: finder } = Reused::find(&mut parts.first).ok_or(NoMemory)?;
         if small {
-            let small = Reused::get(&mut parts.small).ok_or(NoMemory)?;
-            small.find(segment);
+            finder.find(segment);
             if segment.known {
                 return Ok(());
             }
-            let tokens = small.tokens;
-            let matches;
-            (matches, list) = small.matches();
+        }
+        let tokens = finder.tokens;
+        let (matches, mut list) = finder.matches();
+        if small {
             // With 64 tokens, the header of other codes mostly takes more than they save. 192 at level 2 is for speed: messages of 128 to 512
             // bytes take 20 to 60% less time, but get 2 to 4% larger. Level 1 has 448, which are hardly ever too few for its small inputs.
             let few = 64 * (15 >> self.level | 1);
@@ -545,18 +554,12 @@ impl Compressor {
                 write_few(segment, matches, out, list, &constants.table);
                 return Ok(());
             }
-            found = Some(matches);
         } else {
             list = &mut Reused::find(&mut parts.tokens).ok_or(NoMemory)?.list;
         }
-        let Some(mut stream) = Stream::go_on(*segment, constants, out, list, &mut parts.work) else {
-            return Err(NoMemory);
-        };
-        let stream = &mut stream;
-        // If the compiler knew that `found` says the same, all of the above would be there twice.
-        if hidden(small)
-            && let Some(matches) = &found
-        {
+        let stream = &mut Stream::go_on(*segment, constants, out, list, work);
+        // If the compiler knew that it's the same condition, all of the above would be there twice.
+        if hidden(small) {
             return Ok(stream.add(matches, segment.input.len())?);
         }
         let level = if cfg!(test) { self.level % ALONE } else { self.level };
@@ -620,7 +623,11 @@ impl Compressor {
             }
         }
         if stream.long {
-            Reused::find(&mut parts.repeats).ok_or(NoMemory)?.compress(!*long, level, stream)?;
+            let repeats = match &mut *parts.middle {
+                Some(middle) => middle.repeats(),
+                None => Reused::find(&mut parts.repeats).ok_or(NoMemory)?,
+            };
+            repeats.compress(!*long, level, stream)?;
             (*end, *written) = (stream.segment.input.len(), stream.written);
             if stream.any_long {
                 *seen = 1;

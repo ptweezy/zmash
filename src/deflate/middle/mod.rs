@@ -35,13 +35,14 @@ mod ways;
 
 use super::NoSpace;
 use super::block::{BLOCK_MAX, Lengths, Matches, Segment, Stream};
+use super::repeats::Repeats;
 use super::tables::*;
 use crate::common::*;
 use find::Found;
 use long::Longs;
 pub(crate) use passes::{Passes, compress as passes};
 use path::Path;
-use price::{Priced, Prices};
+use price::Prices;
 pub(crate) use simd::Cpu;
 
 /// Paths are computed for so many segments at the same time, independently of each other.
@@ -83,16 +84,20 @@ const MORE: u32 = 30;
 /// How much work goes into the search: the look-ups where literals are expensive, those where they are cheap, and those where they
 /// are cheap in data that isn't known yet. The tables stay the same. In texts, literals are cheap, and short matches are rarely
 /// worth it, so look-ups are for longer strings there.
-pub(crate) type Effort = [Rounds; 3];
+///
+/// Behind them is how many entries the table of each look-up has, as a power of 2. With fewer than 65,536, most save little time and miss
+/// many matches. But look-ups for 3 bytes in data that isn't known yet are only there for some 16 KB, and the fourth one is for longer
+/// matches, of which the others find most, too.
+pub(crate) type Effort = [Rounds; 4];
 
 /// Level 4 and those after it. Each one makes the output smaller, and takes longer. With level 5, only texts get a second look-up,
 /// because it does more for most of them than for programs. Level 8 has one more short string for programs, and a long one for texts.
 pub(crate) static LEVELS: [Effort; 5] = [
-    [[3, 0, 0, 0], [5, 0, 0, 0], [5, 3, 0, 0]],
-    [[3, 0, 0, 0], [4, 6, 0, 0], [4, 6, 3, 0]],
-    [[3, 5, 0, 0], [4, 6, 0, 0], [4, 6, 3, 0]],
-    [[3, 5, 7, 0]; 3],
-    [[3, 4, 5, 7], TEXT, TEXT],
+    [[3, 0, 0, 0], [5, 0, 0, 0], [5, 3, 0, 0], [16, 13, 0, 0]],
+    [[3, 0, 0, 0], [4, 6, 0, 0], [4, 6, 3, 0], [16, 16, 13, 0]],
+    [[3, 5, 0, 0], [4, 6, 0, 0], [4, 6, 3, 0], [16, 16, 13, 0]],
+    [[3, 5, 7, 0], [3, 5, 7, 0], [3, 5, 7, 0], [16, 16, 16, 0]],
+    [[3, 4, 5, 7], TEXT, TEXT, [16, 16, 16, 15]],
 ];
 const TEXT: Rounds = [3, 5, 7, find::LONG_STRING];
 
@@ -105,7 +110,8 @@ zeroable! {
         chunk: Chunk,
         prices: Prices,
         path: Path,
-        priced: Priced,
+        /// What there is to know about the match at each position of the chunk: see [`PRICE`](price::PRICE)
+        matches: find::List<u8>,
         longs: Longs,
         lists: Lists,
         found: Found,
@@ -195,11 +201,16 @@ fn parts(size: usize, lanes: usize) -> usize {
 }
 
 impl Middle {
+    /// The finder for long matches gets the memory of the tables. The two take turns, and this one fills them whenever it begins.
+    pub(crate) fn repeats(&mut self) -> &mut Repeats {
+        crate::mem::seen_as(&mut self.found.tables)
+    }
+
     #[inline(never)]
     pub(crate) fn compress(&mut self, cpu: Cpu, effort: &Effort, stream: &mut Stream) -> Result<(), NoSpace> {
         let Segment { input, mut from, closed, known, .. } = stream.segment;
         if from == 0 {
-            self.found.start(&effort[2], if closed { input.len() } else { usize::MAX });
+            self.found.start(&effort[3], if closed { input.len() } else { usize::MAX });
             stream.forget();
             // Tables of numbers have cheap literals like texts, but many matches of 3 bytes, and only look-ups can tell. So where the
             // data begins or changes, these are for both kinds, unless it begins with bytes from 9 to 127 like a text: there, they

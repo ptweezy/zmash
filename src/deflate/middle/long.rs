@@ -31,10 +31,12 @@ zeroable! {
         last: [[u16; ROWS / TILE]; 2],
         /// The last match for each offset, or for one of those that have the same lowest bits: its offset, and where it ends
         newest: [[u8; 4]; 64],
-        /// Whether a run of positions begins somewhere that have the same candidate, which could be a long match
-        starts: List<u8>,
-        /// Where these are
-        runs: Places,
+        /// Whether a run of positions begins somewhere that have the same candidate, which could be a long match. Later stages need this
+        /// memory for other things: for [`price`], it's the loss of the literal at each position, compared to the best step, and for
+        /// [`path`], the codes of the chosen steps, in the order of their positions.
+        pub(super) bytes: List<u8>,
+        /// Where the runs begin, and then where the matches among the chosen steps are
+        pub(super) places: Places,
         /// The matches in the order in which they begin. Those of use come last, and behind them is one that never begins.
         list: [Long; MAX],
         events: [Event; EVENTS],
@@ -120,10 +122,10 @@ impl Longs {
             let open = cpu.and(open, cpu.equal(cpu.load(&found.len, at), eight));
             let long = cpu.or(cpu.equal(front, all), open);
             let goes_on = cpu.and(long, same);
-            cpu.store(&mut self.starts, at, cpu.without(long, cpu.behind(before, goes_on)));
+            cpu.store(&mut self.bytes, at, cpu.without(long, cpu.behind(before, goes_on)));
             before = goes_on;
         }
-        places(cpu.into(), &self.starts, end, 4, &mut self.runs)
+        places(cpu.into(), &self.bytes, end, 4, &mut self.places)
     }
 
     /// Finds out how far the matches of the runs go in both directions, but not behind `max`, and lists those that are better
@@ -133,7 +135,7 @@ impl Longs {
         // No match has the offset that they begin with.
         set_bytes(self.newest.as_flattened_mut(), 255);
         let (mut all, mut best, mut steps) = (0, 0, 0);
-        for &run in &self.runs.list[..count] {
+        for &run in &self.places.list[..count] {
             let run = run as usize % CHUNK;
             let offset = found.offset[run];
             let newest = &mut self.newest[offset as usize % 64];

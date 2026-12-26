@@ -50,24 +50,18 @@ zeroable! {
         /// What literals and matches lose, and the bytes in front of matches: see [`Turned`]
         literal: Turned,
         matches: Turned,
+        /// Once the best steps are known, this has the codes of those that are on the way, or 0.
         front: Turned,
-        /// The codes of the steps that are on the way, or 0
-        chosen: Turned,
-        /// The chosen codes in the order of their positions, and where the matches among them are
-        steps: List<u8>,
-        places: Places,
-        /// Which of them are long matches
-        longs: [u16; CHUNK],
     }
 }
 
 simd! {
     /// Finds the best way from each position to the end of its segment.
     pub(super) fn find(cpu, work: &mut Middle) {
-        let Middle { path, found, longs, priced, prices, chunk, .. } = work;
+        let Middle { path, found, longs, matches: known, prices, chunk, .. } = work;
         let Path { way, codes, gain, highest, literal, matches, front: fronts, long: new_long, numbers, .. } = path;
-        turn(cpu.into(), chunk.size, turned(&priced.literal), literal);
-        turn(cpu.into(), chunk.size, turned(&priced.matches), matches);
+        turn(cpu.into(), chunk.size, turned(&longs.bytes), literal);
+        turn(cpu.into(), chunk.size, turned(known), matches);
         turn(cpu.into(), chunk.size, turned(&found.front), fronts);
         // Nobody knows how it goes on behind a segment. Bytes that a match already has are worth what they cost on average.
         for (i, row) in gain[ROWS..].iter_mut().enumerate() {
@@ -95,7 +89,7 @@ simd! {
                     let (row, lane) = (last % ROWS, last / ROWS % LANES);
                     let first = &mut numbers[tile].as_flattened_mut()[lane];
                     *first = number.min(*first);
-                    let price = priced.matches[long.found as usize % CHUNK] & PRICE;
+                    let price = known[long.found as usize % CHUNK] & PRICE;
                     let (gain, len) = long_match(last, long, gain, highest, tile, prices, price);
                     let new = new_long[row % TILE].as_flattened_mut();
                     let at = lane % S::N;
@@ -318,7 +312,7 @@ impl Path {
                 }
                 self.covered[tile] = now;
                 let [way, codes] = [&self.way, &self.codes].map(|rows| &rows.as_chunks().0[tile]);
-                follow(cpu, way, codes, &mut now, &mut self.chosen, tile);
+                follow(cpu, way, codes, &mut now, &mut self.front, tile);
                 if tile + 1 == tiles {
                     self.covered[tiles] = now;
                 }
@@ -355,7 +349,7 @@ impl Path {
             tile -= 1;
         }
         let mut row = TILE - 1;
-        while row > 0 && self.chosen[lane / 16 % 2][row % 16][tile % 16][lane % 16] == 0 {
+        while row > 0 && self.front[lane / 16 % 2][row % 16][tile % 16][lane % 16] == 0 {
             no_unrolling();
             row -= 1;
         }
@@ -371,28 +365,30 @@ impl Path {
     /// Lists the matches on the way of a chunk that begins at `at`.
     #[inline(always)]
     #[allow(unused_variables)] // If the target has no `Simd`, the compiler knows that `into` never returns.
-    fn list<S: Simd>(&mut self, cpu: S, found: &Found, longs: &Longs, chunk: &Chunk, at: u32, lists: &mut Lists) {
-        turn(cpu.into(), chunk.size, &self.chosen, turned_mut(&mut self.steps));
-        let more = places(cpu.into(), &self.steps, chunk.end(), 10, &mut self.places);
+    fn list<S: Simd>(&self, cpu: S, found: &Found, longs: &mut Longs, chunk: &Chunk, at: u32, lists: &mut Lists) {
+        let Longs { bytes: steps, places: chosen, .. } = longs;
+        turn(cpu.into(), chunk.size, &self.front, turned_mut(steps));
+        let more = places(cpu.into(), steps, chunk.end(), 10, chosen);
         let from = lists.count + 1;
         let [starts, ends, offsets] = lists.parts::<LIST>();
+        // The numbers of the long ones take the place of what has been read.
         let mut long = 0;
-        for (i, &place) in self.places.list[..more].iter().enumerate() {
+        for i in 0..more {
             no_unrolling();
             let to = (from + i) % LIST;
+            let place = chosen.list[i % CHUNK];
             let here = place as usize % CHUNK;
-            let code = self.steps[here];
+            let code = steps[here];
             starts[to] = at.wrapping_add(place as u32);
             ends[to] = starts[to].wrapping_add((code % 16) as u32 + 1);
             offsets[to] = found.offset[here + (code >> 4) as usize] as u32 + 1;
-            self.longs[long % CHUNK] = i as u16;
+            chosen.list[long % CHUNK] = i as u16;
             long += (code == IS_LONG) as usize;
         }
-        for &i in &self.longs[..long.min(CHUNK)] {
+        for i in 0..long {
             no_unrolling();
-            let i = i as usize % CHUNK;
-            let long = self.long_at(longs, self.places.list[i] as usize);
-            let to = (from + i) % LIST;
+            let to = (from + longs.places.list[i % CHUNK] as usize) % LIST;
+            let long = self.long_at(longs, starts[to].wrapping_sub(at) as usize);
             (ends[to], offsets[to]) = (at.wrapping_add(long.end as u32), long.offset as u32 + 1);
         }
         lists.count += more;

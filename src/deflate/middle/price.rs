@@ -96,19 +96,10 @@ impl Prices {
 pub(super) const PRICE: u8 = 31;
 const _: () = assert!(15 + 13 <= PRICE);
 
-zeroable! {
-    /// What there is at each position of a chunk, one segment after the other
-    pub(super) struct Priced {
-        /// The loss of the literal, compared to the best step
-        pub(super) literal: List<u8>,
-        /// The match: see [`PRICE`]
-        pub(super) matches: List<u8>,
-    }
-}
-
 simd! {
+    /// Finds out what a literal loses at each position of a chunk, and what there is to know about the match.
     pub(super) fn price(cpu, work: &mut Middle) {
-        let Middle { priced, found, prices, chunk, .. } = work;
+        let Middle { longs: Longs { bytes: losses, .. }, matches: known, found, prices, chunk, .. } = work;
         let no_literal = cpu.all(prices.no_literal);
         let parts: &[[u8; 16]; 8] = prices.literal.as_chunks().0.first_chunk().unwrap();
         let mut literals = [no_literal; 8];
@@ -119,13 +110,13 @@ simd! {
         let mut matches = |at| {
             let len = cpu.times_32(cpu.minus(cpu.load(&found.len, at), two));
             let price = cpu.look_up_32(&prices.offset, cpu.symbols(cpu.load_16(&found.offset, at)));
-            cpu.store(&mut priced.matches, at, cpu.or(price, len));
+            cpu.store(known, at, cpu.or(price, len));
         };
         // A CPU with 16 registers has none left for the numbers that the matches need.
         let together = S::N < LANES;
         for at in every(S::N, chunk.end()) {
             let bytes = cpu.row(bytes_at(&found.window, (chunk.position + FRONT + at) as u16), 0);
-            cpu.store(&mut priced.literal, at, cpu.add(cpu.look_up(literals, bytes), no_literal));
+            cpu.store(losses, at, cpu.add(cpu.look_up(literals, bytes), no_literal));
             if together {
                 matches(at);
             }
@@ -136,7 +127,7 @@ simd! {
         // What is behind the end is neither good nor bad.
         for at in chunk.size..chunk.end() {
             no_unrolling();
-            priced.literal[at % CHUNK] = prices.best;
+            losses[at % CHUNK] = prices.best;
         }
     }
 }

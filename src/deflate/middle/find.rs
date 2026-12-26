@@ -3,7 +3,7 @@ use super::simd::*;
 use super::*;
 use crate::cpu::hidden;
 
-/// Each hash value can be an index. Tables with fewer entries save little time and miss many matches.
+/// Each hash value can be an index.
 const ENTRIES: usize = 1 << 16;
 /// The look-ups are done for so many positions at a time.
 pub(super) const PIECE: usize = 1024;
@@ -42,21 +42,31 @@ zeroable! {
         /// first ones.
         pub(super) window: Window,
         /// Where in the window the same bytes were last, for each hash value. Each round has its own table.
-        tables: [[u16; ENTRIES]; 4],
-        /// So many entries of each table are enough for this stream, as a power of 2.
-        enough: u32,
+        pub(super) tables: Tables,
+        /// So many entries of each table are enough for this stream, as a power of 2, or 0 for a round that there never is.
+        bits: Rounds,
     }
 }
 
+zeroable! {
+    #[repr(C, align(8))]
+    #[derive(Clone, Copy)]
+    pub(super) struct Tables {
+        all: [[u16; ENTRIES]; 4],
+    }
+}
+plain_struct! { Tables { all: [[u16; ENTRIES]; 4] } }
+
 impl Found {
-    /// Before the first chunk of a stream with so many bytes
-    pub(super) fn start(&mut self, rounds: &Rounds, len: usize) {
-        self.enough = (len.max(128).ilog2() + 1).min(16);
+    /// Before the first chunk of a stream with so many bytes. The tables have 2 to the power of `bits` entries, or fewer for a short one.
+    pub(super) fn start(&mut self, bits: &Rounds, len: usize) {
         // The compiler doesn't have to know that there are only four.
         for number in 0..hidden(4) {
             no_unrolling();
-            if rounds[number % 4] > 0 {
-                self.tables[number % 4][..(1 << self.enough).min(ENTRIES)].fill(NOTHING);
+            let bits = bits[number % 4].min(len.max(128).ilog2() as u8 + 1);
+            self.bits[number % 4] = bits;
+            if bits > 0 {
+                self.tables.all[number % 4][..(1 << bits).min(ENTRIES)].fill(NOTHING);
             }
         }
     }
@@ -92,7 +102,7 @@ impl Found {
                     break;
                 }
                 let long = used == LONG_STRING;
-                prof!(hash, hashes(cpu, self, at, count, used));
+                prof!(hash, hashes(cpu, self, at, count, used, self.bits[number]));
                 prof!(look_up, look_up(cpu, self, number, long, at, count));
                 prof!(offsets, matches(cpu, self, number > 0, long, at, to, count));
             }
@@ -121,8 +131,8 @@ const STEP: usize = 3;
 simd! {
     /// Where in a table the 3 to 7 bytes at each position belong: the highest bits of a sum of products. If there are 7, one of
     /// them doesn't count. For long strings, the same comes out of three hash values that the last round had.
-    fn hashes(cpu, found: &mut Found, first: usize, count: usize, used: u8) {
-        let Found { window, enough, hash: [short, long], .. } = found;
+    fn hashes(cpu, found: &mut Found, first: usize, count: usize, used: u8, bits: u8) {
+        let Found { window, hash: [short, long], .. } = found;
         let [a, b, c] = [0x7a35, 0xb2ad, if used > 4 { 0x91e7 } else { 0 }].map(|x| cpu.all_16(x));
         let is_long = used == LONG_STRING;
         let (second, third) = if is_long { (2 * STEP, 4 * STEP) } else { (used as usize / 4 + 1, (used as usize).wrapping_sub(2) % 8) };
@@ -136,7 +146,7 @@ simd! {
                 let word = |n: usize| cpu.load_bytes(from, at + n);
                 let sum = cpu.add_16(cpu.times_16(word(0), a), cpu.times_16(word(second), b));
                 let sum = cpu.add_16(sum, cpu.times_16(word(third), c));
-                cpu.store_bytes(to, at, cpu.shifted_16(sum, 16 - *enough));
+                cpu.store_bytes(to, at, cpu.shifted_16(sum, 16 - bits as u32));
             }
         }
     }
@@ -166,7 +176,7 @@ simd! {
         let Found { window, tables, hash, last, equal, .. } = found;
         let (window, bytes) = (&*window, window[first % WINDOW..].first_chunk().unwrap());
         let hash = &hash[long as usize];
-        let table: &mut [u16; ENTRIES] = tables[number % 4].first_chunk_mut().unwrap();
+        let table: &mut [u16; ENTRIES] = tables.all[number % 4].first_chunk_mut().unwrap();
         for i in 0..count.div_ceil(4).min(PIECE / 4) {
             let at = (first + 4 * i) as u16;
             macro_rules! take {

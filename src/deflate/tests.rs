@@ -1311,6 +1311,30 @@ fn level_9_does_all_itself() {
     });
 }
 
+/// The finder for long matches needs no memory of its own if it can work in the tables of the other one, which begins anew when it
+/// takes over again.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn finders_share_memory() {
+    let mut r = Random::new(1);
+    let mut input = vec![];
+    for _ in 0..3 {
+        input.extend((0..200_000).map(|_| b'a' + r.below(20).min(r.below(20)) as u8));
+        for _ in 0..500 {
+            let from = input.len() - 1000 - r.below(20_000);
+            input.extend_from_within(from..from + 300 + r.below(600));
+        }
+    }
+    simd_and_plain(|| {
+        for level in 1..PASSES {
+            let mut c = Compressor::new(level).unwrap();
+            let packed = c.compress_to_vec(Format::Raw, &input);
+            check(&packed, &input, &format!("level {level}"));
+            assert_eq!(c.parts.repeats.is_none(), c.parts.middle.is_some(), "level {level}");
+        }
+    });
+}
+
 /// If there are only two values, level 9 also finds that matches are often better than literals. And of matches with 258 bytes, it takes
 /// the nearest ones, as in long runs behind a few other bytes.
 #[test]

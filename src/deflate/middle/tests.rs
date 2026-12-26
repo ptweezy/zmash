@@ -239,7 +239,7 @@ fn matches_begin_in_the_stream() {
 fn chunks_fit_into_the_window() {
     let mut found = zeroed::<Found>().unwrap();
     let input = vec![7; WINDOW + CHUNK];
-    found.start(&LEVELS[1][2], input.len());
+    found.start(&LEVELS[1][3], input.len());
     for_all_cpus(|cpu| {
         for rest in (1..=2 * PIECE).step_by(if cfg!(miri) { 2 * PIECE } else { 1 }) {
             let chunk = Chunk::new(WINDOW - rest, WINDOW - rest, CHUNK + rest);
@@ -261,7 +261,7 @@ fn candidates_are_matches() {
         for_all_cpus(|cpu| {
             for_all_chunks(seed, &input, |segment, from| {
                 if from == find::FRONT {
-                    found.start(&effort[2], len);
+                    found.start(&effort[3], len);
                 }
                 let input = segment.input;
                 let chunk = Chunk::new(from, segment.base + from, input.len() - from);
@@ -300,7 +300,7 @@ fn steps_are_matches() {
             let mut r = Random::new(seed);
             for_all_chunks(seed, &input, |segment, from| {
                 if from == find::FRONT {
-                    middle.found.start(&effort[2], len);
+                    middle.found.start(&effort[3], len);
                 }
                 let input = segment.input;
                 let chunk = Chunk::new(from, segment.base + from, input.len() - from);

@@ -42,6 +42,32 @@ plain!(u8 i8 u16 i16 u32 i32 u64 i64 usize);
 // SAFETY: arrays have no padding between their elements
 unsafe impl<T: Plain, const N: usize> Plain for [T; N] {}
 
+/// `plain_struct! { Name { field: type, ... } }` is the same for a structure that consists of nothing but numbers.
+macro_rules! plain_struct {
+    ($name:ident $(<$p:ty>)? { $($f:ident: $t:ty),* $(,)? }) => {
+        const _: () = {
+            #[allow(dead_code)]
+            fn check(s: &$name$(<$p>)?) {
+                fn plain<T: crate::mem::Plain>(_: &T) {}
+                let $name { $($f),* } = s; // This doesn't compile if a field is missing in the list.
+                $(plain($f);)* // This takes the real type of the field, whatever the list says.
+                $(let _: &$t = $f;)* // And the sizes below are those of the real types.
+            }
+            assert!(size_of::<$name$(<$p>)?>() == 0 $(+ size_of::<$t>())*, "There is padding between the fields.");
+        };
+        // SAFETY: any bytes are valid for all fields, and there is nothing else.
+        #[allow(unsafe_code)]
+        unsafe impl crate::mem::Plain for $name$(<$p>)? {}
+    };
+}
+/// The same memory as another type. What it has then is whatever the bytes there mean.
+#[inline(always)]
+pub(crate) fn seen_as<T: Plain, U: Plain>(memory: &mut T) -> &mut U {
+    const { assert!(size_of::<U>() <= size_of::<T>() && align_of::<U>() <= align_of::<T>()) };
+    // SAFETY: it is large enough, begins at the right place, and any bytes are valid for both.
+    unsafe { &mut *core::ptr::from_mut(memory).cast() }
+}
+
 /// Types for which zeros are a valid value, and of which a copy is as good as the original. The macro `zeroable!` implements it
 /// for structures.
 ///
@@ -178,6 +204,12 @@ pub(crate) fn zeroed<T: Zeroable>() -> Option<Box<T>> {
         let p = alloc_zeroed(Layout::new::<T>()).cast::<T>();
         if p.is_null() { None } else { Some(Box::from_raw(p)) }
     }
+}
+/// Makes everything 0.
+#[inline(always)]
+pub(crate) fn clear<T: Zeroable>(memory: &mut T) {
+    // SAFETY: a T allows zeros.
+    unsafe { core::ptr::from_mut(memory).write_bytes(0, 1) }
 }
 /// Moves the last `n` bytes in front of `end` to the start, so that there is room behind them.
 #[inline(never)]
