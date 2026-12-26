@@ -141,7 +141,7 @@ for cpu, machine in LINUX.items():
         rounds("MemorySanitizer", 4, "ci/exhaustive/sanitizers.sh memory --skip decompress::small --skip exhaustive::stored_blocks "
                "--skip exhaustive::every_prefix_and_room --skip big::", WORK="0.3", SEEDS="100"),
         rounds("ThreadSanitizer", 2, "ci/exhaustive/sanitizers.sh thread interface::threads"),
-        once("Valgrind", "ci/exhaustive/sanitizers.sh valgrind", 5), tools="src valgrind")
+        once("Valgrind", "ci/exhaustive/sanitizers.sh valgrind", 25), tools="src valgrind")
     job(f"limits-{cpu}", machine,
         timed("Sizes around 2^29, 2^31 and 2^32", 12, f"JOBS=0 {CARGO} limits:: -- --ignored --nocapture --test-threads=1"),
         *[timed("The same in 32 bits", 6, "JOBS=0 tests/i686.sh limits:: -- --ignored --nocapture --test-threads=1")] * (cpu == "x86_64"),

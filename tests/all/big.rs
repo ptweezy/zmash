@@ -71,9 +71,10 @@ impl Unit {
 }
 
 /// A file that exists only as long as it is open, preferably in memory, and its size. It has this content once or more: Apple's system
-/// takes long for thousands of small mappings.
+/// takes long for thousands of small mappings, and illumos doesn't let a process have more than about 65,000.
 fn temporary_file(content: &[u8]) -> (std::fs::File, usize) {
-    let copies = if cfg!(target_vendor = "apple") { (8 << 20) / content.len() + 1 } else { 1 };
+    let few = cfg!(any(target_vendor = "apple", target_os = "illumos", target_os = "solaris"));
+    let copies = if few { (8 << 20) / content.len() + 1 } else { 1 };
     let shared = std::path::Path::new("/dev/shm");
     let folder = if shared.is_dir() { shared.into() } else { std::env::temp_dir() };
     static COUNT: AtomicUsize = AtomicUsize::new(0);

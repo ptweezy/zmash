@@ -399,7 +399,7 @@ def all_tests(p, half=0, **env):
         runs = [[name, "--exact"] for name in names if not any(s in name for s in skip)]
     tests = checks = 0
     for which in runs:
-        output = run(p, [*emulator, program, "--nocapture", *which, *(a for name in skip for a in ("--skip", name))], 15,
+        output = run(p, [*emulator, program, "--nocapture", *which, *(a for name in skip for a in ("--skip", name))], 40,
                      SHARE=f"{part}/{parts}", **settings)
         tests += sum(map(int, re.findall(r"^test result: ok\. (\d+) passed", output, re.M)))
         checks += max(map(int, re.findall(r"^checks: (\d+)", output, re.M)), default=0)

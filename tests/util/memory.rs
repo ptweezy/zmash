@@ -85,12 +85,13 @@ mod map {
             // SAFETY: the system chooses where the memory lies, and everything else stays inside of that.
             unsafe {
                 let whole = mmap(std::ptr::null_mut(), size + 2 * page, NONE, PRIVATE | ANONYMOUS | NO_RESERVE, -1, 0);
-                assert!(whole as isize != -1, "mmap failed");
+                assert!(whole as isize != -1, "{size} bytes: {}", std::io::Error::last_os_error());
                 let start = whole.cast::<u8>().add(page);
                 // mprotect() would do for memory without a file, but NetBSD never allows more than in the beginning.
                 let replace = |i: usize, n: usize, flags: c_int, file: c_int| {
                     let p = start.add(i).cast();
-                    assert!(mmap(p, n, READ_WRITE, flags | FIXED, file, 0) == p, "mmap failed");
+                    let there = mmap(p, n, READ_WRITE, flags | FIXED, file, 0);
+                    assert!(there == p, "{n} of {size} bytes at {i}: {}", std::io::Error::last_os_error());
                 };
                 for part in [0..at.start, at.end..size] {
                     if !part.is_empty() {

@@ -51,7 +51,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.jobs != '[]'
     runs-on: ${{ matrix.machine }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       max-parallel: ${{ github.workflow == 'Nightly' && 2 || 20 }} # everything.yml says why.

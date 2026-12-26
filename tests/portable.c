@@ -855,8 +855,8 @@ static void test_window(int level)
 }
 
 /* Whether this CPU and its system have what the library needs for its match finders with AVX2. They make another output. */
-#if defined(FREESTANDING) || !(defined(__x86_64__) || defined(_M_X64)) || defined(__arm64ec__) || defined(_M_ARM64EC) || \
-	defined(__TINYC__) || defined(__PCC__)
+#if defined(FREESTANDING) || defined(WITHOUT_AVX2) || !(defined(__x86_64__) || defined(_M_X64)) || defined(__arm64ec__) || \
+	defined(_M_ARM64EC) || defined(__TINYC__) || defined(__PCC__)
 #  define has_avx2() 0
 #else
 #  if defined(_MSC_VER) && !defined(__clang__)

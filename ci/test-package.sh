@@ -33,6 +33,8 @@ case $package in
 *.tar.gz) archive=$package package=$work/$name; (cd "$work" && gzip -dc "$archive" >tar && tar xf tar && rm tar);;
 *.zip) archive=$package package=$work/$name; (cd "$work" && if [ -z "$exe" ]; then unzip -q "$archive"; else 7z x "$archive" >/dev/null; fi);;
 esac
+# Programs in an SGX enclave can't ask what the CPU can do, so this library never uses AVX2. portable.c has to know that.
+case $target in *-sgx) CFLAGS="${CFLAGS:-} -DWITHOUT_AVX2";; esac
 cc=${CC:-cc} what=package microsoft=
 case $(basename "${cc%% *}" .exe) in cl | clang-cl) microsoft=yes;; esac
 

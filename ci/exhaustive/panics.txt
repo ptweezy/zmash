@@ -36,6 +36,7 @@ inflate::lanes_plain::Loop::new: `last` is at least 64 bits in front of the end 
 inflate::lanes_plain::run: every lane has its place in the store, with room for these steps
 inflate::lanes_plain::take_steps::inner: each lane has taken 8 steps or more by then, and there is room for more than that
 inflate::lanes_x86::Loop::new: `last` is at least 64 bits in front of the end of the input, see Parallel::in_lanes
+inflate::replay::Records::group: the records of a lane have their place in the store, with room for one more group behind them
 inflate::replay::groups::drive: `base` is `last` at most, which is inside of the output
 inflate::scan::kind::count_same: both lists have the last `n` steps, at least 8, and `first + half` is at least 1
 inflate::single::copy_plain: a match has just been checked: it begins behind the start of the output, and isn't farther back than that. A part has 16 bytes and `distance` more
