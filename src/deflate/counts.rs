@@ -82,19 +82,26 @@ impl Counter {
 fn collect(entries: &mut [u32; ENTRIES], symbols: &mut Counts, one: u32) -> u32 {
     let (of_symbols, of_matches) = entries.split_at_mut(MATCHES);
     let (lens, offsets) = of_symbols.split_at_mut(OFFSETS);
-    let mut rows = one.wrapping_neg();
-    for (len, row) in of_matches.as_chunks_mut::<COLUMNS>().0.iter_mut().take(ROWS).enumerate() {
-        let sum = sum(row);
-        if sum != 0 {
-            rows |= 1 << len;
-            lens[LENGTHS + LENGTH_SLOT[len] as usize] += sum;
-            for (to, counts) in offsets.as_chunks_mut::<4>().0.iter_mut().zip(row.as_chunks_mut::<4>().0) {
-                no_unrolling();
-                *to = core::array::from_fn(|i| to[i] + counts[i]);
-                *counts = [0; 4];
-            }
+    let of_matches: &mut [_; ROWS] = of_matches.as_chunks_mut::<COLUMNS>().0.first_chunk_mut().unwrap();
+    let mut rows = 0;
+    // This goes over all rows without a branch, because nobody can predict which ones are used.
+    for (len, row) in of_matches.iter().enumerate() {
+        no_unrolling();
+        let sum: u32 = row.iter().sum();
+        rows |= ((sum != 0) as u32) << len;
+        lens[LENGTHS + LENGTH_SLOT[len] as usize] += sum;
+    }
+    let mut left = rows;
+    while left != 0 {
+        let row = &mut of_matches[left.trailing_zeros() as usize % ROWS];
+        left &= left - 1;
+        for (to, counts) in offsets.as_chunks_mut::<4>().0.iter_mut().zip(row.as_chunks_mut::<4>().0) {
+            no_unrolling();
+            *to = core::array::from_fn(|i| to[i] + counts[i]);
+            *counts = [0; 4];
         }
     }
+    rows |= one.wrapping_neg();
     // What is behind the symbols are matches, whose counts are 0 by now.
     for (to, counts) in symbols.as_chunks_mut::<4>().0.iter_mut().zip(entries.as_chunks_mut::<4>().0) {
         no_unrolling();
