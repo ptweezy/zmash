@@ -189,21 +189,22 @@ impl<'a> Block<'a> {
     }
 }
 
-/// Records in the order of the output, as slices of their parts
-#[derive(Default)]
-struct List([Vec<u32>; 3]);
+/// Records in the order of the output, as the last ones of a lane
+struct List(Vec<u32>, usize);
 impl List {
     /// Behind these records, there can be some without any output, so that they are whole groups.
     fn new(records: &[[u32; 3]]) -> List {
-        List(core::array::from_fn(|i| {
-            let mut part: Vec<_> = records.iter().map(|r| r[i]).collect();
-            part.resize(part.len().next_multiple_of(GROUP), 0);
-            part
-        }))
+        let from = STRIDE - records.len().next_multiple_of(GROUP);
+        let mut lane = alloc::vec![0; PARTS * STRIDE];
+        for (i, record) in records.iter().enumerate() {
+            for (part, v) in lane.chunks_mut(STRIDE).zip(record) {
+                part[from + i] = *v;
+            }
+        }
+        List(lane, from)
     }
     fn records(&mut self) -> Records<'_> {
-        let mut parts = self.0.iter_mut();
-        Records(core::array::from_fn(|_| &mut parts.next().unwrap()[..]))
+        Records { lane: self.0.first_chunk_mut().unwrap(), from: self.1, to: STRIDE }
     }
 }
 

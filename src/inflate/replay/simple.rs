@@ -3,12 +3,13 @@ use super::plain::x_of;
 use super::*;
 
 /// Writes the output of the records. Returns how many of them are done.
-pub(super) fn replay(t: &Large, records: Records, out: &mut Output) -> usize {
+pub(super) fn replay(t: &Large, mut records: Records, out: &mut Output) -> usize {
+    let parts = records.parts();
     let one = |i: &usize| {
-        let record = core::array::from_fn(|part| records.0.get(part).map_or(0, |part| part[*i]));
+        let record = core::array::from_fn(|part| parts.get(part).map_or(0, |part| part[*i]));
         one(t, record, &mut out.data[..out.max], &mut out.at).is_some()
     };
-    (0..records.len()).take_while(one).count()
+    (0..parts[0].len()).take_while(one).count()
 }
 
 /// What a record stands for: its literals, how many these are, and the match's length (or 0) and offset. `None` if it is the end of a

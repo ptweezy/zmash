@@ -190,61 +190,61 @@ features! {
 
     /// Writes the output of a group for which that isn't possible. Returns how many records are done.
     #[inline(never)]
-    fn special(rows: &Rows, w: &mut Window, l: &List<G>) -> Option<usize> {
+    fn special(rows: &Rows, w: &mut Window, l: &List<G>) -> usize {
         let (len, offset, zero) = (load256(&l.len), load256(&l.offset), _mm256_setzero_si256());
         let other = _mm256_and_si256(_mm256_cmpeq_epi16(offset, zero), _mm256_cmpgt_epi16(len, zero));
         let count = each(other).trailing_zeros() as usize / 4;
         let longer = _mm256_srli_epi16::<4>(len);
-        one_by_one(rows, w, l, place, count, _mm256_testz_si256(longer, longer) != 0)
+        one_by_one(rows, w, l, place, count, _mm256_testz_si256(longer, longer) != 0).unwrap_or(0)
     }
 
     /// See [`drive`]. A group with a match of more than 32 bytes gets copies of 64.
-    fn work(t: &Large, rows: &Rows, w: &mut Window, limit: usize, records: Records, at: &mut usize) -> usize {
+    fn work(t: &Large, rows: &Rows, w: &mut Window, limit: usize, records: &mut Records, at: &mut usize) -> bool {
         // (Clearing them together takes less code.)
         let lists = &mut [const { (List::NEW, 0) }; 2];
-        let [entries, rests] = records.0.map(|part| part.as_chunks_mut::<G>().0);
-        let mut groups = entries.iter_mut().zip(rests);
         let [mut now, mut next] = lists.each_mut();
-        let (mut n, mut end, mut ready) = (0, *at, false);
+        let (first, mut i, mut end) = (records.from, records.from, *at);
         loop {
             // First, find out what the next group needs. By the time that the output of the one before is written, it is known how
             // much there is to copy, so that the CPU loses little time if it has guessed wrong.
-            let group = groups.next();
-            let is_last = group.is_none();
-            let size = group.map_or(0, |(e, c)| {
+            let is_last = i >= records.to;
+            let mut size = 0;
+            if !is_last {
+                let [e, c] = records.group(i);
                 if e.iter().fold(0, |all, e| all | e) & OPEN != 0 {
                     complete(t, [e, c]);
                 }
-                prepare(&t.offset_x, e, c, end as u32, next) as usize
-            });
-            if ready {
+                size = prepare(&t.offset_x, e, c, end as u32, next) as usize;
+            }
+            if i != first {
                 if end > limit {
-                    return n;
+                    return true;
                 }
                 let done = if now.1 == 0 {
                     write(w, &now.0)
                 } else if ends(w, &now.0).is_some() {
                     write_more(w, &now.0)
                 } else {
-                    special(rows, w, &now.0)
+                    Some(special(rows, w, &now.0))
                 };
                 let done = done.unwrap_or(0);
-                n += done;
+                records.from = i + done - G;
                 if done != G {
                     *at = now.0.start[place(done)] as usize;
-                    return n;
+                    return false;
                 }
                 *at = end;
             }
             if is_last {
-                return n;
+                return true;
             }
-            (now, next, ready) = (next, now, true);
+            (now, next) = (next, now);
+            i += G;
             end += size;
         }
     }
 }
 
 simd_fn! { Avx2 = "avx2,bmi1,bmi2,lzcnt,popcnt"; pub(super) fn replay(t: &Large, rows: &Rows, records: Records, out: &mut Output) -> usize {
-    drive::<G>(records, out, |w, limit, records, at| work(t, rows, w, limit, records, at))
+    drive(records, out, |w, limit, records, at| work(t, rows, w, limit, records, at))
 } }

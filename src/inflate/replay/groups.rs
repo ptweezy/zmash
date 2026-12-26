@@ -109,30 +109,30 @@ features! {
     }
 }
 
-/// Calls `work` for one part of the output after the other. It writes the output of whole groups of G records: of all, or up
-/// to a record that needs something else. Its arguments are the part, a position that no group may end behind, the records, and where
-/// their output starts, which becomes where it ends. It returns how many records are done. There are at least [`MARGIN`] bytes
-/// behind that position.
+/// Calls `work` for one part of the output after the other. It writes the output of whole groups of records: of all, or up to a record that
+/// needs something else. Its arguments are the part, a position that no group may end behind, the records, which become those that aren't
+/// done, and where their output starts, which becomes where it ends. There are at least [`MARGIN`] bytes behind that position. It returns
+/// `false` if the next record needs something else, and `true` if only the room is used up, or if no records are left.
 #[inline(always)]
-pub(super) fn drive<const G: usize>(
+pub(super) fn drive(
     mut records: Records,
     out: &mut Output,
-    mut work: impl FnMut(&mut Window, usize, Records, &mut usize) -> usize,
+    mut work: impl FnMut(&mut Window, usize, &mut Records, &mut usize) -> bool,
 ) -> usize {
     let last = out.data.len().saturating_sub(size_of::<Window>());
-    let mut done = 0;
-    while done < records.len() {
+    let first = records.from;
+    while records.from < records.to {
         // The part of the output that has everything that matches can refer to, and as much room as there is
         let base = out.at.saturating_sub(WINDOW_SIZE).min(last);
         let Some(w) = part_mut(out.data, base..).first_chunk_mut() else { break };
         let limit = (out.max - base).min(size_of::<Window>() - MARGIN - 1);
         let mut pos = out.at - base;
-        let n = work(w, limit, records.skip(done), &mut pos);
+        let before = records.from;
+        let goes_on = work(w, limit, &mut records, &mut pos);
         out.at = base + pos;
-        done += n;
-        if n == 0 || !n.is_multiple_of(G) {
+        if !goes_on || records.from == before {
             break;
         }
     }
-    done
+    records.from - first
 }

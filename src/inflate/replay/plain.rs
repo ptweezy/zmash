@@ -6,22 +6,30 @@ const COPY: usize = 32;
 
 /// See [`replay`](super::replay)
 pub(super) fn replay(t: &Large, mut records: Records, out: &mut Output) -> usize {
-    let n = records.len();
+    let first = records.from;
     let base = out.at.saturating_sub(WINDOW_SIZE);
     let w = &mut out.data[base..out.max];
     // With fewer than 2^30 bytes, a position minus an offset that is too large can't be one of them, even in 32 bits.
     let size = w.len().min(1 << 30);
     let mut pos = out.at - base;
-    let mut i = 0;
     loop {
-        i += easy(t, records.skip(i), &mut w[..size], &mut pos);
-        if i == n || !one(t, records.skip(i), w, &mut pos) {
+        records.from += easy(t, &mut records, &mut w[..size], &mut pos);
+        if records.from == records.to || !one(t, &mut records, w, &mut pos) {
             break;
         }
-        i += 1;
+        records.from += 1;
     }
     out.at = base + pos;
-    i
+    records.from - first
+}
+
+impl Records<'_> {
+    /// The parts of all of them
+    #[inline(always)]
+    pub(super) fn parts(&mut self) -> [&mut [u32]; PARTS] {
+        let mut parts = self.lane.as_chunks_mut::<STRIDE>().0.iter_mut();
+        core::array::from_fn(|_| &mut parts.next().unwrap()[self.from..self.to])
+    }
 }
 
 /// Does records until there is one that needs something else. Returns how many.
@@ -29,10 +37,10 @@ pub(super) fn replay(t: &Large, mut records: Records, out: &mut Output) -> usize
 /// All usual records do the same, without a branch that is hard to predict: they write four bytes for the literals, and copy 32
 /// bytes for the match.
 #[inline(never)]
-fn easy(t: &Large, records: Records, w: &mut [u8], at: &mut usize) -> usize {
+fn easy(t: &Large, records: &mut Records, w: &mut [u8], at: &mut usize) -> usize {
     let mut pos = *at as u32;
-    let n = records.len();
-    let records = records.0.map(|part| &part[..n]); // Now the compiler knows that all have this length.
+    let n = records.to - records.from;
+    let records = records.parts().map(|part| &part[..n]); // Now the compiler knows that all have this length.
     let mut i = 0;
     while i < n {
         let record = [records[0][i], records[1][i], records[PARTS - 1][i]];
@@ -85,8 +93,8 @@ fn copy(w: &mut [u8], to: usize, from: usize) -> Option<()> {
 
 /// Writes the output of the first of these records, whatever it is, to `out[*at..]`. Returns whether that has worked.
 #[inline(never)]
-fn one(t: &Large, records: Records, out: &mut [u8], at: &mut usize) -> bool {
-    let mut group = records.0.map(|part| part.first_chunk_mut::<1>().unwrap());
+fn one(t: &Large, records: &mut Records, out: &mut [u8], at: &mut usize) -> bool {
+    let mut group = records.parts().map(|part| part.first_chunk_mut::<1>().unwrap());
     complete(t, group.each_mut().map(|part| &mut **part));
     let record = [group[0][0], group[1][0], group[PARTS - 1][0]];
     let [e, rest, x] = [record[0], record[1], x_of(t, record)];

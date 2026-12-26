@@ -131,12 +131,12 @@ impl Store {
     /// the [`GROUP`] behind `steps`. All of their numbers are 0, because even bytes that get written behind the output must not depend on
     /// other streams.
     pub(super) fn records(&mut self, lane: usize, steps: Range<u32>) -> Records<'_> {
-        let (start, end) = (steps.start as usize, steps.end as usize);
-        let mut parts = part_mut(&mut self.lanes, lane).as_chunks_mut::<STRIDE>().0.iter_mut();
-        Records(from_fn(|_| {
-            let numbers = parts.next().unwrap();
-            *chunk_mut(numbers, end) = [0; GROUP];
-            part_mut(part_mut(numbers, start..), ..(end - start).next_multiple_of(GROUP))
-        }))
+        let (from, end) = (steps.start as usize, steps.end as usize);
+        let lane = part_mut(&mut self.lanes, lane);
+        let mut records = Records { lane, from, to: from + (end - from).next_multiple_of(GROUP) };
+        for part in records.group(end) {
+            *part = [0; GROUP];
+        }
+        records
     }
 }

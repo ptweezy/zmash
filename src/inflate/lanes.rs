@@ -698,10 +698,9 @@ mod tests {
         let mut store: Box<Store> = zeroed().unwrap();
         for n in 1..=2 * GROUP {
             (0..4 * GROUP).for_each(|i| store.set(3, i, [!0; 3]));
-            let all = store.records(3, 5..5 + n as u32).0;
-            assert!(
-                all.iter().all(|part| part.len() == n.next_multiple_of(GROUP) && part[n..].iter().all(|&v| v == 0))
-            );
+            let replay::Records { from, to, .. } = store.records(3, 5..5 + n as u32);
+            assert_eq!((from, to), (5, 5 + n.next_multiple_of(GROUP)));
+            assert!((5 + n..to).all(|i| store.get(3, i) == [0; 3]));
         }
     }
 
