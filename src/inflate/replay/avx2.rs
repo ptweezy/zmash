@@ -7,10 +7,10 @@ use core::arch::x86_64::*;
 
 const G: usize = 16;
 
-/// A list, and whether a record needs more than one copy of 32 bytes, or something else (then this isn't 0). The records are in the order
-/// 0, 8, 1, 9, 2, 10 ... 7, 15: this way, two vectors of 32-bit numbers, for records 0 to 7 and 8 to 15, can be split into 16-bit
-/// numbers and put together at the least cost.
-type Group = (List<G>, u32);
+/// A list, and whether a record needs more than one copy of 16 bytes, and more than one of 32, or something else (then these aren't 0). The
+/// records are in the order 0, 8, 1, 9, 2, 10 ... 7, 15: this way, two vectors of 32-bit numbers, for records 0 to 7 and 8 to 15, can be
+/// split into 16-bit numbers and put together at the least cost.
+type Group = (List<G>, [u32; 2]);
 
 /// Where record k is in a list
 const fn place(k: usize) -> usize {
@@ -102,8 +102,9 @@ features! {
         // Matches that are longer than what is copied, or that repeat what they have made themselves. The length is also more than
         // `below` if the offset is too large, and for something that is no match (its size is 3).
         let len = _mm256_sub_epi16(size, literals);
-        let most = _mm256_min_epu16(_mm256_min_epu16(offset, below), _mm256_slli_epi16::<5>(ones));
-        *special = _mm256_movemask_epi8(_mm256_cmpgt_epi16(len, most)) as u32;
+        let most = _mm256_min_epu16(offset, below);
+        let longer = |than| _mm256_movemask_epi8(_mm256_cmpgt_epi16(len, _mm256_min_epu16(most, than))) as u32;
+        *special = [longer(_mm256_slli_epi16::<4>(ones)), longer(_mm256_slli_epi16::<5>(ones))];
 
         // Another literal goes behind the one or two of the entry. If there is one, the entry has 0 in the second one's place. (What
         // is behind the last one doesn't matter.)
@@ -154,25 +155,26 @@ features! {
         Some(())
     }
 
-    /// Writes the output of a group, and copies 32 bytes for every record. Returns how many records are done.
+    /// Writes the output of a group, and copies SIZE bytes for every record. Returns how many records are done.
     #[inline]
-    fn write(w: &mut Window, l: &List<G>) -> Option<usize> {
-        for half in 0..2 {
+    fn write<const SIZE: usize>(w: &mut Window, l: &List<G>) -> Option<usize> {
+        for round in 0..4 {
             no_unrolling();
+            let first = place(4 * round);
             macro_rules! write {
                 ($($k:literal)*) => {$(
-                    let i = 2 * $k + half;
+                    let i = first + 2 * $k;
                     *room(w, l.start[i] as usize)? = l.text[i].to_le_bytes();
-                    let bytes = read::<32>(w, l.from[i] as usize)?;
+                    let bytes = read::<SIZE>(w, l.from[i] as usize)?;
                     *room(w, l.to[i] as usize)? = bytes;
                 )*};
             }
-            write!(0 1 2 3 4 5 6 7);
+            write!(0 1 2 3);
         }
         Some(G)
     }
 
-    /// The same with 64 bytes
+    /// The same with 64 bytes for every record
     #[inline]
     fn write_more(w: &mut Window, l: &List<G>) -> Option<usize> {
         for k in 0..G {
@@ -198,10 +200,10 @@ features! {
         one_by_one(rows, w, l, place, count, _mm256_testz_si256(longer, longer) != 0).unwrap_or(0)
     }
 
-    /// See [`drive`]. A group with a match of more than 32 bytes gets copies of 64.
+    /// See [`drive`]. The records of a group get copies of 16 bytes if no match among them is longer, or of 32, or else of 64.
     fn work(t: &Large, rows: &Rows, w: &mut Window, limit: usize, records: &mut Records, at: &mut usize) -> bool {
         // (Clearing them together takes less code.)
-        let lists = &mut [const { (List::NEW, 0) }; 2];
+        let lists = &mut [const { (List::NEW, [0; 2]) }; 2];
         let [mut now, mut next] = lists.each_mut();
         let (first, mut i, mut end) = (records.from, records.from, *at);
         loop {
@@ -220,8 +222,10 @@ features! {
                 if end > limit {
                     return true;
                 }
-                let done = if now.1 == 0 {
-                    write(w, &now.0)
+                let done = if now.1[0] == 0 {
+                    write::<16>(w, &now.0)
+                } else if now.1[1] == 0 {
+                    write::<32>(w, &now.0)
                 } else if ends(w, &now.0).is_some() {
                     write_more(w, &now.0)
                 } else {
