@@ -657,7 +657,7 @@ mod vectors {
     /// only fetch data ahead up to the end of a page of 4 KB. One line of 128 bytes is enough, as they fetch lines in pairs. If the data
     /// ends earlier, this wouldn't pay: the requests would only hold up those for the first bytes. `HINT` says into which cache.
     #[inline(always)]
-    pub(crate) fn fetch_ahead<const HINT: i32, T>(a: &T, more: &[T]) {
+    pub(crate) fn fetch_ahead<const HINT: i32>(a: &impl Sized, more: &[impl Sized]) {
         if size_of_val(more) >= 5120 {
             // SAFETY: this reads nothing.
             unsafe { _mm_prefetch::<HINT>(core::ptr::from_ref(a).cast::<i8>().wrapping_add(4096)) }

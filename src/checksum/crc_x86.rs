@@ -9,7 +9,7 @@
 //! last vector goes onto its own last eight bytes in the same way, which leaves 96 bits for Barrett's reduction.
 use super::keys::{self, MU, P};
 use crate::common::{load32, load64, no_unrolling};
-use crate::mem::{COUNTDOWN, fetch_ahead, last512, load128, load256, load512, table};
+use crate::mem::{COUNTDOWN, fetch_ahead, last512, load128, load256, load512, store128, table};
 use core::arch::x86_64::*;
 
 /// The last 64 bytes of these, which each input needs, are one cache line.
@@ -105,6 +105,24 @@ fn fold(x: __m128i, k: __m128i, next: __m128i) -> __m128i {
     _mm_xor_si128(next, _mm_xor_si128(_mm_clmulepi64_si128::<0x00>(x, k), _mm_clmulepi64_si128::<0x11>(x, k)))
 }
 
+/// Moves the chunk `x` and those behind it, fewer than 16, onto the last one. Each has the keys for its own distance, so that none
+/// waits for another.
+#[target_feature(enable = "pclmulqdq,sse4.1")]
+#[inline(never)]
+fn onto_last(mut x: __m128i, chunks: &[[u8; 16]]) -> __m128i {
+    // The remainder is their number, but this way the compiler knows that there are enough keys.
+    let n = chunks.len() % 16;
+    let keys = &keys().far.as_chunks::<2>().0[16 - n..];
+    if let (Some((last, others)), Some((k, keys))) = (chunks[..n].split_last(), keys.split_first()) {
+        x = fold(x, load128(k), load128(last));
+        for (c, k) in others.iter().zip(keys) {
+            x = fold(load128(c), load128(k), x);
+            no_unrolling();
+        }
+    }
+    x
+}
+
 simd_fn! { Pclmul = "pclmulqdq,sse4.1";
 /// Continues a CRC with 4 bytes or more.
 pub(super) fn crc_sse(crc: u32, data: &[u8]) -> u32 {
@@ -118,39 +136,31 @@ pub(super) fn crc_sse(crc: u32, data: &[u8]) -> u32 {
     let k = |r: usize| _mm_cvtsi32_si128(keys().near[r] as i32);
     let x = _mm_xor_si128(_mm_clmulepi64_si128::<0x00>(x, k(r + 8)), _mm_clmulepi64_si128::<0x01>(x, k(r)));
     let mut x = _mm_xor_si128(x, load128(next));
-    let keys = keys().far.as_chunks::<2>().0;
     if chunks.len() > 15
-        && let Some(([a, b, c, d, e], after)) = chunks.split_first_chunk()
+        && let Some(([a, b, c, d, e], mut rest)) = chunks.split_first_chunk()
     {
         // Six sums move on by six chunks at a time. This is enough for a multiplier that begins one product per cycle and
         // takes seven for it.
         let mut sums = [x, load128(a), load128(b), load128(c), load128(d), load128(e)];
-        let (mut groups, rest) = after.as_chunks::<6>();
         let k = load128(by::<16>(6));
-        while let Some((group, next)) = groups.split_first() {
-            groups = next;
+        while let Some((group, next)) = rest.split_first_chunk::<6>() {
+            rest = next;
             // On a Coffee Lake, inputs that aren't in a cache take 13 to 17% longer if this goes into the first one.
-            fetch_ahead::<_MM_HINT_T1, _>(group, next);
+            fetch_ahead::<_MM_HINT_T1>(group, next);
             for (x, c) in sums.iter_mut().zip(group) {
                 *x = fold(*x, k, load128(c));
             }
         }
-        x = sums[5];
-        for (sum, k) in sums[..5].iter().zip(&keys[11..]) {
-            no_unrolling();
-            x = fold(*sum, load128(k), x);
+        // The other sums are like the chunks behind the first one.
+        let mut others = [[0; 16]; 5];
+        for (to, sum) in others.iter_mut().zip(&sums[1..]) {
+            store128(to, *sum);
         }
+        x = onto_last(sums[0], &others);
         chunks = rest;
     }
-    // Each chunk moves onto the last one with the keys for its own distance, so that none waits for another. The remainder is
-    // their number, but this way the compiler knows that there are enough keys.
-    let n = chunks.len() % 16;
-    if let (Some((last, others)), Some((k, keys))) = (chunks[..n].split_last(), keys[16 - n..].split_first()) {
-        x = fold(x, load128(k), load128(last));
-        for (c, k) in others.iter().zip(keys) {
-            x = fold(load128(c), load128(k), x);
-            no_unrolling();
-        }
+    if !chunks.is_empty() {
+        x = onto_last(x, chunks);
     }
     barrett(last(x))
 } }
@@ -202,11 +212,11 @@ pub(super) fn crc_avx2(crc: u32, data: &[u8]) -> u32 {
             && let Some((next, more)) = blocks.split_first()
         {
             let (mut z, mut w) = (half(next, 0), half(next, 1));
-            let (mut pairs, rest) = more.as_chunks::<2>();
-            while let Some((pair, next)) = pairs.split_first() {
-                pairs = next;
+            blocks = more;
+            while let Some((pair, next)) = blocks.split_first_chunk::<2>() {
+                blocks = next;
                 // On an Alder Lake, only the first cache is near enough: with the second, 2 to 8 MB would be slower than without this.
-                fetch_ahead::<_MM_HINT_T0, _>(pair, next);
+                fetch_ahead::<_MM_HINT_T0>(pair, next);
                 let [a, b] = pair;
                 let k = by(4);
                 x = fold256(x, k, half(a, 0));
@@ -216,7 +226,6 @@ pub(super) fn crc_avx2(crc: u32, data: &[u8]) -> u32 {
             }
             x = fold256(x, k, z);
             y = fold256(y, k, w);
-            blocks = rest;
         }
         for b in blocks {
             x = fold256(x, k, half(b, 0));
@@ -291,13 +300,13 @@ fn long(crc: u32, data: &[u8]) -> u32 {
     }
     let key = |k: &[u64; 2]| _mm512_broadcast_i32x4(load128(k));
     if vectors.len() > 3
-        && let Some(([a, b, c], rest)) = vectors.split_first_chunk()
+        && let Some(([a, b, c], mut rest)) = vectors.split_first_chunk()
     {
         // Four sums move on by four vectors at a time.
         let mut sums = [x, load512(a), load512(b), load512(c)];
-        let (groups, rest) = rest.as_chunks::<4>();
         let k = key(by::<64>(4));
-        for group in groups {
+        while let Some((group, next)) = rest.split_first_chunk::<4>() {
+            rest = next;
             for (x, v) in sums.iter_mut().zip(group) {
                 *x = fold512(*x, k, load512(v));
             }

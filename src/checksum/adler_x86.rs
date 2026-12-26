@@ -138,14 +138,16 @@ macro_rules! adler_ymm {
             let w = _mm256_set_m128i(load128(weights::<16>(48)), load128(w.last_chunk::<16>().unwrap()));
             let mut s1 = _mm256_add_epi32(_mm256_sad_epu8(x, zero), _mm256_sad_epu8(y, zero));
             let mut d = _mm256_add_epi32($dot(x, v), $dot(y, w));
-            let (single, blocks) = rest.as_rchunks::<{ $k / 32 }>();
-            for x in single {
+            while !rest.len().is_multiple_of($k / 32)
+                && let Some((x, more)) = rest.split_first()
+            {
+                rest = more;
                 let x = load256(x);
                 d = _mm256_add_epi32(d, _mm256_add_epi32(_mm256_slli_epi32::<5>(s1), $dot(x, load256(weights::<32>(32)))));
                 s1 = _mm256_add_epi32(s1, _mm256_sad_epu8(x, zero));
                 no_unrolling();
             }
-            if !blocks.is_empty() {
+            if !rest.is_empty() {
                 if n > MOST {
                     core::hint::cold_path();
                     return parts(adler, data);
@@ -154,7 +156,8 @@ macro_rules! adler_ymm {
                 if $e != 0 {
                     d = _mm256_sub_epi32(d, s1);
                 }
-                for x in blocks {
+                while let Some((x, more)) = rest.split_first_chunk::<{ $k / 32 }>() {
+                    rest = more;
                     let (p, s) = $block(x);
                     s2 = _mm256_add_epi32(s2, s1);
                     s1 = _mm256_add_epi32(s1, s);
