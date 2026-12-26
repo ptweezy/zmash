@@ -85,7 +85,7 @@ pub(super) fn find(
     let start = vdupq_n_u32(base.wrapping_add(b.from as u32).wrapping_sub(size as u32));
     let (mut p, mut q) = (vaddw_u16(start, vget_low_u16(slots)), vaddw_high_u16(start, slots));
     // The first place of each slot, less `BACK`, for the part that needs it
-    let back = BACK + (b.strings >> 31) as usize + (2 * DELAY + 2) * size;
+    let back = BACK + (b.strings >> 31) as usize + (2 * DELAY + 3) * size;
     let mut here = vaddq_u16(slots, vdupq_n_u16(b.from.wrapping_sub(back) as u16));
 
     // Where the 4 bytes are that begin at the first position of each slot, and the last two of them, for each position
@@ -103,12 +103,15 @@ pub(super) fn find(
     let zero = vdupq_n_u8(0);
     let (mut before, mut distance, mut bytes) = (vreinterpretq_u16_u8(zero), vreinterpretq_u16_u8(zero), uint8x16x2_t(zero, zero));
     let mut places = four;
-    while at < to + (2 * DELAY + 2) * size {
+    // What the round before the last one has found out
+    let (mut old_set, mut old_offset) = (0, before);
+    while at < to + (2 * DELAY + 3) * size {
         // Puts the hits into the list.
-        let shuffle = load128(&orders[set & 0xff]);
+        let shuffle = load128(&orders[old_set & 0xff]);
         store128_16(part_mut::<_, 8, _>(&mut hits.here, n), pack(here, shuffle));
-        store128_16(part_mut::<_, 8, _>(&mut hits.there, n), pack(vsubq_u16(here, before), shuffle));
-        n += set >> 8;
+        store128_16(part_mut::<_, 8, _>(&mut hits.there, n), pack(vsubq_u16(here, old_offset), shuffle));
+        n += old_set >> 8;
+        (old_set, old_offset) = (set, before);
         here = vaddq_u16(here, vdupq_n_u16(size as u16));
 
         // Which slots have a hit with another offset than the one before. From 1 to 32768, less by 1, isn't negative. What wasn't
