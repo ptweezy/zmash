@@ -346,6 +346,21 @@ impl Finder {
     }
 }
 
+/// Whether a message with at most 64 `tokens` should get the static codes, judging by its last 64 bytes. With codes of its own, the
+/// literals take fewer bits, but the more different ones there are, the less that saves, and the longer the header gets. Neighbours often
+/// have codewords of the same length, which the header has together, so four values count as one.
+#[inline(always)]
+fn are_varied(bytes: &[u8; 64], tokens: usize) -> bool {
+    let (mut set, mut most) = (0u64, 10);
+    for &byte in bytes {
+        no_unrolling();
+        let bit = 1 << (byte / 4);
+        most = core::hint::select_unpredictable(set & bit == 0, most + 4, most);
+        set |= bit;
+    }
+    tokens <= most
+}
+
 impl Compressor {
     /// Returns `None` if there is no such level. This doesn't allocate anything yet.
     pub fn new(level: u32) -> Option<Compressor> {
@@ -520,9 +535,12 @@ impl Compressor {
             let tokens = small.tokens;
             let matches;
             (matches, list) = small.matches();
-            // With 64 tokens, the header of other codes mostly takes more than they save. 192 is for speed: messages of 128 to 512 bytes
-            // take 20 to 60% less time, but get 2 to 4% larger.
-            if self.level == 1 || tokens <= if self.level <= 2 { 192 } else { 64 } {
+            // With 64 tokens, the header of other codes mostly takes more than they save. 192 at level 2 is for speed: messages of 128 to 512
+            // bytes take 20 to 60% less time, but get 2 to 4% larger. Level 1 has 448, which are hardly ever too few for its small inputs.
+            let few = 64 * (15 >> self.level | 1);
+            // Behind others, such messages hardly ever need other codes: what they have in common with those is in the matches.
+            let whole = |bytes| segment.from != 0 || are_varied(bytes, tokens);
+            if tokens <= few && (self.level <= 2 || segment.input.last_chunk().is_none_or(whole)) {
                 write_few(segment, matches, &constants.table, list, out);
                 return Ok(());
             }

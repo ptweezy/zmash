@@ -1346,6 +1346,24 @@ fn messages_in_static_blocks() {
     });
 }
 
+/// From level 3 on, a message of 64 bytes gets codes of its own if they make it shorter: here, four different letters without any matches
+/// take a bit more than 2 bits each.
+#[test]
+fn few_different_letters() {
+    // Every three letters in a row are there once.
+    let mut text = b"aaa".to_vec();
+    while text.len() < 64 {
+        let new = |&next: &u8| !text.windows(3).any(|w| *w == [text[text.len() - 2], text[text.len() - 1], next]);
+        text.push((b'a'..=b'd').rev().find(new).unwrap());
+    }
+    simd_and_plain(|| {
+        for level in levels().filter(|level| (1..=MAX_LEVEL).contains(level)) {
+            let size = Compressor::new(level).unwrap().compress_to_vec(Format::Raw, &text).len();
+            assert!(if level <= 2 { size == 66 } else { size < 40 }, "level {level}: {size} bytes");
+        }
+    });
+}
+
 /// At level 1, the finder for small inputs keeps a stream that begins with the shortest messages. But it takes none over, because each
 /// change would take as long as hundreds of these messages.
 #[test]
