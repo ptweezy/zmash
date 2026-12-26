@@ -8,7 +8,7 @@ use crate::cpu::hidden;
 /// Appends all tokens of a list, and the literals of the input that belong to it.
 #[inline(never)]
 pub(crate) fn write(table: &Table, words: &[[u8; 4]], input: &[u8], out: &mut BitWriter) {
-    for part in parts(words, input) {
+    for mut part in parts(words, input) {
         #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
         if let Some(cpu) = crate::cpu::Avx2::of(crate::cpu::Features::so_far()) {
             write_avx2(cpu, table, &part, out);
@@ -17,8 +17,9 @@ pub(crate) fn write(table: &Table, words: &[[u8; 4]], input: &[u8], out: &mut Bi
         if cfg!(any(target_arch = "x86_64", target_arch = "x86")) {
             // One token after the other: x86 CPUs without AVX2 are rare, and this takes much less code.
             write_each(table, &part.0[HEAD..], out);
-            for group in part.1.as_chunks::<GROUP>().0 {
+            while let Some((group, rest)) = part.1.split_first_chunk::<GROUP>() {
                 no_unrolling();
+                part.1 = rest;
                 let (word, bits) = join(group.map(|byte| table[byte as usize]));
                 out.append(word & !63 | bits & 63);
             }

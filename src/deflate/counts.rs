@@ -49,22 +49,24 @@ impl Counter {
         let entries = Cell::from_mut(&mut self.entries).as_array_of_cells();
         let entries: [&[Cell<Count>; ENTRIES]; TABLES] =
             core::array::from_fn(|i| entries[i.min(tables - 1)].as_array_of_cells());
-        for (tokens, literals) in parts(words, input) {
+        for (tokens, mut literals) in parts(words, input) {
             let add = |counts: &[Cell<Count>; ENTRIES], entry: usize| {
                 counts[entry].set(counts[entry].get().wrapping_add(1));
             };
-            let (groups, rest) = tokens[HEAD..].as_chunks::<TABLES>();
-            for tokens in groups {
-                for (token, counts) in tokens.iter().zip(entries) {
+            let mut tokens = &tokens[HEAD..];
+            while let Some((group, rest)) = tokens.split_first_chunk::<TABLES>() {
+                tokens = rest;
+                for (token, counts) in group.iter().zip(entries) {
                     add(counts, index(token));
                 }
             }
-            for token in rest {
+            for token in tokens {
                 no_unrolling();
                 add(entries[0], index(token));
             }
-            for bytes in literals.as_chunks::<TABLES>().0 {
-                for (&byte, counts) in bytes.iter().zip(entries) {
+            while let Some((group, rest)) = literals.split_first_chunk::<TABLES>() {
+                literals = rest;
+                for (&byte, counts) in group.iter().zip(entries) {
                     add(counts, byte as usize);
                 }
             }
@@ -130,12 +132,13 @@ pub(crate) fn size_with(counts: &Counts, table: &Table) -> u64 {
 
 /// The sum of some counts, whose number is a multiple of 4
 #[inline(never)]
-pub(crate) fn sum(counts: &[u32]) -> u32 {
+pub(crate) fn sum(mut counts: &[u32]) -> u32 {
     let mut sums = [0u32; 4];
-    for counts in counts.as_chunks::<4>().0 {
+    while let Some((four, rest)) = counts.split_first_chunk::<4>() {
+        counts = rest;
         no_unrolling();
         for i in 0..4 {
-            sums[i] = sums[i].wrapping_add(counts[i]);
+            sums[i] = sums[i].wrapping_add(four[i]);
         }
     }
     sums.iter().fold(0, |all, sum| all.wrapping_add(*sum))
