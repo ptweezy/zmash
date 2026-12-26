@@ -26,6 +26,8 @@ pub(super) const STEP_MAX: u32 = if HAS_X { 32 } else { 64 };
 const COLUMNS: usize = 1 << OFFSET_BITS;
 /// The compiler makes good code for so many cells at once.
 const CHUNK: usize = if size_of::<Cell>() == 1 { 64 } else { 32 };
+/// So many cells are in one register. A loop over more at once would be hardly faster, but much longer.
+const ONE: usize = 16 / size_of::<Cell>();
 /// What the 8 bits behind an entry tell, made by [`offset_column`] and [`literal_column`], or 0 if that isn't enough
 pub(super) type Columns = [Cell; COLUMNS];
 
@@ -66,11 +68,13 @@ impl StepBits {
             let offset = &mut both[0];
             if i % 2 == 0 && entry > LITLEN_BITS as Cell {
                 // One more bit is in front of the offset. (From the back, nothing gets overwritten before its turn.)
-                for i in (0..COLUMNS / 32).rev() {
-                    let one: [Cell; 16] = *offset[16 * i..].first_chunk().unwrap();
-                    let one: [Cell; 16] = from_fn(|i| if one[i] & 0xc0 != 0 { one[i] - 0x40 } else { 0 });
-                    *offset[32 * i..].first_chunk_mut().unwrap() = from_fn::<_, 16, _>(|i| one[i / 2]);
-                    *offset[32 * i + 16..].first_chunk_mut().unwrap() = from_fn::<_, 16, _>(|i| one[8 + i / 2]);
+                for i in (0..COLUMNS / (2 * ONE)).rev() {
+                    no_unrolling();
+                    let one: [Cell; ONE] = *offset[ONE * i..].first_chunk().unwrap();
+                    let one: [Cell; ONE] = from_fn(|i| if one[i] & 0xc0 != 0 { one[i] - 0x40 } else { 0 });
+                    *offset[2 * ONE * i..].first_chunk_mut().unwrap() = from_fn::<_, ONE, _>(|i| one[i / 2]);
+                    *offset[2 * ONE * i + ONE..].first_chunk_mut().unwrap() =
+                        from_fn::<_, ONE, _>(|i| one[(ONE + i) / 2]);
                 }
             }
             if HAS_X && i % 2 == 0 && entry >= LITLEN_BITS as Cell {

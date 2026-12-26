@@ -63,7 +63,7 @@ pub(super) type Window = [u8; 0];
 pub(super) struct Records<'a> {
     /// All records of a lane, one part after the other
     pub(super) lane: &'a mut [u32; PARTS * STRIDE],
-    /// Which ones it is about: a multiple of [`GROUP`](super::store::GROUP)
+    /// Which ones it is about: a multiple of [`GROUP`]
     pub(super) from: usize,
     pub(super) to: usize,
 }

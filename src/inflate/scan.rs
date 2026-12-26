@@ -26,12 +26,12 @@ mod kind {
 mod kind {
     use super::super::store::BATCH;
     use crate::common::part;
-    use core::hint::black_box;
+    use crate::cpu::hidden;
 
     pub(in super::super) fn count_same(entries: &[u32], rests: &[u32], entry: u32, rest: u32) -> u32 {
         // There is none like that in front of one that is different, so halving finds the first one. (The compiler would unroll the loop if
         // it knew how often it runs, and the CPU couldn't guess a branch.)
-        let (mut first, mut half) = (0, black_box(BATCH / 2));
+        let (mut first, mut half) = (0, hidden(BATCH / 2));
         while half != 0 {
             let i = (first + half).min(entries.len()) - 1;
             let is_other = (part(entries, i) ^ entry | part(rests, i) ^ rest) != 0;
