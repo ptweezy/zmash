@@ -361,9 +361,8 @@ impl<'a, 'o> Stream<'a, 'o> {
                 self.write(false);
                 self.out.fits()?;
             }
-            // In a dictionary, only the symbols can be of interest.
             let known = self.segment.known;
-            let [done, long] = if known && !self.learns { [true; 2] } else { self.take(&mut maker) };
+            let [done, long] = self.take(&mut maker);
             // With the highest number, no other finder takes over.
             let long = long ^ (self.least < u32::MAX && by_chance(4));
             self.any_long |= long;
@@ -433,6 +432,10 @@ impl<'a, 'o> Stream<'a, 'o> {
     /// this was all, and whether its tokens are so long that the match finder for long matches is the better one. That one isn't
     /// as fast as the others where a match goes on and on.
     fn take(&mut self, maker: &mut Maker) -> [bool; 2] {
+        // In a dictionary, only the symbols can be of interest.
+        if self.segment.known && !self.learns {
+            return [true; 2];
+        }
         let Scratch { counter, recent, nothing, .. } = &mut *self.scratch;
         let rest = self.pieces.get_mut(self.waiting..);
         let Some([piece, after]) = rest.and_then(|pieces| pieces.first_chunk_mut()) else { return [true; 2] };
