@@ -131,6 +131,7 @@ zeroable! {
     }
 }
 zeroable! {
+    // The compiler chooses the order. If `work` is behind `space`, levels 1 to 3 take up to 3% longer on Apple's CPUs.
     pub(crate) struct FastArm {
         table: Table,
         /// Where in the table the last segment has ended, see [`batches::shift`]

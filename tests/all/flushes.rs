@@ -419,8 +419,9 @@ fn after_the_end() {
         let level = (t.case % levels()) as u32;
         let Some(mut c) = new(t, format) else { return };
         for _ in 0..10 {
-            // The same as from a new one, whatever happened before, and also if the last stream wasn't finished
-            let n = t.rng.skewed(100_000);
+            // The same as from a new one, whatever happened before, and also if the last stream wasn't finished. Up to 96 KB are
+            // compressed together, which gives the same as in one go.
+            let n = t.rng.skewed(90_000);
             let plain = data::any(&mut t.rng, n);
             let mut one_go = vec![0; subject::compress_bound(format, n)];
             let size = Compressor::new(level).unwrap().compress(format, &plain, &mut one_go).unwrap();

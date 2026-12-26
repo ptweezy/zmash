@@ -6,7 +6,7 @@
 use super::block::{BLOCK_MAX, HISTORY, MANY, Matches, PADDING, STORED_MAX, Segment, Stream};
 use super::counts::{Counts, size_with};
 use super::tables::{NUM_LITLEN_USED, NUM_OFFSET_USED, SYMBOLS, length_slot, offset_symbol};
-use super::tokens::{CAPACITY, LENGTHS, Maker, OFFSETS, list_len};
+use super::tokens::{CAPACITY, LENGTHS, List, Maker, OFFSETS, list_len};
 use super::*;
 use crate::cpu::limit_cpu_features;
 use crate::mem::zeroed;
@@ -191,6 +191,8 @@ pub(crate) struct Case {
     /// Whether each piece is a block. Otherwise, the encoder may join them, the more the higher the price of a block is.
     blocks: bool,
     price: u32,
+    /// Whether it only gets half of the list, see [`Stream::learns`]
+    learns: bool,
     pieces: Vec<(usize, Vec<[usize; 3]>)>,
 }
 
@@ -222,14 +224,14 @@ pub(crate) fn random_case(seed: u64) -> Case {
         pieces.push((input.len(), matches));
     }
     let blocks = r.below(2) == 0;
-    Case { input, blocks, price: [0, 500, 1 << 20][r.below(3)], pieces }
+    Case { input, blocks, price: [0, 500, 1 << 20][r.below(3)], learns: seed % 2 == 1, pieces }
 }
 
 impl Case {
     fn encode(&self, scratch: &mut Parts, out: &mut [u8]) -> Result<usize, NoSpace> {
         let (mut out, mut from) = (BitWriter::new(out), 0usize);
         let mut stream = Stream::new(&self.input, &mut out, scratch);
-        stream.price = self.price;
+        (stream.price, stream.learns) = (self.price, self.learns);
         for (end, matches) in &self.pieces {
             let base = from.saturating_sub(4096);
             let list: Vec<_> = matches.iter().map(|m| [m[0] - base, m[1] - base, m[2]]).collect();
@@ -431,10 +433,10 @@ fn full_lists() {
                 matches.push([at, at + len, offset]);
             }
             // As one piece, and as many that may become one block
-            for size in [1500, 70] {
+            for (size, learns) in [(1500, false), (1500, true), (70, false), (70, true)] {
                 let pieces = matches.chunks(size).map(|part| (part.last().unwrap()[1], part.to_vec())).collect();
                 let input = input.clone();
-                let case = Case { input, blocks: false, price: 1 << 20, pieces };
+                let case = Case { input, blocks: false, price: 1 << 20, learns, pieces };
                 let mut out = vec![0; compress_bound(Format::Raw, case.input.len())];
                 simd_and_plain(|| {
                     let size = case.encode(&mut scratch, &mut out).unwrap();
@@ -467,16 +469,16 @@ fn list_of(base: usize, all: &[[usize; 3]], left: u32) -> Box<Matches> {
 /// What is behind the last match in the lists doesn't matter: it's left from other inputs.
 #[test]
 fn behind_the_matches() {
-    let mut list = vec![[0; 4]; list_len(CAPACITY)];
+    let mut list = zeroed::<List<[[u8; 4]; list_len(CAPACITY)]>>().unwrap();
     simd_and_plain(|| {
         for len in [3, 34, 35, 300] {
             let (input, start, end) = (vec![7; 105 + len], 100, 100 + len);
             let tokens = [0, 0x5555_5555, !0].map(|left| {
                 let matches = list_of(0, &[[start, end, 1]], left);
                 let mut maker = Maker::new(&input, [0, input.len()], &matches);
-                let (words, _) = maker.fill(&mut list, 0);
+                let (words, _) = maker.fill(&mut *list, 0);
                 assert!(maker.is_done());
-                list[..words].to_vec()
+                list.words[..words].to_vec()
             });
             assert!(tokens[0] == tokens[1] && tokens[1] == tokens[2], "a match of {len} bytes");
         }
@@ -505,7 +507,7 @@ fn longest_matches() {
             input.resize(at + len, input[at - 1]);
             pieces.push((input.len(), vec![[at, at + len, 1]]));
         }
-        let mut case = Case { input, blocks: false, price: 0, pieces };
+        let mut case = Case { input, blocks: false, price: 0, learns: true, pieces };
         let mut out = vec![0; compress_bound(Format::Raw, case.input.len())];
         simd_and_plain(|| {
             for price in [0, 1 << 20] {
@@ -1659,6 +1661,27 @@ fn messages_behind_dictionaries() {
             }
         }
     }
+}
+
+/// What is in the tables of the middle levels' finder doesn't matter to the finder for long matches, which can work there.
+#[test]
+fn long_matches_in_the_tables() {
+    let mut r = Random::new(1);
+    let mut input: Vec<u8> = (0..600).map(|_| r.below(256) as u8).collect();
+    for _ in 0..6 {
+        let from = r.below(input.len() - 400);
+        input.extend_from_within(from..from + 300 + r.below(100));
+    }
+    let (mut middle, mut memory, mut out) = (None, Parts::new(), vec![0; 2 * input.len()]);
+    let finder = Reused::<Middle>::get(&mut middle).unwrap().repeats();
+    spoil(finder, &mut |bytes| bytes.fill_with(|| r.below(256) as u8));
+    let mut writer = BitWriter::new(&mut out);
+    let mut stream = Stream::new(&input, &mut writer, &mut memory);
+    (stream.long, stream.least) = (true, 22);
+    finder.compress(true, 4, &mut stream).unwrap();
+    let size = stream.finish();
+    check(&out[..size], &input, "long matches");
+    assert!(size < 750, "{size} bytes");
 }
 
 /// Where long matches end and text begins, the finder for them doesn't go through all of a piece before it gives that back.

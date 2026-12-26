@@ -85,7 +85,7 @@ zeroable! {
     /// The match finder for small inputs has a shorter list.
     pub(crate) struct Tokens {
         /// Those of all pieces that wait
-        pub(super) list: [[u8; 4]; list_len(CAPACITY)],
+        pub(super) list: List<[[u8; 4]; list_len(CAPACITY)]>,
     }
 }
 zeroable! {
@@ -286,7 +286,9 @@ pub(crate) struct Stream<'a, 'o> {
     pub(crate) any_long: bool,
     /// Whether the segment is a short input that becomes one block with the static codes
     pub(crate) few: bool,
-    /// Whether [`lengths`](Self::lengths) has to know the symbols
+    /// Whether [`lengths`](Self::lengths) has to know the symbols, as at levels 4 to 8. These hardly ever use more than half of the list,
+    /// which is 128 KB less. For the others, more blocks would take up to 1% of the time, but these hardly notice, and their output
+    /// only gets up to 0.02% larger.
     pub(crate) learns: bool,
     /// Whether the last piece and the one before are better as two blocks. Then the data has changed.
     pub(crate) changed: bool,
@@ -363,9 +365,8 @@ impl<'a, 'o> Stream<'a, 'o> {
             if by_chance(4) {
                 self.write(true);
             }
-            if self.waiting == PIECES - 1
-                || self.pieces[self.waiting % PIECES].word as usize + most_words(end - maker.at) > CAPACITY
-            {
+            let words = self.pieces[self.waiting % PIECES].word as usize + most_words(end - maker.at);
+            if self.waiting == PIECES - 1 || words << self.learns as u32 > CAPACITY {
                 self.write(false);
                 self.out.fits()?;
             }
@@ -452,7 +453,7 @@ impl<'a, 'o> Stream<'a, 'o> {
         count!(tokens, next - word);
         count!(matches, maker.matches.count);
         count!(starts, 1);
-        let (words, input) = (part(self.list, word..next), self.segment.input);
+        let (words, input) = (part(&self.list.words, word..next), self.segment.input);
         let is_all = self.waiting == 0 && maker.at == input.len();
         let (bytes, tokens) = (maker.at - piece.at, next - word + direct);
         // A sample is enough for the codes of a large block, but not where even good codes hardly save anything.
@@ -543,8 +544,8 @@ impl<'a, 'o> Stream<'a, 'o> {
         let [Piece { word: first, .. }, Piece { word: next, .. }, ..] = &mut *self.pieces;
         let words = *first as usize..*next as usize;
         // This is always so, but the compiler doesn't know that.
-        if words.start <= words.end && words.end <= self.list.len() {
-            self.list.copy_within(words, 0);
+        if words.start <= words.end && words.end <= self.list.words.len() {
+            self.list.words.copy_within(words, 0);
         }
         (*first, *next) = (0, *next - *first);
     }
@@ -599,7 +600,7 @@ impl<'a, 'o> Stream<'a, 'o> {
             &self.constants.table
         };
         loop {
-            prof!(write, write(table, self.list.get(words).unwrap_or_default(), self.segment.input, self.out));
+            prof!(write, write(table, self.list.words.get(words).unwrap_or_default(), self.segment.input, self.out));
             // The list may not have room for all that a maker makes.
             let Some(maker) = maker.as_mut().filter(|maker| !maker.is_done()) else { break };
             words = 0..maker.fill(self.list, 0).0;
@@ -703,7 +704,7 @@ pub(crate) fn write_few(segment: &Segment, matches: &Matches, out: &mut BitWrite
         let (words, _) = maker.fill(list, 0);
         debug_assert!(maker.is_done());
         out.put(last as u64 | (BLOCK_STATIC as u64) << 1, 3);
-        write(table, part(list, ..words), input, out);
+        write(table, part(&list.words, ..words), input, out);
         out.append(table[EOB]);
         if out.position() < before.size + stored_size(before.size, input.len() - from, last) {
             debug_assert!(!in_vain, "static codes would have been smaller");

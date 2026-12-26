@@ -48,16 +48,23 @@ pub(crate) const fn most_words(bytes: usize) -> usize {
 
 /// The tokens in a list end before this.
 pub(crate) const CAPACITY: usize = 1 << 16;
-/// The words are in little-endian order, because some of them are read across their borders.
-pub(crate) type List = [[u8; 4]];
+zeroable! {
+    /// The tokens of some pieces. The words are in little-endian order, because some of them are read across their borders.
+    #[repr(C)]
+    pub(crate) struct List<L: ?Sized = [[u8; 4]]> {
+        /// This is only for [`Maker::fill`]. Behind the words, it would have a page of its own.
+        batch: Batch,
+        pub(crate) words: L,
+    }
+}
 /// The part of the list where the tokens of a batch go, up to 16 words at once. It has room for all matches and the literals between
 /// them, except for long ones.
 type View = [[u8; 4]; BATCH * LONG_RUN + AT_ONCE];
 /// How long the list has to be at least for so many bytes. No token has less than one byte, and only the ends of parts have more
-/// words. Behind the tokens, there is a [`Batch`], which doesn't have to be cleared there.
+/// words.
 pub(crate) const fn list_len(bytes: usize) -> usize {
     let most = bytes + 128;
-    (if most < CAPACITY { most } else { CAPACITY }) + (size_of::<View>() + size_of::<Batch>()) / 4
+    (if most < CAPACITY { most } else { CAPACITY }) + size_of::<View>() / 4
 }
 
 /// Matches are looked at in batches of this size.
@@ -171,7 +178,7 @@ impl<'a> Maker<'a> {
     /// [`is_done`](Self::is_done) tells whether that was all.
     #[inline(never)]
     pub(crate) fn fill(&mut self, list: &mut List, start: usize) -> (usize, usize) {
-        let (list, batch) = there(list.split_last_chunk_mut());
+        let List { batch, words: list } = list;
         let mut words = Words { list, input: self.input, at: start + HEAD, part: start, direct: 0 };
         words.literals(self.at, self.next_match() - self.at);
         let m = self.matches;
@@ -193,7 +200,7 @@ impl<'a> Maker<'a> {
 
 /// The list while it gets filled
 struct Words<'a> {
-    list: &'a mut List,
+    list: &'a mut [[u8; 4]],
     input: &'a [u8],
     /// Where the next word goes
     at: usize,

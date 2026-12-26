@@ -81,7 +81,7 @@ ZMASH_API void zmash_compressor_free(zmash_compressor *c);
 /* Gives back the memory that waits for the next compressor or decompressor. It is
  * never more than a single one needs: at most 1.1 MB after levels 1 to 3, 1.4 MB
  * after levels 4 to 8, and 0.5 MB after levels 9 and 10. If a program uses all
- * levels, it's 2 MB, as they share some of it. Streams have 0.3 MB more.
+ * levels, it's 2 MB, as they share some of it. Streams have 0.2 MB more.
  * Decompressors leave up to 0.4 MB, or 0.6 MB on 64-bit ARM. The next ones have to
  * get new memory after this. It is for programs that need none of them any more or
  * have little memory, and for those that are about to unload the library. Any thread
@@ -121,8 +121,8 @@ typedef enum {
 
 /* Returns NULL if the level doesn't exist or memory runs out. A new one is
  * small, like a new zmash_compressor. It gets as much memory as that one, and
- * 0.3 MB more. After zmash_stream_compressor_free(), the same waits for the next
- * one as with that one, and those 0.3 MB. */
+ * 0.2 MB more. After zmash_stream_compressor_free(), the same waits for the next
+ * one as with that one, and those 0.2 MB. */
 ZMASH_API zmash_stream_compressor *zmash_stream_compressor_new(int level, zmash_format format);
 ZMASH_API void zmash_stream_compressor_free(zmash_stream_compressor *c);
 

@@ -78,8 +78,8 @@ pub enum Flush {
 /// # Ok::<(), zmash::CompressError>(())
 /// ```
 ///
-/// It gets its memory when it first needs it, and keeps it for the next streams: what a [`Compressor`] has, and 0.3 MB more. When it is
-/// gone, the same waits for the next one as with a [`Compressor`], and those 0.3 MB. So up to level 8, a new one for each stream is nearly
+/// It gets its memory when it first needs it, and keeps it for the next streams: what a [`Compressor`] has, and 0.2 MB more. When it is
+/// gone, the same waits for the next one as with a [`Compressor`], and those 0.2 MB. So up to level 8, a new one for each stream is nearly
 /// as fast as one for all of them.
 #[repr(C)] // What is used most comes first, which makes the code for x86-64 shorter.
 pub struct StreamCompressor {
@@ -128,9 +128,9 @@ pub(super) struct Place {
     bits: Bits,
 }
 
-/// The most that waits, and is then compressed together. A block can't go on in the next segment, which makes the output less than
-/// 0.1% larger on average. With 64 KB, it would be twice as much.
-const SEGMENT: usize = 1 << 17;
+/// The most that waits, and is then compressed together. A block can't go on in the next segment, which makes the output up to 0.13%
+/// larger on average. With 128 KB, it would be up to 0.05% less than that, but a stream would use up to 0.1 MB more memory.
+const SEGMENT: usize = 3 << 15;
 
 /// The most that comes out of so many bytes, with everything that can be around them. A segment takes up to 15 more if it is
 /// stored.

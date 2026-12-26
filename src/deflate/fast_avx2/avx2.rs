@@ -142,51 +142,50 @@ const fn nearer() -> [u8; 16] {
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt,popcnt")]
 #[cfg_attr(feature = "prof", inline(never))]
 pub(super) fn compare(b: &Batch, n: usize, lists: &mut Lists) -> usize {
-    let Lists { equal, start, offset: offsets, both, .. } = lists;
-    // Which of the 32 bytes are the same for each hit
-    let load = |at: u16| load256(b.window[at as usize..].first_chunk::<32>().unwrap());
-    let (mut i, end) = (0, n.min(HITS));
-    loop {
-        no_unrolling();
-        let same = _mm256_cmpeq_epi8(load(start[AHEAD + i]), load(offsets[i]));
-        equal[i] = _mm256_movemask_epi8(same) as u32;
-        i += 1;
-        if i >= end {
-            break;
-        }
-    }
-
+    let Lists { start, offset: offsets, both, rows, .. } = lists;
+    // Which of the 32 bytes are the same, for 64 hits at a time, where `choose` has its rows later. With only 16, each vector below would
+    // have to wait until all of its numbers are in the cache.
+    let equal: &mut [[[u8; 4]; 16]; 4] = mem::seen_as(rows);
+    let load = |at: &u16| load256(b.window[*at as usize..].first_chunk::<32>().unwrap());
     // The number of the highest bit, plus 127, because that is what the exponent of a floating-point number is, or 0
     let highest = |v| _mm256_srli_epi32::<23>(_mm256_castps_si256(_mm256_cvtepi32_ps(v)));
     let nearer = _mm256_broadcastsi128_si256(load128(mem::table(&const { nearer() })));
     let mut i = 0;
     loop {
-        let equal = part::<_, 16, _>(equal, i, 0).as_chunks::<8>().0;
-        let equal = [load256(&equal[0]), load256(&equal[1])];
-        // The highest bit below BACK that isn't set
-        let before = equal.map(|e| highest(_mm256_andnot_si256(e, all32((1 << BACK) - 1))));
-        let before = _mm256_subs_epu16(_mm256_packus_epi32(before[0], before[1]), all16(127));
-        // The lowest one from there on
-        let after = equal.map(|e| {
-            let e = _mm256_srli_epi32::<{ BACK as i32 }>(e);
-            highest(_mm256_andnot_si256(e, _mm256_add_epi32(e, all32(1))))
-        });
-        let after = _mm256_sub_epi16(_mm256_packus_epi32(after[0], after[1]), all16(127 - (BACK as u16 - 1)));
-        // Packing puts what comes from hits 4 to 7 behind what comes from 8 to 11.
-        let both_ends = _mm256_add_epi16(before, _mm256_slli_epi16::<11>(after));
-        let both_ends = _mm256_permute4x64_epi64::<0b11_01_10_00>(both_ends);
+        // Those behind the last hit may be anything: every place is in the window, and what comes from them gets cleared below.
+        let places = part::<_, 64, _>(start, i, AHEAD).iter().zip(part::<_, 64, _>(offsets, i, 0));
+        for (equal, (here, there)) in equal.as_flattened_mut().iter_mut().zip(places) {
+            no_unrolling();
+            *equal = _mm256_movemask_epi8(_mm256_cmpeq_epi8(load(here), load(there))).to_ne_bytes();
+        }
+        for equal in &*equal {
+            let equal = equal.as_chunks::<8>().0;
+            let equal = [load256(&equal[0]), load256(&equal[1])];
+            // The highest bit below BACK that isn't set
+            let before = equal.map(|e| highest(_mm256_andnot_si256(e, all32((1 << BACK) - 1))));
+            let before = _mm256_subs_epu16(_mm256_packus_epi32(before[0], before[1]), all16(127));
+            // The lowest one from there on
+            let after = equal.map(|e| {
+                let e = _mm256_srli_epi32::<{ BACK as i32 }>(e);
+                highest(_mm256_andnot_si256(e, _mm256_add_epi32(e, all32(1))))
+            });
+            let after = _mm256_sub_epi16(_mm256_packus_epi32(after[0], after[1]), all16(127 - (BACK as u16 - 1)));
+            // Packing puts what comes from hits 4 to 7 behind what comes from 8 to 11.
+            let both_ends = _mm256_add_epi16(before, _mm256_slli_epi16::<11>(after));
+            let both_ends = _mm256_permute4x64_epi64::<0b11_01_10_00>(both_ends);
 
-        let here = load256(part::<_, 16, _>(start, i, AHEAD));
-        let distance = _mm256_sub_epi16(here, load256(part::<_, 16, _>(start, i, AHEAD - 1)));
-        let offset = _mm256_sub_epi16(here, load256(part::<_, 16, _>(offsets, i, 0)));
-        let near = _mm256_slli_epi16::<3>(_mm256_min_epu16(distance, all16(31)));
-        let nearer = _mm256_shuffle_epi8(nearer, _mm256_srli_epi16::<11>(offset));
-        let nearest = _mm256_slli_epi16::<1>(_mm256_cmpgt_epi16(all16(NEAREST), offset));
-        let nearer = _mm256_slli_epi16::<8>(_mm256_sub_epi16(nearer, nearest));
+            let here = load256(part::<_, 16, _>(start, i, AHEAD));
+            let distance = _mm256_sub_epi16(here, load256(part::<_, 16, _>(start, i, AHEAD - 1)));
+            let offset = _mm256_sub_epi16(here, load256(part::<_, 16, _>(offsets, i, 0)));
+            let near = _mm256_slli_epi16::<3>(_mm256_min_epu16(distance, all16(31)));
+            let nearer = _mm256_shuffle_epi8(nearer, _mm256_srli_epi16::<11>(offset));
+            let nearest = _mm256_slli_epi16::<1>(_mm256_cmpgt_epi16(all16(NEAREST), offset));
+            let nearer = _mm256_slli_epi16::<8>(_mm256_sub_epi16(nearer, nearest));
 
-        store256(part_mut::<_, 16, _>(offsets, i, 0), offset);
-        store256(part_mut::<_, 16, _>(both, i, 0), _mm256_add_epi16(_mm256_add_epi16(near, nearer), both_ends));
-        i += 16;
+            store256(part_mut::<_, 16, _>(offsets, i, 0), offset);
+            store256(part_mut::<_, 16, _>(both, i, 0), _mm256_add_epi16(_mm256_add_epi16(near, nearer), both_ends));
+            i += 16;
+        }
         if i >= n {
             break;
         }

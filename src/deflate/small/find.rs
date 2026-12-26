@@ -65,7 +65,7 @@ zeroable! {
         /// Where rows of hits end
         last: [u16; 2 * LIST],
         /// For the tokens of a segment
-        list: [[u8; 4]; list_len(MOST)],
+        list: List<[[u8; 4]; list_len(MOST)]>,
     }
 }
 /// More than there can be, with the room that [`Matches`] need
