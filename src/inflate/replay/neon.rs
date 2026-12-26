@@ -133,28 +133,47 @@ fn at_the_start(g: Group, begin: u64) -> Group {
 /// are done.
 #[target_feature(enable = "neon")]
 #[inline]
-fn write<const SIZE: usize>(w: &mut Window, text: [uint16x8_t; 2], p: Places) -> Option<usize> {
+fn write<const SIZE: usize>(w: &mut Window, [mut text, text2]: [uint16x8_t; 2], p: Places) -> Option<usize> {
+    let split = |v: u128| [v as u64, (v >> 64) as u64];
+    let ([mut start, start2], [mut to, to2], [mut from, from2]) = (split(p.start), split(p.to), split(p.from));
+    if SIZE < 64 {
+        write_half::<SIZE>(w, text, start, to, from)?;
+        write_half::<SIZE>(w, text2, start2, to2, from2)?;
+        return Some(G);
+    }
+    // With so many copies, a loop is as fast, and shorter. An XOR with what differs turns one half into the other one: if the compiler saw
+    // which one comes when, it would write down both rounds.
+    let (a, b, c, d) = (start ^ start2, to ^ to2, from ^ from2, veorq_u16(text, text2));
+    for _ in 0..hidden(2u32) {
+        write_half::<SIZE>(w, text, start, to, from)?;
+        (start, to, from, text) = (start ^ a, to ^ b, from ^ c, veorq_u16(text, d));
+    }
+    Some(G)
+}
+
+/// The same for the four records of one half
+#[target_feature(enable = "neon")]
+#[inline]
+fn write_half<const SIZE: usize>(w: &mut Window, text: uint16x8_t, start: u64, to: u64, from: u64) -> Option<()> {
     macro_rules! write {
-        ($half:literal: $($k:literal)*) => {$(
-            let part = |v| pick(v, 4 * $half + $k);
-            *room(w, part(p.start))? = vgetq_lane_u32::<$k>(vreinterpretq_u32_u16(text[$half])).to_le_bytes();
-            let (to, from) = (part(p.to), part(p.from));
+        ($($k:literal)*) => {$(
+            let part = |v: u64| (v >> (16 * $k)) as u16 as usize;
+            *room(w, part(start))? = vgetq_lane_u32::<$k>(vreinterpretq_u32_u16(text)).to_le_bytes();
             if SIZE == 16 {
-                let bytes = read::<16>(w, from)?;
-                *room(w, to)? = bytes;
+                let bytes = read::<16>(w, part(from))?;
+                *room(w, part(to))? = bytes;
             } else {
-                let bytes = read::<32>(w, from)?;
-                *room(w, to)? = bytes;
+                let bytes = read::<32>(w, part(from))?;
+                *room(w, part(to))? = bytes;
             }
             if SIZE == 64 {
-                let bytes = read::<32>(w, from + 32)?;
-                *room(w, to + 32)? = bytes;
+                let bytes = read::<32>(w, part(from) + 32)?;
+                *room(w, part(to) + 32)? = bytes;
             }
         )*};
     }
-    write!(0: 0 1 2 3);
-    write!(1: 0 1 2 3);
-    Some(G)
+    write!(0 1 2 3);
+    Some(())
 }
 
 /// Copies what is behind the first 64 bytes of the matches in `long` (one byte for each record). Then the usual copies can follow:
