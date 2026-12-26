@@ -168,7 +168,9 @@ job("miri-simd", LINUX["x86_64"],
     # Miri doesn't know an instruction that all compression needs, nor those of the newer CPUs for Adler-32. On this CPU, two threads
     # can both store a table that all share, and both stay (see mem.rs). Miri would call that a leak.
     miri("Small tests in Miri for ARM", 4, f"{ARM} -Zmiri-ignore-leaks", CPU="cortex-a72", ONLY="^(checksum|inflate|mem|plain)::"), tools="miri")
-job("miri-borrows", LINUX["x86_64"], miri("Small tests in Miri with tree borrows", 12, f"{X86} -Zmiri-tree-borrows", CPU="znver3"), tools="miri")
+# The other jobs check all values, which would take more than half of the time here.
+job("miri-borrows", LINUX["x86_64"],
+    miri("Small tests in Miri with tree borrows", 12, f"{X86} -Zmiri-tree-borrows -Zmiri-disable-validation", CPU="znver3"), tools="miri")
 job("miri-others", LINUX["arm64"],
     miri("Small tests in Miri for 32 bits", 6, "i686-unknown-linux-gnu", CHECKS="none"),
     miri("Small tests in Miri for a big-endian CPU", 5, "s390x-unknown-linux-gnu", CHECKS="none"),
