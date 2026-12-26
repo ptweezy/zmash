@@ -13,8 +13,8 @@ are checked against the SHA-256 in images.jsonl. That says that nothing has chan
 harmless. So only test in there, and only on computers without secrets.
 
 It needs qemu-system-*, zstd and ssh, and is only fast with KVM, for x86-64 on x86-64. VM_IMAGES is the folder for the images
-(target/images), VM_MEMORY the megabytes (4096), VM_CPUS the number of CPUs (all, or 2 with emulation), and VM_MINUTES the time
-after which it gives up (60). SHARE, ROUNDS and SEED go along (see inside.sh).
+(target/images), VM_MEMORY the most megabytes that a machine gets (4096, or what images.jsonl says), VM_CPUS the number of CPUs
+(all, or 2 with emulation), and VM_MINUTES the time after which it gives up (60). SHARE, ROUNDS and SEED go along (see inside.sh).
 """
 import contextlib, fcntl, hashlib, http.client, io, json, os, platform, re, shlex, shutil, socket, subprocess, sys, tarfile, time, urllib.request
 from pathlib import Path
@@ -89,7 +89,7 @@ def qemu(vm, disk, port, serial):
     }
     return [
         f"qemu-system-{program}", "-name", vm["name"], "-machine", f"{vm['machine']},accel={'kvm' if kvm else 'tcg'}", "-cpu", cpu,
-        "-m", str(min(int(os.environ.get("VM_MEMORY", 4096)), vm.get("memory", 1 << 30)) // 256 * 256),  # PowerPC needs that.
+        "-m", str(min(int(os.environ.get("VM_MEMORY", 1 << 30)), vm.get("memory", 4096)) // 256 * 256),  # PowerPC needs that.
         "-smp", str(min(cpus, vm.get("cpus", cpus))),
         *options, *disks[vm["disk"]], "-snapshot",
         "-netdev", f"user,id=net,ipv6=off,hostfwd=tcp:127.0.0.1:{port}-:22", "-device", vm["net"] + ",netdev=net", "-device", "virtio-rng-pci",

@@ -44,7 +44,11 @@ impl Unit {
         Filler::new(r, &c).fill(r, &mut s, 20_000, 40_000);
         // Each stored block has 5 bytes of header, and the rest of what is missing goes into them.
         let blocks = loop {
-            let m = Match::new(r.range(3, 258), 1 + r.below(1000));
+            if s.out.len() + 258 > UNIT {
+                // It seldom takes so many matches. The next attempt gets by with fewer.
+                return Unit::of_blocks(r, header);
+            }
+            let m = Match::new(r.range(3, 258), 1 + r.below(s.out.len().min(1000)));
             s.matched(&c, m);
             let input = (s.pos() + c.litlen.len[EOB] as u64 + 3).div_ceil(8) as usize - 1;
             let missing = (s.out.len() + input.next_multiple_of(PAGE) - input) % PAGE;
