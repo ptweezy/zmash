@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """cpus.py - makes the tables and pictures that compare CPUs, from the numbers of cpus.sh.
 
-  cpus.py add NAME RAW...   adds up what cpus.sh printed on a machine, and keeps it in bench/cpus/NAME.tsv. NAME is one of CPUS below
+  cpus.py add NAME RAW...   adds up what cpus.sh printed on a machine, and keeps it in bench/cpus/NAME.tsv, and the compression of each file of 1 MB
+                            in bench/cpus/files/NAME.tsv. NAME is one of CPUS below
   cpus.py add files RAW...  keeps what "cpus.sh files" printed, the size of the output for each file, in bench/smallest.tsv
   cpus.py                   writes RESULTS.md, the marked parts of README.md and docs/design.md, and the pictures docs/cpus*.svg and docs/levels*.svg
 
@@ -67,9 +68,9 @@ def goal(cpu, test, size, level):
 
 
 def add(name, files):
-    """Adds up the lines of cpus.sh, with the median time of all processes that did the same. The ones for single files of the test data aren't
-    kept. What wasn't measured stays as it is, so the slowest of the other libraries don't have to be timed again for each version of this one"""
-    same, sums, cpu = defaultdict(list), defaultdict(lambda: [0, 0, 0]), ""
+    """Adds up the lines of cpus.sh, with the median time of all processes that did the same. What wasn't measured stays as it is, so the slowest
+    of the other libraries don't have to be timed again for each version of this one"""
+    same, sums, files_alone, cpu = defaultdict(list), defaultdict(lambda: [0, 0, 0]), {}, ""
     for file in files:
         for line in open(file, errors="replace"):
             r = line.rstrip("\n").split("\t")
@@ -84,11 +85,15 @@ def add(name, files):
             key = r[0][0], int(r[0][1:] or r[8]), r[4], int(r[5])
             same[key, *r[2:12]].append(float(r[12]))
     # Several processes do the same. If the system stops one of them for a moment, that doesn't change the median.
-    for (key, *_, size, packed), times in same.items():
-        for i, value in enumerate((int(size), int(packed), statistics.median(times))):
+    for (key, *_, file, _, _, size, packed), times in same.items():
+        values = int(size), int(packed), statistics.median(times)
+        for i, value in enumerate(values):
             sums[key][i] += value
+        if key[:2] == ("c", 0):
+            files_alone[Path(file).name, *key[2:]] = values
     if not sums:
         sys.exit("cpus.py: no numbers in " + " ".join(files))
+    alone = DATA / f"files/{name}.tsv"
     if (DATA / f"{name}.tsv").exists():
         first, _, *old = (DATA / f"{name}.tsv").read_text().splitlines()
         for test, size, lib, level, *values in (line.split("\t") for line in old):
@@ -100,6 +105,13 @@ def add(name, files):
     lines = [f"# {cpu}", "test\tsize\tlibrary\tlevel\tbytes\tcompressed\tns"]
     lines += ["\t".join(map(str, (*key, a, b, round(c)))) for key, (a, b, c) in sorted(sums.items())]
     (DATA / f"{name}.tsv").write_text("\n".join(lines) + "\n")
+    if alone.exists():
+        for file, lib, level, *values in (line.split("\t") for line in alone.read_text().splitlines()[1:]):
+            files_alone.setdefault((file, lib, int(level)), tuple(map(int, values)))
+    lines = ["file\tlibrary\tlevel\tbytes\tcompressed\tns"]
+    lines += ["\t".join(map(str, (*key, a, b, round(c)))) for key, (a, b, c) in sorted(files_alone.items())]
+    alone.parent.mkdir(exist_ok=True)
+    alone.write_text("\n".join(lines) + "\n")
 
 
 def add_files(files):
@@ -122,12 +134,21 @@ def add_files(files):
 
 
 def load(name):
-    """{(test, size): {(library, level): (MB/s, ratio)}}. For checksums, the level says which one it is, and ratio is 1"""
-    out = defaultdict(dict)
+    """{(test, size): {(library, level): (MB/s, ratio)}}. For checksums, the level says which one it is, and ratio is 1. In place of the size
+    can be the name of a file"""
+    out, alone = defaultdict(dict), DATA / f"files/{name}.tsv"
     for line in (DATA / f"{name}.tsv").read_text().splitlines()[2:]:
         test, size, lib, level, a, b, ns = line.split("\t")
         out[test, int(size)][lib, int(level)] = 1000 * int(a) / int(ns), int(a) / int(b) if test == "c" else 1
+    for line in alone.read_text().splitlines()[1:] if alone.exists() else ():
+        file, lib, level, a, b, ns = line.split("\t")
+        out["c", file][lib, int(level)] = 1000 * int(a) / int(ns), int(a) / int(b)
     return out
+
+
+def files_in(data):
+    """The names of the files that some CPU has numbers for, one by one"""
+    return sorted({size for numbers in data.values() for _, size in numbers if isinstance(size, str)})
 
 
 def called(lib, level=None):
@@ -159,6 +180,17 @@ def frontier(them, of):
     return out
 
 
+def others_ahead(them, least=1):
+    """The best settings of the others that are at least so many times as fast as everything of ours whose output is as small, or at most 0.1%
+    larger: [(factor, library, level, ratio, our level)]. What has no output of ours that is as small isn't in here"""
+    out = []
+    for speed, ratio, lib, l in frontier(them, lambda lib: lib != US):
+        own = [(v[0], level) for (who, level), v in them.items() if who == US and v[1] * SAME >= ratio]
+        if ratio > 1.01 and own and max(own)[0] * least < speed:
+            out.append((max(own)[0] / speed, lib, l, ratio, max(own)[1]))
+    return out
+
+
 def mbs(x):
     return f"{x:,.0f}" if x >= 9.95 else f"{x:.1f}" if x >= 0.95 else f"{x:.2f}"
 
@@ -181,15 +213,11 @@ def gaps(data):
                 what = f"{group.split(',')[0]}, {name[0].lower() + name[1:] if name[0] in 'FL' else name}"
                 out[what + (", files of 1 MB" if test == "c" and size == 0 else "")].append((x[0], aim, cpu, x[1]))
         # The other way round: the best levels of the others that are faster than everything of ours that is as small
-        for size in (0, 4096, 1024, 256, 64):
-            them = numbers["c", size]
-            behind = []
-            for speed, ratio, lib, l in frontier(them, lambda lib: lib != US):
-                own = [v[0] for (who, _), v in them.items() if who == US and v[1] * SAME >= ratio]
-                if ratio > 1.01 and own and max(own) < speed / WIN:
-                    behind.append((max(own) / speed, WIN, cpu, f"{called(lib, l)}, ratio {ratio:.2f}"))
+        for size in (0, 4096, 1024, 256, 64, *files_in(data)):
+            behind = [(f, WIN, cpu, f"{called(lib, l)}, ratio {ratio:.2f}") for f, lib, l, ratio, _ in others_ahead(numbers["c", size], WIN)]
             if behind:
-                out[f"Compression, {'files of 1 MB' if size == 0 else SIZES[size]}: others are faster, with larger output"].append(min(behind))
+                what = f"`{size}` alone" if isinstance(size, str) else SIZES[size] if size else "files of 1 MB"
+                out[f"Compression, {what}: others are faster, with larger output"].append(min(behind))
     return out
 
 
@@ -259,6 +287,35 @@ def all_levels(data, only=None):
         bold = "**" if key[0] == US else ""
         rows.append([f"{bold}{name}{bold}", f"{ratio:.3f}"] + [c if c == "-" else f"{bold}{c}{bold}" for c in cells])
     return table(["MB/s", "Ratio"] + [CPUS[c][0] for c in data], rows)
+
+
+def by_file(data):
+    """Compression, one file at a time: the worst case for each file and CPU, and then all settings of the others that are ahead somewhere"""
+    worst, ahead = [], defaultdict(dict)
+    for file in files_in(data):
+        cells = []
+        for cpu, numbers in data.items():
+            them = numbers["c", file]
+            for f, lib, l, ratio, level in others_ahead(them):
+                ahead[file, lib, l][cpu] = f, ratio, level
+            f = min((x[0] for x in others_ahead(them, 0)), default=None)
+            cells.append("-" if f is None else f"**{times(f)}**" if f < 1 / WIN else times(f))
+        worst.append([f"`{file}`"] + cells)
+    rows = []
+    for (file, lib, l), them in sorted(ahead.items(), key=lambda x: (x[0][0], -next(iter(x[1].values()))[1])):
+        cell = lambda x: "" if not x else f"{times(x[0])} ({x[2]})"
+        rows.append([f"`{file}`", called(lib, l), f"{next(iter(them.values()))[1]:.2f}"] + [cell(them.get(c)) for c in data])
+    return worst, rows
+
+
+def files_alone(data):
+    parts = []
+    for _, name, those in both(data):
+        parts.append(table(["The worst case of each file"] + [CPUS[c][0] for c in those], by_file(those)[0]))
+    head = ["File", "Faster setting", "Ratio"] + [CPUS[c][0] for c in data]
+    rows = by_file(data)[1]
+    parts.append(f"<details><summary>All {len(rows)} settings that are faster somewhere, and zmash's level in brackets</summary>\n\n{table(head, rows, 2)}\n\n</details>")
+    return "\n\n".join(parts)
 
 
 def small(data):
@@ -509,7 +566,7 @@ def main():
     fill(ROOT / "docs/design.md", parts)
     parts = {
         "improve": improve(data), "cpus": grids("docs/"), "factors": "\n\n".join(factors(those) for _, _, those in both(data)), "levels": picture("levels", lines_words, "docs/") + "\n\n" + picture("levels-more", lines_words, "docs/"),
-        "level table": all_levels(data), "smallest": smallest(), "decoding table": decoding(data, 0), "small decoding table": "\n\n".join(f"{SIZES[s]}:\n\n{decoding(data, s)}" for s in (64, 1024, 4096)), "machines": machines(data),
+        "level table": all_levels(data), "files": files_alone(data), "smallest": smallest(), "decoding table": decoding(data, 0), "small decoding table": "\n\n".join(f"{SIZES[s]}:\n\n{decoding(data, s)}" for s in (64, 1024, 4096)), "machines": machines(data),
     }  # fmt: skip
     fill(ROOT / "RESULTS.md", parts)
     # crates.io shows the README, too, and there, the address of a picture for dark mode has to be complete.
