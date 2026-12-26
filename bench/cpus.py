@@ -219,7 +219,7 @@ def mbs(x):
 
 
 def times(x):
-    return "smallest" if x == math.inf else f"{x:.1f}×" if x >= 9.95 else f"{x:.2f}×" if x >= 0.1 else f"{x:.2g}×"
+    return "smallest" if x == math.inf else ">100×" if x > 100 else f"{x:.1f}×" if x >= 9.95 else f"{x:.2f}×" if x >= 0.1 else f"{x:.2g}×"
 
 
 # ---- what to improve next
