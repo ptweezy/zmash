@@ -148,7 +148,10 @@ impl From<NoSpace> for CompressError {
 /// bytes for each one of the input. All but these 21 or 56 MB wait for the next compressor when this one is gone, until
 /// [`free_unused_memory`] gives them back. So up to level 8, a new one for each buffer is as fast as one for all of them. At level 10, it
 /// takes about 0.05 ms more.
+#[repr(C)] // What comes first needs less code.
 pub struct Compressor {
+    /// Where the stream begins for the finder that sees it now
+    start: usize,
     level: u32,
     /// What the CPU can do when this begins: the match finder stays the same, also while a test takes features away.
     cpu: Option<middle::Cpu>,
@@ -169,8 +172,6 @@ pub struct Compressor {
     seen: u8,
     /// How high that has to get before the one for small inputs takes over
     ready: u8,
-    /// Where the stream begins for the finder that sees it now
-    start: usize,
 }
 
 /// The match finders for everything but small inputs, and what the level decides

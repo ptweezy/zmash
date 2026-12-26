@@ -60,16 +60,17 @@ const START: u32 = 64;
 
 zeroable! {
     /// What goes through the loops at once
+    #[repr(C)] // What comes first needs less code.
     struct Part {
-        /// The best way from each position to the end, and behind that [`START`] with the rest of the long match. At first, it's
-        /// what the match costs that was found there, without what comes behind it.
-        ways: [Way; LIST + 256],
-        /// The place of the first one in the window
+        /// The place of the first position in the window
         from: usize,
         to: usize,
         /// Where the long match ends that starts there, if there is one
         end: usize,
         offset: usize,
+        /// The best way from each position to the end, and behind that [`START`] with the rest of the long match. At first, it's
+        /// what the match costs that was found there, without what comes behind it.
+        ways: [Way; LIST + 256],
     }
 }
 
