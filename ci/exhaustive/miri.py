@@ -14,6 +14,7 @@ CHECKS    of all references and values take up to three quarters of the time. "s
           tests/miri.sh does, and "none" for no test at all. Then Miri still finds what is outside of an allocation, or has no value.
 CPU       that the program is compiled for, by its name in rustc, such as znver3: Miri doesn't choose between versions of the
           code while it runs. It doesn't know all instructions, so some tests may not work. The last line says which.
+ONLY      the tests whose name has this pattern
 NIGHTLY   the version of Rust (default: nightly), which needs the components miri and rust-src
 """
 import collections, concurrent.futures, math, os, pathlib, random, re, shlex, signal, subprocess, sys, time
@@ -39,6 +40,8 @@ def main():
 
     def run(*arguments, name="", seed=first, limit=None):
         more = [] if name.startswith(checked) else fast.split()
+        if name == "mem::tests::once" and target.startswith("aarch64"):
+            more += ["-Zmiri-ignore-leaks"]  # Two threads can store a table at the same moment there. Then both stay, see src/mem.rs.
         settings = {**env, "SEED": str(seed), "MIRIFLAGS": " ".join(["-Zmiri-env-forward=SEED", f"-Zmiri-seed={seed}", *flags, *more])}
         # Every kind of build has its own folder, so that they don't replace each other.
         p = subprocess.Popen([*cargo, *arguments], cwd=ROOT, text=True, errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -60,7 +63,7 @@ def main():
             found.append(set(re.findall(r"^(\S+): test$", text, re.M)))
             if code or not found[0]:
                 sys.exit(f"Miri can't build the tests, or there are none:\n{text}\n{again}")
-        names |= {name: program for name in found[0] - found[1]}
+        names |= {name: program for name in found[0] - found[1] if re.search(os.environ.get("ONLY", ""), name)}
 
     # With LEAST, the order is always the same, and each run begins with what the one before it left out.
     count = math.ceil(least * len(names))

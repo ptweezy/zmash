@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # coverage.sh [FUZZER...] - lists the code of the library that no test reaches, or that no input of these fuzzers does. The list
-#   is saved in the folder KEEP. Code for other CPUs than this one is never reached.
+#   is saved in the folder KEEP. If tests/not-reached.txt has no reason for something that no test reaches, this fails.
 #   It needs rustup's component llvm-tools (tests/coverage.py).
 set -euo pipefail
 cd "$(dirname "$0")/../.."

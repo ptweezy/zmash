@@ -38,7 +38,7 @@ class Compare(Folder):
         fakes = {
             "check_data": lambda: None, "prepare": lambda old: old, "build_both": lambda versions, to: None, "link": lambda *args: "",
             "bench": bench, "code_of": lambda version, source, to: code[version == "old"], "cpu": lambda: ("Test CPU", False),
-            "levels_and_modes": lambda versions, to: ({0: 9000, 1: 200}, ["c", "d", "k"], ""),
+            "levels_and_modes": lambda versions, to: ({0: (0, 9000), 1: (1, 200)}, ["c", "d", "k"], ""),
         }  # fmt: skip
         with mock.patch.multiple(compare, **fakes), mock.patch.object(sys, "argv", ["compare.py", "-o", str(self.at), old]):
             with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as end:
@@ -114,6 +114,13 @@ class Compare(Folder):
         text = compare.only_one({"new": [*old, "level 2", "decompression in pieces"], "old": old})
         self.assertEqual(text, "Only the new version has level 2, decompression in pieces, so that isn't compared.\n")
         self.assertIn("Only the old version has level 1", compare.only_one({"new": ["level 0", "compression"], "old": old}))
+
+    def test_same_levels(self):
+        same = {n: n for n in range(9)}
+        self.assertEqual(compare.same_levels(range(11), range(10)), same | {10: 9})
+        self.assertEqual(compare.same_levels(range(10), range(11)), same | {9: 10})
+        self.assertEqual(compare.same_levels(range(11), range(9)), same)
+        self.assertEqual(compare.same_levels(range(11), range(11)), same | {9: 9, 10: 10})
 
     def test_slow_levels(self):
         """They get fewer files, and fewer processes."""

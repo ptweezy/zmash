@@ -99,7 +99,9 @@ OUTPUT = output_from("cc -O2 -Icapi/include tests/portable.c target/release/libz
 # These tests can do far more in the same time.
 QUICK = rounds("More data to compress, more checksums", 3,
                f"cargo test --release {ALL} -- --nocapture compress:: flushes:: checksum:: deflate::tests:: --skip decompress::", WORK="20", SEEDS="1000")
-COVERAGE = once("Code that no test reaches", "JUDGES= ci/exhaustive/coverage.sh", 4, WORK="0.3")
+# The compiler's counters make most tests take about 20 times as long.
+# It always has the same random numbers, so that only a change can add something to the list.
+COVERAGE = once("Code that no test reaches", "JUDGES= ci/exhaustive/coverage.sh", 12, WORK="0.3", SHARE="1/4", SEEDS="50", SEED="1")
 
 for cpu, machine in LINUX.items():
     job(f"random-{cpu}", machine, release(4), debug(3), *fewer(cpu, 3), QUICK, c_library("libzmash.so"),
@@ -163,7 +165,9 @@ job("miri-x86_64", LINUX["x86_64"], miri("Small tests in Miri", 12, f"{X86} -Zmi
 job("miri-simd", LINUX["x86_64"],
     miri("Small tests in Miri with AVX2", 5, X86, CPU="znver3"),
     miri("Small tests in Miri with AVX-512", 4, X86, CPU="znver5"),
-    miri("Small tests in Miri for ARM", 4, ARM, CPU="apple-m1"), tools="miri")
+    # Miri doesn't know an instruction that all compression needs, nor those of the newer CPUs for Adler-32. On this CPU, two threads
+    # can both store a table that all share, and both stay (see mem.rs). Miri would call that a leak.
+    miri("Small tests in Miri for ARM", 4, f"{ARM} -Zmiri-ignore-leaks", CPU="cortex-a72", ONLY="^(checksum|inflate|mem|plain)::"), tools="miri")
 job("miri-borrows", LINUX["x86_64"], miri("Small tests in Miri with tree borrows", 12, f"{X86} -Zmiri-tree-borrows", CPU="znver3"), tools="miri")
 job("miri-others", LINUX["arm64"],
     miri("Small tests in Miri for 32 bits", 6, "i686-unknown-linux-gnu", CHECKS="none"),
@@ -239,7 +243,7 @@ def run_step(step, seed, work, folder):
     start, limit = time.monotonic(), 60 * step["minutes"] * work
     lines, count, longest, again = [], 0, 0, []
     while True:
-        env = {**step["env"], "SEED": str(seed + count)}
+        env = {"SEED": str(seed + count), **step["env"]}  # Some steps have a seed of their own.
         if step["how"] == "timed":
             env["MINUTES"] = f"{step['minutes'] * work:g}"
         env.setdefault("WORK", "1")

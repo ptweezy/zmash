@@ -86,18 +86,18 @@ def runs(levels, modes, code=""):
             yield Run(f"ds-{size}", f"-m ds -k {size},{size} -S {STREAMS}", corpus("s1/*"), f"Decompression in pieces of {text}", code)
     for size, text in {64: "64 bytes", 256: "256 bytes", 4096: "4 KB", 0: "1 MB"}.items():
         yield Run(f"k-{size}", f"-m k -s {size} -B 262144", corpus("s1/mozilla"), text, code)  # two cases, see read()
-    for level, speed in levels.items():
+    for level, (old, speed) in levels.items():
         for size, text in {64: "64 bytes", 1024: "1 KB", 262144: "256 KB"}.items():
             bytes, files = data_for(size, speed)
-            options = f"-m c -L new={level} -L old={level} -s {size} -B {bytes}"
+            options = f"-m c -L new={level} -L old={old} -s {size} -B {bytes}"
             yield Run(f"c{level}-{size}", options, files, f"Level {level}, {text}", code)
         if level % 5 != 1:
-            continue  # Three levels are enough for the rest: most of the work is done by the same code as above.
+            continue  # Two levels are enough for the rest: most of the work is done by the same code as above.
         bytes, files = data_for(1024, speed)
-        options = f"-m c -n -L new={level} -L old={level} -s 1024 -B {bytes}"
+        options = f"-m c -n -L new={level} -L old={old} -s 1024 -B {bytes}"
         yield Run(f"cn{level}-1024", options, files, f"Level {level}, 1 KB, with a new compressor each time", code)
         if "cs" in modes:
-            options = f"-m cs -k 65536,65536 -L new={level} -L old={level}"
+            options = f"-m cs -k 65536,65536 -L new={level} -L old={old}"
             yield Run(f"cs{level}-65536", options, data_for(1 << 20, speed)[1], f"Level {level} in pieces of 64 KB", code)
 
 
@@ -389,20 +389,32 @@ def cpu():
 MODES = {"d": "decompression", "ds": "decompression in pieces", "c": "compression", "cs": "compression in pieces", "k": "checksums"}
 
 
+def same_levels(new, old):
+    """{level of the new version: the level of the old one that belongs to it}. If a version has a level 9, its last one is the one with
+    the smallest output. So these two belong together, whatever their numbers are."""
+    new, old = ({"smallest" if n == max(levels) >= 9 else n: n for n in levels} for levels in (new, old))
+    return {n: old[kind] for kind, n in new.items() if kind in old}
+
+
 def levels_and_modes(versions, to):
-    """Builds the program bench, and asks what both versions have: {level: about how many MB/s}, [mode], and a sentence about
-    what only one of them has"""
+    """Builds the program bench, and asks what both versions have: {level: (what it is in the old one, about how many MB/s)}, [mode],
+    and a sentence about what only one of them has"""
     sh(["cc", "-std=gnu11", "-O2", f"{ROOT}/bench/bench.c", "-o", f"{to}/bench", "-ldl"])
     ask = lambda *args: sh([f"{to}/bench", *args], stdout=subprocess.PIPE).stdout.rstrip("\n").split("\t")
-    has = {}
+    all_levels, modes = {}, {}
     for v, source in versions.items():
         line = ask("-i", "-R", link(v, v, source, to, 0))
-        has[v] = [f"level {x}" for x in line[2].split(",")] + [MODES[x] for x in line[4].split()]
+        all_levels[v], modes[v] = [int(x) for x in line[2].split(",")], line[4].split()
+    same = same_levels(**all_levels)
+    both = {"new": same, "old": same.values()}
+    note = only_one({v: [f"level {x}" for x in all_levels[v] if x not in both[v]] + [MODES[x] for x in modes[v]] for v in versions})
     levels = {}
-    for level in (int(x[6:]) for x in has["new"] if x[:6] == "level " and x in has["old"]):
+    for level, old in same.items():
         line = ask("-r", "1", "-L", f"new={level}", "-s", "4096", "-B", "65536", "-R", f"{to}/new.0.{SO}", "--", *corpus("s1/mozilla"))
-        levels[level] = 1 if line[11] == "FAILED" else int(line[9]) / float(line[11]) * 1000
-    return levels, [x for x, name in MODES.items() if name in has["new"] and name in has["old"]], only_one(has)
+        levels[level] = old, 1 if line[11] == "FAILED" else int(line[9]) / float(line[11]) * 1000
+        if level != old:
+            note += f"Level {level} is compared with level {old} of the old version. Both are the ones with the smallest output.\n"
+    return levels, [x for x in MODES if x in modes["new"] and x in modes["old"]], note
 
 
 def only_one(has):

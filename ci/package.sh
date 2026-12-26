@@ -44,7 +44,7 @@ export CARGO_BUILD_RUSTFLAGS="[$CARGO_BUILD_RUSTFLAGS]" CARGO_UNSTABLE_ADVANCED_
 # compiler_builtins has the functions that small CPUs need for divisions and the like. objects.py takes those out that the
 # library needs.
 static() {
-	RUSTC_WRAPPER=$PWD/ci/packages/rustc.sh cargo rustc -q --release -p "$lib-capi" --target "$target" --crate-type staticlib -Z build-std=core,alloc \
+	RUSTC_WRAPPER=$PWD/ci/packages/rustc.sh cargo rustc -q --release -p "$lib-capi" --no-default-features --target "$target" --crate-type staticlib -Z build-std=core,alloc \
 		--config "profile.release.package.compiler_builtins.codegen-units=$units"
 	ci/packages/objects.py "$CARGO_TARGET_DIR/$target/release/lib$lib.a" "$work/objects"
 	llvm-ar rcsD --format="$archive_format" "$dir/lib/lib$lib.a" "$work"/objects/*

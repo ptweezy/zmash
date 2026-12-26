@@ -10,7 +10,7 @@ LEFT_OUT = {
     # exhaustive/run.py
     **dict.fromkeys("""random-x86_64 random-arm64 random-mac random-windows random-windows-arm64 disk-x86_64 disk-arm64
         fuzz-decompress-x86_64 fuzz-decompress-arm64 fuzz-compress-x86_64 fuzz-compress-arm64 sanitizers-x86_64 sanitizers-arm64
-        limits-x86_64 limits-arm64 mutants-x86_64 mutants-arm64 promises-x86_64 promises-arm64 avx512""".split(), BY_HAND),
+        limits-x86_64 limits-arm64 mutants-x86_64 mutants-arm64 avx512""".split(), BY_HAND),
     # performance/plan.py
     **dict.fromkeys("""compare-mac others-x86_64 others-x86_64-new others-aarch64 others-mac others-mac-x86_64 others-windows
         others-sizes-x86_64 others-sizes-aarch64""".split(), BY_HAND),

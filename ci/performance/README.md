@@ -33,8 +33,9 @@ of the code has to be raised in `limits` (or in `bench/size.sh`, for the first t
 
 `compare.py` builds both versions, and times them in the same processes, in turns, with the tool `bench`: decompression of 64
 bytes to 1 MB and of many kinds of data, both checksums, and every level that both versions know with 64 bytes, 1 KB and 256 KB.
-Making a new decompressor or compressor for each KB is a case of its own. As soon as both versions can also work in pieces, that
-is timed, too. If the machine code hasn't changed, it says so and is done.
+The levels with the smallest output belong together, even if their numbers differ. Making a new decompressor or compressor for
+each KB is a case of its own. As soon as both versions can also work in pieces, that is timed, too. If the machine code hasn't
+changed, it says so and is done.
 
 - **Only neighbours are compared.** Each round has a turn for both versions, and what counts is the median of new / old over the
   rounds of a process. The machines are shared with others and change their speed all the time, but that mostly hits both.

@@ -11,7 +11,7 @@ unset {MACOSX,IPHONEOS,TVOS,WATCHOS,XROS}_DEPLOYMENT_TARGET # which would change
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1); version=${version%%-*}
 
 RUSTC_WRAPPER=$PWD/ci/packages/rustc.sh \
-	cargo rustc -q --release -p zmash-capi --target "$target" --crate-type staticlib -Z build-std=core,alloc
+	cargo rustc -q --release -p zmash-capi --no-default-features --target "$target" --crate-type staticlib -Z build-std=core,alloc
 (cd "$work" && llvm-ar x "$CARGO_TARGET_DIR/$target/release/libzmash.a")
 # One object is the whole library. The others have functions for the compiler, which come with every program anyway.
 mv "$(grep -l zmash_crc32 "$work"/*)" "$work/zmash.o"

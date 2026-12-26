@@ -5,14 +5,15 @@ tests/portable.c prints lines like "Output of 320 rounds, seed 1, up to 100000 b
 test-package.sh keeps them in TARGET.output, beside what tested.sh writes. Every platform that did as many rounds, or more, has
 to have the same line. This reads all of these files in the folders, and in the folders in them.
 
-There are three kinds of CPUs, because the library has different match finders for them: x86-64, 64-bit ARM with NEON, and all
-others, such as 64-bit ARM without NEON. On x86-64, a CPU without AVX2 makes another output than one with it. The names don't say
-which one it was, so there may be two.
+There are four kinds of CPUs, because the library has different match finders for them: x86-64 with AVX2, x86-64 without it, 64-bit
+ARM with NEON, and all others, such as 64-bit ARM without NEON. The names don't say which x86-64 it was, but the program finds out:
+its lines have ", with AVX2" in front of the colon then.
 """
 import collections, pathlib, re, sys
 
 # What the names of their targets have in them, and those of the jobs in run.py
-KINDS = {"64-bit ARM": "aarch64(?!_be)|arm64(?!ec)|^random-mac$", "x86-64": "x86_64|^random-windows$|^avx512$", "other CPUs": ""}
+KINDS = {"x86-64 with AVX2": " with AVX2$", "x86-64": "x86_64|^random-windows$|^avx512$",
+         "64-bit ARM": "aarch64(?!_be)|arm64(?!ec)|^random-mac$", "other CPUs": ""}
 
 
 def rounds(what):
@@ -25,8 +26,8 @@ def is_same(results):
     for result, names in results.items():
         for name in names:
             kinds[next(kind for kind, pattern in KINDS.items() if re.search(pattern, name))].add(result)
-    others = kinds["other CPUs"]
-    return len(others) <= 1 and len(kinds["64-bit ARM"] - others) <= 1 and len(kinds["x86-64"]) <= 2
+    kinds["64-bit ARM"] -= kinds["other CPUs"]  # The names don't always say that there is no NEON.
+    return all(len(made) <= 1 for made in kinds.values())
 
 
 def main():
@@ -35,8 +36,8 @@ def main():
     lines = collections.defaultdict(lambda: collections.defaultdict(set))  # {what was done: {what came out: platforms}}
     for path in sorted(p for folder in sys.argv[1:] for p in pathlib.Path(folder).rglob("*.output")):
         for line in path.read_text(errors="replace").splitlines():
-            if m := re.fullmatch(r"(Output of \d+ rounds, seed \d+, up to \d+ bytes(?:, levels up to \d+)?): (\d+ bytes, checksum \d+)", line.strip()):
-                lines[m[1]][m[2]].add(path.stem)
+            if m := re.fullmatch(r"(Output of \d+ rounds, seed \d+, up to \d+ bytes(?:, levels up to \d+)?)(, with AVX2)?: (\d+ bytes, checksum \d+)", line.strip()):
+                lines[m[1]][m[3]].add(path.stem + (m[2] or "").replace(",", ""))
     if not lines:
         sys.exit("There is nothing to compare.")
     platforms = {name for results in lines.values() for names in results.values() for name in names}

@@ -13,8 +13,8 @@ import collections, os, pathlib, platform, re, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CPU = pathlib.Path("/proc/cpuinfo").read_text() if os.path.exists("/proc/cpuinfo") else ""
-# Without the files that are only for the other kind of CPU: nothing of them gets into the library here.
-FILES = "^(?!.*(%s))" % ("x86|avx|512" if platform.machine() in ("aarch64", "arm64") else "_arm|neon")
+# Without the files that are only for the other kind of CPU, or for those with 32 bits: nothing of them gets into the library here.
+FILES = "^(?!.*(%s|narrow))" % ("x86|avx|512" if platform.machine() in ("aarch64", "arm64") else "_arm|neon")
 
 
 def lines_of(name):

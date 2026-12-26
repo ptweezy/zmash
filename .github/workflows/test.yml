@@ -95,6 +95,11 @@ jobs:
         with:
           persist-credentials: false
       - run: ci/exhaustive/tools.sh miri
+      # First, all tests do as little as they do in Miri, but as a normal program, which takes seconds. So it shows at once if one of
+      # them expects more than it can get there. (The one that is left out asks for the real CPU, which there isn't in Miri.)
+      - run: cargo test --lib --test all -- --skip interface::cpu_features
+        env:
+          RUSTFLAGS: --cfg miri -Aexplicit_builtin_cfgs_in_flags -Ctarget-cpu=x86-64-v3
       - run: ci/exhaustive/miri.py x86_64-unknown-linux-gnu
         env:
           CPU: znver3

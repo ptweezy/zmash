@@ -47,15 +47,17 @@ def code(source, platform, to):
 
 
 def memory(versions, to):
-    """{(mode, level): {version: (heap, stack)}}"""
+    """{(mode, level): {version: (heap, stack)}} for all that the new version has. If the old one hasn't got that, there is None for it."""
     sh(["cc", "-O2", "-rdynamic", f"{ROOT}/bench/memory.c", "-o", f"{to}/memory", "-ldl", "-lpthread"])
     libraries = [compare.link(v, v, source, to, 0) for v, source in versions.items()]
     text = sh([f"{to}/memory", STREAMS, f"{DATA}/corpus/s1/mozilla", *libraries], stdout=subprocess.PIPE).stdout
-    out = {}
+    found = {v: {} for v in versions}
     for line in text.splitlines():
         version, mode, level, heap, stack = line.split("\t")
-        out.setdefault((mode, int(level)), {})[version] = int(heap), int(stack)
-    return out
+        found[version][mode, int(level)] = int(heap), int(stack)
+    levels = {v: {level for mode, level in found[v] if mode[0] == "c"} for v in versions}
+    same = {0: 0} | compare.same_levels(**levels)  # Decompression has level 0 here.
+    return {(mode, level): {"new": new, "old": found["old"].get((mode, same.get(level)))} for (mode, level), new in found["new"].items()}
 
 
 def programs(version, source, to):
@@ -116,7 +118,7 @@ def main():
     for (mode, level), v in memory(versions, to).items():
         what = {"d": "Decompression", "ds": "Decompression in pieces", "c": f"Level {level}", "cs": f"Level {level} in pieces"}[mode]
         kb = lambda n: f"{n / 1024:.1f}"
-        old = v.get("old")
+        old = v["old"]
         lines.append([what, *map(kb, v["new"]), *(map(kb, old) if old else ["", ""])])
         if old and sum(v["new"]) > max(sum(old) * MORE_MEMORY, sum(old) + 1000):
             worse.append(f"{what} needs {sum(v['new'])} bytes of heap and stack, and needed {sum(old)} before.")

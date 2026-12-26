@@ -10,6 +10,7 @@ deflate::block::Stream::add: all pieces end in the input, so the next one starts
 deflate::block::Stream::sample: a segment starts inside of its input
 deflate::block::Stream::take: Maker::fill writes from `word` on, and returns where that ends
 deflate::block::Stream::write_as: the pieces follow each other, in the input and in the list, and `written` is where this one starts, or in front of that
+deflate::block::write_few: a segment starts inside of its input, and Maker::fill returns where the tokens in the list end
 deflate::fast_arm::neon::find::inner: `step` is 1, 2 or 3
 deflate::middle::find::Found::chunk: a chunk starts behind the first FRONT bytes of a stream, and ends in the window, which has room for AHEAD more and for a few rows
 deflate::middle_plain::walk: it goes from the start of a part to a few bytes behind its end, and the list has room for 256 positions behind the longest part
@@ -32,8 +33,10 @@ inflate::input::peek: everybody who calls it knows that there are 8 bytes, becau
 inflate::lanes::Parallel::round: left() has just said that there is still something left of the input
 inflate::lanes::run::inner: every lane has just taken some steps, and stops before its place in the store is full
 inflate::lanes_plain::Loop::new: `last` is at least 64 bits in front of the end of the input, see Parallel::in_lanes. An input that gets copied is shorter than the window
+inflate::lanes_plain::take_steps::inner: each lane has taken 8 steps or more by then, and there is room for more than that
 inflate::lanes_x86::Loop::new: `last` is at least 64 bits in front of the end of the input, see Parallel::in_lanes
 inflate::replay::groups::drive: `base` is `last` at most, which is inside of the output
+inflate::scan::kind::count_same: both lists have the last `n` steps, at least 8, and `first + half` is at least 1
 inflate::single::copy_plain: a match has just been checked: it begins behind the start of the output, and isn't farther back than that. A part has 16 bytes and `distance` more
 inflate::single::fast: see fast_loop
 inflate::single::fast_loop: a copy of 64 bytes only starts if the rest of the output has the offset and 64 bytes more
@@ -42,6 +45,7 @@ inflate::store::Store::get: every lane has its place in the store
 inflate::store::Store::is_end: every lane has its place in the store, and stops before that is full
 inflate::store::Store::records: every lane has its place in the store
 inflate::store::Store::set: every lane has its place in the store, and stops before that is full
+inflate::store::finish: `k` is the number of a lane
 inflate::store::get: a lane stops before its place in the store is full
 inflate::store::help::inner: a lane that is stuck has taken all of the last `n` steps, and stops before its place in the store is full
 inflate::store::walk: every lane has its place in the store
