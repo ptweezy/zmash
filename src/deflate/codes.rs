@@ -18,7 +18,7 @@ zeroable! {
         /// The first symbol
         pub(crate) first: u32,
         /// How many parts there are. The first one has the number 1.
-        count: usize,
+        pub(crate) count: usize,
         parts: [Part; ROOM],
     }
 }

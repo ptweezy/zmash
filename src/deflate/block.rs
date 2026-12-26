@@ -170,7 +170,7 @@ impl Scratch {
         let fixed = (extra + 5 * sum(32) + 8 * sum(288) + 2 * sum(256) - sum(144) - sum(280)) as u64;
         size += extra as u64;
         // This is about how long a header is. It takes longer than the codes, and half of the messages with 256 bytes don't need it.
-        let parts = codes[0].parts().len() + codes[1].parts().len();
+        let parts = codes[0].count + codes[1].count;
         if size + 90 + 6 * parts as u64 >= fixed {
             return [u64::MAX, fixed];
         }
