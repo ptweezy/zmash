@@ -665,17 +665,49 @@ pub(crate) fn write_few(segment: &Segment, matches: &Matches, table: &Table, lis
     let Segment { input, padded, from, last, .. } = *segment;
     debug_assert!(matches.are_right(input, [from, input.len()]), "a match that isn't one");
     let mut maker = Maker::new(padded, [from, input.len()], matches);
-    let (words, _) = maker.fill(list, 0);
-    debug_assert!(maker.is_done());
     let before = out.bits();
-    out.put(last as u64 | (BLOCK_STATIC as u64) << 1, 3);
-    write(table, part(list, ..words), input, out);
-    out.append(table[EOB]);
-    let bytes = part(input, from..);
-    if out.position() >= before.size + stored_size(before.size, bytes.len(), last) {
+    let in_vain = are_in_vain(segment, matches);
+    if !in_vain || cfg!(debug_assertions) {
+        let (words, _) = maker.fill(list, 0);
+        debug_assert!(maker.is_done());
+        out.put(last as u64 | (BLOCK_STATIC as u64) << 1, 3);
+        write(table, part(list, ..words), input, out);
+        out.append(table[EOB]);
+        if out.position() < before.size + stored_size(before.size, input.len() - from, last) {
+            debug_assert!(!in_vain, "static codes would have been smaller");
+            return;
+        }
         out.back(before);
-        store(bytes, last, out);
     }
+    store(part(input, from..), last, out);
+}
+
+/// Whether it is clear beforehand that static codes don't make a segment of less than 64 KB smaller, because it has hardly any matches, and
+/// many bytes that get 9 bits. To look for that takes a small part of the time to write them.
+#[inline(never)]
+pub(super) fn are_in_vain(segment: &Segment, matches: &Matches) -> bool {
+    // The checks that can't fail say no if they do, because that takes less code than a panic.
+    let Some(bytes) = segment.input.get(segment.from..) else { return false };
+    if matches.count >= bytes.len() / 128 {
+        return false;
+    }
+    // The bytes from 144 on. If 256 of them have the same place in their blocks, the sum is too small, which only costs time.
+    let mut large = [0u8; 16];
+    for block in bytes.as_chunks::<16>().0 {
+        no_unrolling();
+        for (large, &byte) in large.iter_mut().zip(block) {
+            *large = large.wrapping_add((byte >= 144) as u8);
+        }
+    }
+    let (lists, mut matched) = (&matches.lists, 0);
+    for i in 1..=matches.count {
+        no_unrolling();
+        let [start, end] = [0, 1].map(|list| lists.get(list * (lists.len() / 3) + i));
+        let (Some(start), Some(end)) = (start, end) else { return false };
+        matched += end.wrapping_sub(*start);
+    }
+    // A byte in a match saves up to 9 bits. Besides its bytes, a stored block has up to 32 bits more than one with static codes.
+    large.iter().map(|&large| large as u32).sum::<u32>() >= 9 * matched + 32
 }
 
 /// The size in bits of `len` stored bytes after `position` bits. The last block of a stream exists even if it is empty.

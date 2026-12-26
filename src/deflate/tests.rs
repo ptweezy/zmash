@@ -1364,6 +1364,26 @@ fn few_different_letters() {
     });
 }
 
+/// What gets stored without a try with static codes: for that, it needs 32 bytes from 144 on, 9 more for each byte in a match, and less than
+/// one match for each 128 bytes. With debug assertions, the encoder tries them all the same, and compares the sizes.
+#[test]
+fn static_codes_in_vain() {
+    let mut matches = zeroed::<Matches<[u32; 3 * 64]>>().unwrap();
+    let mut are_in_vain = |large: usize, lens: &[u32]| {
+        let input: Vec<u8> = (0..1000).map(|i| if i < large { 144 } else { 143 }).collect();
+        matches.count = lens.len();
+        let [start, end, _] = matches.parts::<64>();
+        for (i, len) in lens.iter().enumerate() {
+            start[i + 1] = 100 * i as u32;
+            end[i + 1] = start[i + 1] + len;
+        }
+        block::are_in_vain(&Segment::whole(&input), &*matches)
+    };
+    assert!(!are_in_vain(31, &[]) && are_in_vain(32, &[]));
+    assert!(!are_in_vain(94, &[4, 3]) && are_in_vain(95, &[4, 3]));
+    assert!(are_in_vain(900, &[3; 6]) && !are_in_vain(900, &[3; 7]));
+}
+
 /// At level 1, the finder for small inputs keeps a stream that begins with the shortest messages. But it takes none over, because each
 /// change would take as long as hundreds of these messages.
 #[test]
