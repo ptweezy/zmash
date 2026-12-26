@@ -40,6 +40,7 @@ Where others use the same machine, or where the tests should run on other ones, 
 | `quick.py`, `top.py`, `report.py` | print results as tables |
 | `build_libraries.sh SRC OUT TAG [NAMES]` | builds the benchmark and the libraries, each as a shared object that only exports `library_get()` |
 | `corpus.py DIR` | makes the test data |
+| `dna.py DIR` | downloads 12 MB of sequencing data of two reference genomes, for `cpus.sh dna`: FASTQ from two kinds of sequencers, and BAM |
 | `repeats.py DIR` | makes data that consists of long matches: runs, a bitmap, a disk image, a table in HTML and more |
 | `streams.py` | makes compressed streams from files, with nothing but Python |
 | `machine.sh` | says what CPU and compilers a machine has |
