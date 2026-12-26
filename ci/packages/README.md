@@ -8,7 +8,7 @@
 | `../package.sh` | builds one package |
 | `rustc.sh` | makes sure that names of functions don't depend on the computer |
 | `objects.py` | takes what the library needs out of the static library that Cargo makes |
-| `pack.py` | adds the header, the licences and the files for pkg-config and CMake, and makes the archive |
+| `pack.py` | adds the header, the licenses and the files for pkg-config and CMake, and makes the archive |
 | `check.py` | looks for mistakes in packages that can't be tested here |
 | `test_check.py` | damages a package in many ways, to see that `check.py` notices it |
 | `run.py` | does all of this for many platforms, and builds some again to compare them |

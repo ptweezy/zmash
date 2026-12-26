@@ -7,7 +7,7 @@ use crate::mem::{Junk, spoil};
 /// More than the symbols that a code can have, and a power of two, so that indices can't be too large
 const ROOM: usize = 512;
 
-/// Neighbours whose codewords have the same length: the symbol after the last one, and the length, or 0 if they are unused.
+/// Neighbors whose codewords have the same length: the symbol after the last one, and the length, or 0 if they are unused.
 /// The next part starts where this one ends.
 pub(crate) type Part = [u32; 2];
 
@@ -40,7 +40,7 @@ zeroable! {
 }
 
 zeroable! {
-    /// Neighbours that are handled together, either used or unused ones
+    /// Neighbors that are handled together, either used or unused ones
     #[derive(Clone, Copy)]
     struct Run {
         /// The symbol after the last one
@@ -116,7 +116,7 @@ impl Code {
     /// goes to the symbols that profit most from one bit less, for the space that this takes: those with the largest
     /// count per space, which is a number between 1 and 2.
     ///
-    /// If it's `smooth`, the header gets shorter, which matters more than the last bits of the codewords: neighbours whose
+    /// If it's `smooth`, the header gets shorter, which matters more than the last bits of the codewords: neighbors whose
     /// counts differ so little that it may well be chance get codewords of the same length. Up to 3 unused symbols between
     /// used ones get a codeword, too, if one of the two beside them comes at most [`NEAR`](super::simd::NEAR) times.
     #[inline(never)]
@@ -141,7 +141,7 @@ impl Code {
         self.first = first;
         let mut symbols = 32 * groups as u32;
         if groups == 1 {
-            // Some decoders reject a code with fewer than two symbols, so a neighbour gets a codeword, too, or the first two symbols.
+            // Some decoders reject a code with fewer than two symbols, so a neighbor gets a codeword, too, or the first two symbols.
             let only = all(used[1]);
             if only & only.wrapping_sub(1) == 0 {
                 let start = first + (only | 1).ilog2().saturating_sub(1);
@@ -238,7 +238,7 @@ impl Code {
         }
         debug_assert!(longest <= limit);
 
-        // Now everything is known. Neighbours of the same length become one part.
+        // Now everything is known. Neighbors of the same length become one part.
         let (mut part, mut bits, mut start, mut last) = (0, 0u32, 0, !0);
         let (mut rest, mut fewer) = (&runs[1..][..count % ROOM], 0);
         while let Some((run, others)) = rest.split_first() {
@@ -360,7 +360,7 @@ mod tests {
         all.push(12345); // Nor does the count behind the last one.
         let bits = code.make(&mut runs, &all, [0, limit], smooth);
         for &[end, len] in code.parts() {
-            assert!((last[0] < end || len == 0) && last[1] != len, "Neighbours of the same length are one part.");
+            assert!((last[0] < end || len == 0) && last[1] != len, "Neighbors of the same length are one part.");
             lens[last[0] as usize..end as usize].fill(len as u8);
             last = [end, len];
         }

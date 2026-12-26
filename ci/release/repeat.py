@@ -3,7 +3,7 @@
 
 repeat.py [--do] RUN    says why a run of a workflow failed. With --do, it starts the failed jobs again if they can't help it.
 
-GitHub doesn't always have enough Macs. A job that waits for one is cancelled after about 15 minutes, and says "The job was
+GitHub doesn't always have enough Macs. A job that waits for one is canceled after about 15 minutes, and says "The job was
 not acquired by Runner of type hosted even after multiple attempts". Nothing of ours has run then. A job that did run is
 never repeated, whatever happened: a test that fails now and then is a mistake that somebody has to find. Only a job called
 "Summary" or "Table" is, because it can fail if there is something missing that it wants to sum up.

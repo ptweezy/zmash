@@ -3,7 +3,7 @@
 # android.sh PROGRAM [ARG...] runs a program there, as if it were a program of this computer
 #   These environment variables go along: SHARE, ZLIB, JOBS and RUST_TEST_THREADS; and LIBRARY and LD_LIBRARY_PATH with the files.
 #
-# Both the emulator and the system have the licence that GitHub has accepted for all of its machines. If one of them ever asks
+# Both the emulator and the system have the license that GitHub has accepted for all of its machines. If one of them ever asks
 # for another one, nobody answers, and this fails.
 set -euo pipefail
 [ $# -ge 1 ] || { sed -n '2,7s/^# \{0,1\}//p' "$0"; exit 2; }

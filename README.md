@@ -98,10 +98,12 @@ A project that has zmash as a dependency doesn't get the compiler settings of th
 
 ## Contributing
 
-AI-assisted contributions are welcome. But this project doesn't accept commits with a "Co-Authored-By" line that names the agent, because it doesn't want to advertise specific agents.
+AI-assisted contributions are welcome. But this project doesn't accept commits with a "Co-Authored-By" line, or one like it, that names the agent, because it doesn't want to advertise specific agents. [A check](ci/commits.py) looks for such lines in every pull request.
 
-## Licence
+Everything is written in American English.
 
-You can use it under the [Apache License, Version 2.0](LICENSE-APACHE), or under the [MIT licence](LICENSE-MIT), whichever you prefer.
+## License
 
-Unless you explicitly state otherwise, any contribution that you intentionally submit for inclusion in this library, as defined in the Apache-2.0 licence, is licensed under both of them, without any additional terms or conditions.
+You can use it under the [Apache License, Version 2.0](LICENSE-APACHE), or under the [MIT license](LICENSE-MIT), whichever you prefer.
+
+Unless you explicitly state otherwise, any contribution that you intentionally submit for inclusion in this library, as defined in the Apache-2.0 license, is licensed under both of them, without any additional terms or conditions.

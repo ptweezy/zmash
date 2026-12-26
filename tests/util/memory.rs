@@ -1,4 +1,4 @@
-//! Buffers whose neighbourhood can't be touched unnoticed
+//! Buffers whose neighborhood can't be touched unnoticed
 
 /// Where a buffer lies
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -7,7 +7,7 @@ pub enum Place {
     End,
     /// Right behind such memory
     Start,
-    /// So many bytes behind the start, between bytes that are checked afterwards
+    /// So many bytes behind the start, between bytes that are checked afterward
     Middle(usize),
 }
 

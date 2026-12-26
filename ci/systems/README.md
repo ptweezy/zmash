@@ -51,7 +51,7 @@ rights and no secrets, and nothing that they make gets released.
 - **Windows 7**: programs for it are tested, but on a new Windows.
 - **Programs for Microsoft's store** (`*-uwp-*`): the tests aren't such programs, so they can't use its C library.
 - **`i686-pc-windows-gnullvm`**: MSYS2 has no Clang with 32-bit libraries any more.
-- **Solaris**: Oracle's licence has to be accepted. illumos runs the package for Solaris, too.
+- **Solaris**: Oracle's license has to be accepted. illumos runs the package for Solaris, too.
 - **Intel's compiler**, for the same reason
 - **Minix, Plan 9, SerenityOS**: Rust can't build for them.
 - **Redox**: its newest release can't run programs that are linked with its C library.

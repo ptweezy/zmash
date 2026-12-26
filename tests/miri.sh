@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# miri.sh [TARGET...] - runs the small tests in Miri, which finds undefined behaviour and can stand in for other computers:
+# miri.sh [TARGET...] - runs the small tests in Miri, which finds undefined behavior and can stand in for other computers:
 # by default for an x86-64, a big-endian and a 32-bit one, whatever this one is. (Not for one with a 64-bit ARM CPU: most tests
 # would stop at a NEON instruction that Miri doesn't know.) It needs nightly Rust with the components miri and rust-src.
 # Miri only uses one core, so each test gets a process of its own, and JOBS=4 of them run at a time (default: one per core).

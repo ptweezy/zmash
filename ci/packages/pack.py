@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """pack.py TARGET FOLDER OUTDIR - makes a package out of a folder with the C library's files, for package.sh
 
-FOLDER has lib/ (and bin/ on Windows). This adds the header, the licences, a README, and files for pkg-config and CMake. Then it
+FOLDER has lib/ (and bin/ on Windows). This adds the header, the licenses, a README, and files for pkg-config and CMake. Then it
 writes OUTDIR/FOLDER.tar.gz (.zip for Windows), and a .json file that says what is in it. Its fields:
   target, system, cpu, bits, tier, about  what Rust says about the platform
   version, commit, rustc                  what it was made from
@@ -88,7 +88,7 @@ A DEFLATE, zlib and gzip library: <{url}>
 
 The folder can be anywhere. The library takes these functions from the program's other libraries: {needs}.
 
-It was made from commit {commit} with {rustc}, and is under the MIT licence or the Apache License 2.0, whichever you prefer.
+It was made from commit {commit} with {rustc}, and is under the MIT license or the Apache License 2.0, whichever you prefer.
 """
 
 

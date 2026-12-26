@@ -42,7 +42,7 @@ project in Xcode, or to a package:
     .binaryTarget(name: "{NAME}", path: "{NAME}.xcframework")
 
 Then `import {NAME}` in Swift, `@import {NAME};` in Objective-C, or `#include <{NAME}/{NAME}.h>` in C. The header explains the
-functions. It is under the MIT licence or the Apache License 2.0, whichever you prefer.
+functions. It is under the MIT license or the Apache License 2.0, whichever you prefer.
 """
 
 

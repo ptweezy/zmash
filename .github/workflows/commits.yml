@@ -1,0 +1,31 @@
+# Looks whether a commit names an AI agent as one of its authors, after every push to main and for every pull request. The README says
+# why such commits aren't accepted, and ci/commits.py says what counts.
+name: Commits
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, edited] # The description can become the message of a commit, so it counts, too.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: commits-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  authors:
+    name: No agents as authors
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # all commits
+          persist-credentials: false
+      - run: ci/commits.py --test
+      - run: ci/commits.py
+        env:
+          DESCRIPTION: ${{ github.event.pull_request.body }}

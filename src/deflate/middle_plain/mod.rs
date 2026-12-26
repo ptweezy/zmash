@@ -7,7 +7,7 @@
 //!
 //! 1. [`look_up`](Work::look_up) asks a hash table where the bytes at each position were last, compares 8 of them, and writes
 //!    down what the match costs. Some platforms have more of these [`TABLES`], and take the longest match of all.
-//! 2. [`find`](Work::find) goes backwards, and finds the cheapest way from each position to the end. It begins with a literal,
+//! 2. [`find`](Work::find) goes backward, and finds the cheapest way from each position to the end. It begins with a literal,
 //!    or with the position's own match, or with the same one without its last byte, or with the last match of those behind it, if
 //!    that fits the byte here, too. So matches get longer at their start, which is why one candidate for each position is enough.
 //! 3. [`walk`] follows the cheapest way, and lists its matches.

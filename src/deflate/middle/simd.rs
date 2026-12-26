@@ -254,7 +254,7 @@ pub(super) trait Simd: Copy + Into<Cpu> {
     /// `a + b`, but at most 65535
     fn plus_16(self, a: Self::V, b: Self::V) -> Self::V;
 
-    /// Puts the entries of four neighbours into their sets, one after the other: each in front of the first three, and the last one gets
+    /// Puts the entries of four neighbors into their sets, one after the other: each in front of the first three, and the last one gets
     /// lost. Returns the least of the differences to all four that were there - 1, or 65535 for more, or if the same entry was there.
     /// Without its upper [`PLACE`] bits, a hash value is an entry, with the position added. The upper bits, moved down so far, say which
     /// set it is.
@@ -346,7 +346,7 @@ mod avx2 {
     }
 
     // Most instructions work on each half of a register alone. So numbers that are far apart come together in the right order,
-    // and neighbours get mixed up.
+    // and neighbors get mixed up.
     implement! { Avx2 = "avx2,bmi1,bmi2,lzcnt,popcnt", 32, V;
     fn load(from: &List<u8>, at: usize) -> V { load256::<[u8; 32]>(part(from, at)) }
     fn store(to: &mut List<u8>, at: usize, v: V) { store256::<[u8; 32]>(part_mut(to, at), v) }

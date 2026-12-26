@@ -37,7 +37,7 @@ The levels with the smallest output belong together, even if their numbers diffe
 each KB is a case of its own. As soon as both versions can also work in pieces, that is timed, too. If the machine code hasn't
 changed, it says so and is done.
 
-- **Only neighbours are compared.** Each round has a turn for both versions, and what counts is the median of new / old over the
+- **Only neighbors are compared.** Each round has a turn for both versions, and what counts is the median of new / old over the
   rounds of a process. The machines are shared with others and change their speed all the time, but that mostly hits both.
   With the best time of each version instead, as in the other benchmarks here, the same code differs by up to 14%.
 - **Eight processes**, not one. How fast code runs also depends on where a process gets its memory, so more rounds in the same

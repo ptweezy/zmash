@@ -69,7 +69,7 @@ LOAD, STACK, RELRO = 1, 0x6474E551, 0x6474E552
 TYPE, FLAGS, ALIGN = 0, 4, 48
 # what is wrong, the file, how to damage it, and what check.py has to say
 DAMAGES = [
-    ("no licence", "LICENSE-MIT", os.remove, "don't have the same files"),
+    ("no license", "LICENSE-MIT", os.remove, "don't have the same files"),
     ("another file", "lib/more", lambda path: open(path, "w").close(), "don't have the same files"),
     ("a mistake in the header", HEADER, change("size_t size)", "sizet  size)"), f"doesn't accept {NAME}.h"),
     ("something that C++ doesn't have", HEADER, change("size_t size)", "size_t this)"), f"clang -xc++ -std=c++98 doesn't accept {NAME}.h"),

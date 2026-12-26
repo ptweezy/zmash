@@ -1,4 +1,4 @@
-//! A bit of everything, small enough for Miri: that finds undefined behaviour, and it runs the code for other kinds of
+//! A bit of everything, small enough for Miri: that finds undefined behavior, and it runs the code for other kinds of
 //! CPUs, also big-endian ones. See tests/miri.sh.
 use crate::util::check::FORMATS;
 use crate::util::flushes::{Cuts, check_flushes, compress};

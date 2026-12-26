@@ -341,10 +341,10 @@ class Release(Folder):
         def second_folder(inside, name):
             inside["other/file"] = b""
 
-        def no_licence(inside, name):
+        def no_license(inside, name):
             del inside[f"{name}/LICENSE-MIT"]
 
-        for change, says in (header, f"include/{NAME}.h in"), (outside, "a strange path"), (second_folder, "only have the folder"), (no_licence, "no LICENSE-MIT"):
+        for change, says in (header, f"include/{NAME}.h in"), (outside, "a strange path"), (second_folder, "only have the folder"), (no_license, "no LICENSE-MIT"):
             for target in "new-unknown-linux", "new-pc-windows-msvc":
                 make_package(self.at / change.__name__ / target, target, change=change)
                 self.assertIn(says, self.collect(self.built, self.at / change.__name__ / target))
@@ -656,7 +656,7 @@ class Night(Folder):
         self.assertEqual(self.decide([("old", "failure"), ("new", "success")]), (True, mine))
 
     def test_after_a_failure(self):
-        # The numbers are those of the first night that failed, even if it was cancelled, or ran out of time later.
+        # The numbers are those of the first night that failed, even if it was canceled, or ran out of time later.
         self.assertEqual(self.decide([("new", "failure"), ("old", "success")]), (True, night.seed(49)))
         self.assertEqual(self.decide([("new", "cancelled"), ("new", "timed_out"), ("new", "failure"), ("new", "success")], self.SUNDAY), (True, night.seed(47)))
         # A night that somebody has started again, and that is still waiting, doesn't count.
@@ -767,7 +767,7 @@ elif sys.argv[1:] != ["run", "rerun", "99", "--failed", "-R", "o/r"]:
             self.assertFalse(self.decide(*jobs)[0], jobs)
         # A test can print what it wants. It still had a machine.
         self.assertFalse(self.decide(self.FAILED, notes={3: [self.NOTE]})[0])
-        # Somebody has cancelled a job that was waiting.
+        # Somebody has canceled a job that was waiting.
         self.assertFalse(self.decide(self.NO_MAC, notes={2: [self.BUSY]})[0])
         self.assertFalse(self.decide(self.NO_MAC, conclusion="cancelled")[0])
 

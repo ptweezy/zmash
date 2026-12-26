@@ -52,7 +52,7 @@ if [ "$names" = all ]; then
 	[ "$(uname -s)" != Darwin ] || names="$names apple applezlib" # They come with the system.
 fi
 
-get() { # folder, repository, commit. Afterwards, the folder is complete, or it isn't there.
+get() { # folder, repository, commit. Afterward, the folder is complete, or it isn't there.
 	local d=${S:?}/${1:?} try
 	[ "$(git -C "$d" rev-parse -q --verify HEAD 2>/dev/null)" = "$3" ] && return
 	for try in 1 2 3; do

@@ -357,7 +357,7 @@ impl Finder {
 }
 
 /// Whether a message with at most 64 `tokens` should get the static codes, judging by its last 64 bytes. With codes of its own, the
-/// literals take fewer bits, but the more different ones there are, the less that saves, and the longer the header gets. Neighbours often
+/// literals take fewer bits, but the more different ones there are, the less that saves, and the longer the header gets. Neighbors often
 /// have codewords of the same length, which the header has together, so four values count as one.
 #[inline(always)]
 fn are_varied(bytes: &[u8; 64], tokens: usize) -> bool {

@@ -15,7 +15,7 @@ def until_full(more):
 
 
 def screen(r):
-    """Areas of one colour, rows that come again and again, and text in some of them"""
+    """Areas of one color, rows that come again and again, and text in some of them"""
     rows, row = [], b""
     for y in range(SIZE // WIDTH + 1):
         if y % 20 == 0:

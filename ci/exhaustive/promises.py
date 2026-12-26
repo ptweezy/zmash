@@ -6,11 +6,27 @@ c               examples in C in the README, in docs/ and in the comments of zma
 links           links from one file to another in all Markdown files lead somewhere
 functions       the header for C, the shared library and the static one have the same functions
 unsafe          only the modules that src/lib.rs names have unsafe code
+spelling        everything is written in American English
 """
 import json, os, pathlib, re, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CHECKS = {}
+# British spelling, as far as the letters show it, and American words that only look like it. "cancelled" is also GitHub's name for a
+# function and a result, so it's all right before a parenthesis and between quotes.
+BRITISH = re.compile(r"""\b(?:\w+is(?:e[ds]?|ing|ations?|ers?)|[a-z]{3,}isable|\w+lys(?:ed?|ing|ers?)
+    |\w*(?:ar[bdm]|behavi|cand|clam|col|endeav|fav|ferv|flav|harb|hon|hum|lab|neighb|od|parl|ranc|rig|rum|savi?|splend|tum|val|vap|vig)our\w*
+    |\w*(?:cance|channe|counse|dia|equa|fue|funne|initia|labe|leve|marve|mode|pane|penci|quarre|signa|tota|trave|tunne)ll(?:ed|ers?|ing)
+    |(?:\w*me|li|cen|thea|lus)tres?|\w*(?:centred|fibre|calibre|spectre|sombre|meagre)s?|(?:licen|defen|offen|preten)ces?|(?:cata|ana)logue[ds]?
+    |(?:ful|dis|en|in)(?:fil|til|stil|rol|stal)s?|(?:skil|wil)ful\w*|(?:to|after|back|for|up|down|in|out)wards|grey\w*|whilst|amongst|learnt|burnt|spelt|ageing
+    |judgements?|artefacts?|sceptic\w*|maths|programmes?|cheques?|tyres?|(?:plough|mould|draught|manoeuv)\w*|aluminium|cosy|kerbs?|storeys?|practis(?:ed|ing)
+    )\b(?![(\"'])""", re.I | re.X)
+AMERICAN = re.compile(
+    r"(?:\w*w|\b(?:an?|ar|r|m)|adv|advert|app?r|bru|cer|cha|chast|chem|circumc|comp?r|compr?om|conc|cr|cru|da|dem|desp|dev|disgu|\w*enterpr|exc|exerc|exorc|expert"
+    r"|\w*franch|gu|improv|inc|irr|lia|mala|merchand|mort|\w*no|parad|po|polona|porpo|\w*pra|(?:im)?prec|prem|\w*prom|\w*ra|repr|rev|\w*super?v|surm|surpr|sunr|telev|torto|treat"
+    r"|turquo|upr|val)is\w*",
+    re.I,
+)
 problems = []
 
 
@@ -122,6 +138,19 @@ def unsafe_():
         problems.append(f"src/lib.rs only says that there is unsafe code in {', '.join(sorted(allowed))}. It should name all modules "
                         f"that have some: {', '.join(sorted(has))}")
     return f"unsafe code only in {', '.join(sorted(has))}"
+
+
+@check
+def spelling():
+    files = [f for f in output("git", "ls-files", "-co", "--exclude-standard").splitlines() if f != pathlib.Path(__file__).relative_to(ROOT).as_posix()]
+    for f in files:
+        try:
+            lines = (ROOT / f).read_text("utf-8").splitlines()
+        except (UnicodeDecodeError, OSError):
+            continue  # a picture, or a file that is deleted
+        wrong = [(n, word) for n, line in enumerate(lines, 1) for word in BRITISH.findall(line) if not AMERICAN.fullmatch(word)]
+        problems.extend(f"{f}:{n}: {word} is British spelling, and everything here is written in American English" for n, word in wrong)
+    return f"American spelling in {len(files)} files"
 
 
 def main():

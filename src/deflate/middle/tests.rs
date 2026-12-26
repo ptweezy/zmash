@@ -597,7 +597,7 @@ fn operations<S: Simd>(cpu: S, r: &mut Random) -> Vec<u8> {
         let prices = cpu.prices(&table, small[i..].first_chunk().unwrap());
         out.extend([row, new, prices].into_iter().flat_map(lanes).flat_map(|x| x.to_le_bytes()));
     }
-    // Three sets with a few different strings. Neighbours share them, and some entries come a second time. The others are near the last
+    // Three sets with a few different strings. Neighbors share them, and some entries come a second time. The others are near the last
     // ones, or as far away as 16 bits allow, or farther.
     let (mut sets, mut first) = (zeroed::<rows::Table>().unwrap(), u32::MAX - (1 << 16));
     for i in 0..400 {

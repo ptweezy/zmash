@@ -207,7 +207,7 @@ fn long_match(
 pub(super) type Column = [[u8; 16]; ROWS / 16];
 pub(super) type Columns = [Column; 16];
 /// A byte for each position of a chunk, in the order that the path needs, and also the other way round: the lowest 4 bits of
-/// its place have changed places with those that say which of 16 segments it's in. So the same row of 16 neighbouring segments
+/// its place have changed places with those that say which of 16 segments it's in. So the same row of 16 neighboring segments
 /// is together in memory, and so are 16 positions after each other in what was turned twice.
 pub(super) type Turned = [Columns; LANES / 16];
 
@@ -225,7 +225,7 @@ simd! {
     /// Turns columns of 16 bytes into rows. For rows, that's the way back.
     ///
     /// Mixing the two halves of 16 columns like cards makes rows out of them if it's done four times. A large register has the columns
-    /// of two neighbouring tiles. With small ones, the half that a short chunk doesn't use is left out.
+    /// of two neighboring tiles. With small ones, the half that a short chunk doesn't use is left out.
     pub(super) fn turn(cpu, size: usize, from: &Turned, to: &mut Turned) {
         for both in 0..if S::N == LANES { LANES / 16 } else { parts(size, S::N) } * ROWS / S::N {
             let (half, tile) = (both / (ROWS / S::N), both % (ROWS / S::N));

@@ -4,7 +4,7 @@
 //! [`Stream::add`] with the end of this piece and with the list of its [`Matches`]. All other bytes of the piece are
 //! literals, which are read from the input, so a match finder never has to touch them.
 //!
-//! The matches become tokens right away, and those get counted. A block consists of one or more pieces: neighbours are
+//! The matches become tokens right away, and those get counted. A block consists of one or more pieces: neighbors are
 //! joined as long as that makes the output smaller, which can be told well enough from their counts.
 use super::NoSpace;
 use super::bits::BitWriter;
@@ -499,7 +499,7 @@ impl<'a, 'o> Stream<'a, 'o> {
         b.gain
     }
 
-    /// Joins neighbours as long as this makes the output smaller, those first that gain the most.
+    /// Joins neighbors as long as this makes the output smaller, those first that gain the most.
     fn join(&mut self) {
         while self.waiting > 1 {
             let (mut best, mut most) = (PIECES, 0);

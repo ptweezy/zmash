@@ -1,6 +1,6 @@
 //! Matches of 9 bytes and more
 //!
-//! For the candidate at each position, only 8 bytes get compared. The neighbouring positions of a longer match mostly have the same
+//! For the candidate at each position, only 8 bytes get compared. The neighboring positions of a longer match mostly have the same
 //! candidate, but where a part of it was seen again later on, they have others. So wherever a candidate begins that could be longer,
 //! this looks how far it really goes in both directions. Only one of them matters at each position: how good they are compared to
 //! each other depends on where they end and on their offsets, so it is the same everywhere. What is left is a list of matches, each

@@ -14,7 +14,7 @@ These settings make a release safer. Only an owner of the repository can change 
 
 | Where | What | Why |
 |---|---|---|
-| Settings, General, Releases | Enable release immutability | Nobody can change the files of a published release or move its tag, also not somebody who has stolen a password. The text can still be changed. It only counts for releases that are made afterwards. |
+| Settings, General, Releases | Enable release immutability | Nobody can change the files of a published release or move its tag, also not somebody who has stolen a password. The text can still be changed. It only counts for releases that are made afterward. |
 | Settings, Rules, Rulesets, a new one for tags | `v*`: restrict updates and deletions | The same for the time before it is published. You then have to switch it off to delete the tag of a release that went wrong. |
 | Settings, Actions, General | Require actions to be pinned to a full-length commit SHA | They are, and this way it stays so. |
 | Settings, Actions, General | Require approval for all external contributors | Nobody can use our machines with a pull request before you have had a look at it. |
@@ -150,7 +150,7 @@ and publish have `cache-mode: none`, so GitHub doesn't let them read or write an
 poisoned one, a test could say that all is well when it isn't. It can't change a package.
 
 **Something of somebody else.** Our workflows only use actions of GitHub itself (`actions/...`), each pinned to a commit, so that nobody
-can exchange it afterwards. But many tests run things that come from elsewhere: images of other systems, compilers, engines for
+can exchange it afterward. But many tests run things that come from elsewhere: images of other systems, compilers, engines for
 JavaScript. So they only start after the checksums of all packages are written down. Before that, nothing runs but our own code and
 what comes from Rust and Ubuntu.
 

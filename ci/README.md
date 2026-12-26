@@ -8,6 +8,7 @@ Everything here runs on GitHub's machines, and most of it also on your own.
 |---|---|---|
 | `test.yml` | every push to `main`, every pull request | seven jobs with the tests that take a few minutes: on Linux, macOS and Windows, for other CPUs, in Miri, of the scripts here |
 | `performance.yml` | the same, in two jobs; nightly and for a release with more | whether this version is slower or larger, or needs more memory, than the one before |
+| `commits.yml` | every push to `main`, every pull request | whether a commit names an AI agent as one of its authors, which this project doesn't accept |
 | `packages.yml` | nightly, release | the C library for every platform that isn't Apple's or Windows |
 | `bundles.yml` | nightly, release | the C library for Apple's platforms and Windows; an XCFramework, a package for Android, a WebAssembly module |
 | `emulators.yml` | nightly, release | other CPUs, older x86 CPUs, WebAssembly, and systems without an operating system, on Linux |
@@ -19,7 +20,7 @@ Everything here runs on GitHub's machines, and most of it also on your own.
 | `repeat.yml` | after a run that failed | starts jobs again that never got a machine, and no others |
 | `benchmark.yml`, `run.yml` | by hand | the speed of two versions on several machines, or any command: see [bench/README.md](../bench/README.md) |
 
-A push has to be answered quickly, so its nine jobs take about a quarter of an hour, and everything that takes longer waits for the
+A push has to be answered quickly, so its ten jobs take about a quarter of an hour, and everything that takes longer waits for the
 night or a release. The nights leave out what `nights.py` lists. All but `everything.yml` can be started by hand (`gh workflow run NAME.yml --ref BRANCH`), and most have the input `only`:
 a regular expression that chooses some of the jobs or platforms. [How to make a release](../docs/releasing.md)
 
@@ -72,7 +73,7 @@ can still be tested in a program for another one. Then the place of the test sta
 |---|---|
 | `release/version.py` | the version: writes a new one everywhere, and checks that all places agree |
 | `release/check.sh` | whether a commit can be released with a tag |
-| `release/files.py` | collects all packages, looks into them, writes checksums, and notices when something changes afterwards |
+| `release/files.py` | collects all packages, looks into them, writes checksums, and notices when something changes afterward |
 | `release/source.sh`, `release/crate.sh` | pack up the source, and the crate as crates.io would get it |
 | `release/notes.py` | writes the text of a release and `PLATFORMS.md` |
 | `release/publish.sh` | makes the draft |
@@ -80,6 +81,7 @@ can still be tested in a program for another one. Then the place of the test sta
 | `nights.py` | what the nights leave out for now, and why |
 | `release/repeat.py` | says whether a run only failed because there was no machine for it |
 | `release/test.py` | tests all of these with a made-up release and a made-up GitHub, on your own computer, in half a minute |
+| `commits.py` | looks for commits that name an AI agent as one of their authors |
 | `lint.sh` | looks for mistakes in all workflows and shell scripts |
 | `apt.sh` | installs packages of Ubuntu on GitHub's machines, also when one of the servers is very slow |
 

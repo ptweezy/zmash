@@ -5,9 +5,9 @@
 //!
 //! 1. [`find`]: hash tables remember where the same 3 bytes were last, the same 5, and so on. Each position keeps the longest
 //!    of its matches, of which only the first 8 bytes are known, and the 8 bytes in front of it.
-//! 2. [`long`]: the matches of neighbouring positions are often parts of one long match. Its ends get compared byte by byte.
+//! 2. [`long`]: the matches of neighboring positions are often parts of one long match. Its ends get compared byte by byte.
 //! 3. [`price`]: what each literal and each offset costs is known from what came before.
-//! 4. [`path`] goes backwards through many segments of the chunk side by side, and finds the cheapest way from each position
+//! 4. [`path`] goes backward through many segments of the chunk side by side, and finds the cheapest way from each position
 //!    to the end of its segment. A match that also fits the bytes in front of it is handed on to them, which is why one
 //!    candidate for each position is enough. Then it follows the cheapest way and lists its matches.
 //!

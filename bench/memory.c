@@ -73,7 +73,7 @@ static const char *const modes[MODES] = { "c", "cs", "cm", "d", "ds" };
 static uint8_t *data, *packed, *out;
 static size_t packed_size, room;
 
-/* One call. It runs in a thread, on a stack where one can see afterwards how far down it went. */
+/* One call. It runs in a thread, on a stack where one can see afterward how far down it went. */
 typedef struct { const library *lib; const char *mode; int level, done; size_t size, result; } job;
 static int can(const library *l, const char *mode)
 {

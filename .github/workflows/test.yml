@@ -1,6 +1,6 @@
-# Builds and tests the library after every push to main and for every pull request. These jobs and the two of performance.yml are all
-# that runs then, and none should take longer than a quarter of an hour. What takes longer runs before a release and, except for what
-# ci/nights.py leaves out, every night (nightly.yml).
+# Builds and tests the library after every push to main and for every pull request. These jobs, the two of performance.yml and
+# the small one of commits.yml are all that runs then, and none should take longer than a quarter of an hour. What takes longer runs
+# before a release and, except for what ci/nights.py leaves out, every night (nightly.yml).
 name: Test
 
 on:
@@ -84,7 +84,7 @@ jobs:
       - run: SHARE=$((GITHUB_RUN_NUMBER % 3))/3 tests/i686.sh
       - run: tests/big-endian.sh
 
-  # Finds undefined behaviour. It is slow, so only small tests run in it, and here only half of them, and more if there is time. The
+  # Finds undefined behavior. It is slow, so only small tests run in it, and here only half of them, and more if there is time. The
   # next push has the others. It is the code for AVX2, and most tests have fewer checks. The exhaustive tests have the rest.
   miri:
     name: Miri

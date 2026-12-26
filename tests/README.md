@@ -5,7 +5,7 @@ also checks the debug assertions. If there is little memory, fewer tests run at 
 
 Every stream goes through all variants of the code, one after the other: with all features of the CPU, without the newest,
 and so on. Input and output lie right in front of memory that can't be accessed, right behind such memory, or between bytes
-that are checked afterwards. The output contains wrong bytes before, so what isn't written is noticed. zlib and a simple
+that are checked afterward. The output contains wrong bytes before, so what isn't written is noticed. zlib and a simple
 decoder (`util/reference.rs`) say what has to come out: exactly how many bytes are read and written, and which error it is.
 (If the output is too small, and the input is also wrong or too short behind that, either error is right.) Both have to
 agree. zlib comes from the system, at run time: `libz.so.1` on Linux, and `/usr/lib/libz.1.dylib` on macOS. Windows has none, so
@@ -97,7 +97,7 @@ On Apple's CPUs, the compiler may use everything that an M1 has, so there is onl
 the same kind of match finders: those for AVX2, for x86-64 without AVX2, for NEON, or for all other CPUs. The levels from 4 on make
 the same output with AVX2 and NEON.
 
-`tests/miri.sh` looks for undefined behaviour, also on simulated big-endian and 32-bit computers. With 4 cores, it takes about
+`tests/miri.sh` looks for undefined behavior, also on simulated big-endian and 32-bit computers. With 4 cores, it takes about
 21 minutes for x86-64, where the code for each kind of CPU has a round of its own, and 12 for each of the others. Every match
 finder has its turn there, but the best level only in tests of its own. `tests/i686.sh` runs all tests as a 32-bit program. Both
 include the unit tests in `src/`.

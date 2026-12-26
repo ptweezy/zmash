@@ -45,7 +45,7 @@ if [ -z "$found" ]; then
 fi
 [ "$(wc -l <<<"$found")" = 1 ] || fail "there is more than one release for $tag. Delete the drafts that are wrong: $found"
 IFS=$'\t' read -r id draft url <<<"$found"
-[ "$draft" = true ] || fail "$tag is published already: $url. A release never changes afterwards. Make a new version instead."
+[ "$draft" = true ] || fail "$tag is published already: $url. A release never changes afterward. Make a new version instead."
 again gh release edit "$tag" -R "$GITHUB_REPOSITORY" "${text[@]}" >/dev/null
 
 # GitHub computes a checksum of each file that it gets. So this knows what is missing, and in the end that all of it is right.

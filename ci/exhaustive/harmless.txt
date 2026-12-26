@@ -79,7 +79,7 @@ src/inflate/tables.rs  pub(super) const LITLEN_BITS: usize = 12;  ->  pub(super)
 
 # A value that nobody looks at, or that is there already, or that is replaced before anybody looks at it
 src/inflate/tables.rs  let mut num_lengths = 0;  ->  let mut num_lengths = 1;
-# The lowest of these bits are cut off afterwards.
+# The lowest of these bits are cut off afterward.
 src/inflate/tables.rs  let mut v = 0; // the next code, as the highest of 16 bits  (no. 2)  ->  let mut v = 1; // the next code, as the highest of 16 bits
 src/inflate/header.rs  next += (63 - (left & 63) as usize) >> 3;  ->  next += (63 - (left & 62) as usize) >> 3;
 

@@ -2,8 +2,8 @@
 //! all of them, in two passes
 //!
 //! 1. [`rows`] finds the matches of a region.
-//! 2. [`ways`] finds the cheapest way through each group of 4096 positions. The first pass goes backwards through the groups, and only
-//!    through half of each, to see which symbols come. The last pass goes forwards. Its prices come from the symbols of the groups around,
+//! 2. [`ways`] finds the cheapest way through each group of 4096 positions. The first pass goes backward through the groups, and only
+//!    through half of each, to see which symbols come. The last pass goes forward. Its prices come from the symbols of the groups around,
 //!    above all of the next few, and it knows what it costs to go on behind each group.
 //! 3. The last pass gives its matches to the stream, which makes blocks of them.
 use super::rows::{FRONT, LONGEST, REGION, Rows};
