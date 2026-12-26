@@ -462,16 +462,17 @@ fn number(flush: Flush) -> c_int {
     }
 }
 
-/// All levels. In Miri, the best one takes more than a minute for anything, so it only has a few unit tests there.
+/// All levels. In Miri, the best one takes more than a minute for anything, so it only has a few unit tests there. Without SIMD, the one
+/// below it does the same.
 pub fn levels() -> std::ops::RangeInclusive<u32> {
     match foreign() {
-        None => zmash::MIN_LEVEL..=zmash::MAX_LEVEL - cfg!(miri) as u32,
+        None => zmash::MIN_LEVEL..=zmash::MAX_LEVEL - if cfg!(miri) { 2 } else { 0 },
         Some(_) => 0..=(0..100).take_while(|&l| Compressor::new(l).is_some()).last().unwrap(),
     }
 }
 /// Large inputs are smaller by this factor, because the best level is slow, above all with debug assertions.
 pub fn less(level: u32) -> usize {
-    if level <= 8 {
+    if level <= 9 {
         1
     } else if cfg!(debug_assertions) {
         16

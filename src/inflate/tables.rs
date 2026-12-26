@@ -53,7 +53,8 @@ use crate::common::*;
 use crate::mem::{Constant, Once};
 use core::hint::select_unpredictable;
 
-pub(super) const LITLEN_BITS: usize = 12;
+/// 32-bit CPUs without SIMD mostly have small caches, too, and each bit makes the table twice as large.
+pub(super) const LITLEN_BITS: usize = if PLAIN_32 { 11 } else { 12 };
 pub(super) const OFFSET_BITS: usize = 8;
 pub(super) const SPECIAL: u32 = 3 << 6;
 pub(super) const NO_OFFSET: u32 = 1 << 8;
@@ -88,7 +89,13 @@ pub(super) const fn uses(bits: u32) -> u32 {
 /// The extra bits of an entry: those of `b` from the number in bits 9–12 up to the one in bits 0–5
 #[inline(always)]
 pub(super) fn extra(b: u64, e: u32) -> u32 {
-    ((b & ((1 << (e & 63)) - 1)) >> (e >> 9 & 15)) as u32
+    if NARROW { extra_narrow(b as u32, e) } else { ((b & ((1 << (e & 63)) - 1)) >> (e >> 9 & 15)) as u32 }
+}
+/// The same for registers with 32 bits. No code uses more of them, together with its extra bits. `LONG` doesn't matter, because entries
+/// with it have none, and x86 needs no instruction for a number below 32.
+#[inline(always)]
+pub(super) fn extra_narrow(b: u32, e: u32) -> u32 {
+    (b & !(!0 << (e & 31))) >> (e >> 9 & 31)
 }
 
 /// Makes the entry of a length `SPECIAL`.
@@ -103,10 +110,18 @@ zeroable! {
         others: [u32; 64],
         /// All bytes with their bits in reverse order
         reversed: [u8; REVERSED],
+        /// How bytes repeat (see [`Rows`])
+        pub(super) rows: Rows,
     }
 }
 /// This is empty where the CPU has an instruction for it.
 const REVERSED: usize = 256 * !cfg!(target_arch = "aarch64") as usize;
+/// Row n: where to take bytes from so that the first n of 16 repeat. Only the copies with SIMD instructions need this.
+pub(super) type Rows = [[u8; 16];
+    17 * cfg!(any(
+        all(target_arch = "x86_64", target_feature = "sse2"),
+        all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
+    )) as usize];
 impl Constants {
     pub(super) fn make(&mut self) {
         if self.others[0] == 0 {
@@ -116,6 +131,10 @@ impl Constants {
     #[cold]
     #[inline(never)]
     fn first(&mut self) {
+        for (i, to) in self.rows.as_flattened_mut().iter_mut().enumerate().skip(16) {
+            no_unrolling();
+            *to = (i as u32 % 16 % (i as u32 / 16)) as u8;
+        }
         for i in 0..self.reversed.len() / 8 {
             no_unrolling();
             // Of eight in a row, the lowest three bits become the highest ones.
@@ -177,14 +196,8 @@ zeroable! {
     /// What is needed for any block
     #[repr(C, align(64))]
     pub(crate) struct Small {
-        /// These are the tables for short static blocks: several literals with 8 bits can be decoded at once.
-        pub(super) is_static: bool,
-        /// There is a [`Large`], and decoding in several places at once may work.
-        pub(super) lanes_fit: bool,
-        /// The number of index bits of `litlen`, or 0 if the last block has the table of [`Large`] instead
-        bits: u32,
-        pub(super) offset: [u32; 1 << OFFSET_BITS],
         pub(super) codes: Codes,
+        pub(super) offset: [u32; 1 << OFFSET_BITS],
         pub(super) litlen: [u32; 1 << SMALL_BITS],
     }
 }
@@ -195,7 +208,7 @@ impl Constant for Small {
     fn make(&mut self) {
         self.set_static();
         self.build(None);
-        self.is_static = true;
+        self.codes.is_static = true;
     }
 }
 zeroable! {
@@ -208,7 +221,7 @@ zeroable! {
         pub(super) offset_x: [u64; REPLAY_CODES],
         scratch: Scratch,
         /// Bits per symbol * 1024 that a compressor expected when it made the code: every code of n bits is right for a symbol
-        /// that comes up once in 2^n. (Up to `build_for_lanes`, these are 64 times the bits of the literals alone.)
+        /// that comes up once in 2^n. (Up to `build_for_lanes`, these are 64 times as many, without the bits of the offsets.)
         pub(super) symbol_bits: u32,
         /// How many of 2^16 symbols it expected to be matches of up to 16 bytes, of up to 32, and of more
         pub(super) matches: [u32; 3],
@@ -240,7 +253,7 @@ zeroable! {
         adds: [u32; 512],
         /// Where those that use n bits start in both. Literals come first.
         starts: [u32; 16],
-        /// The codes of all length symbols, and their entries, and then a 0
+        /// The codes of all length symbols, and their entries
         lengths: [[u32; 2]; 32],
     }
 }
@@ -285,6 +298,13 @@ fn double(table: &mut [u32], size: usize) {
         // What is copied too much gets overwritten later.
         let low: [u32; 16] = *table.first_chunk().unwrap();
         *table[size..].first_chunk_mut().unwrap() = low;
+    } else if PLAIN_32 {
+        // Without SIMD, a copy of 64 bytes would be a call.
+        if let Some((low, high)) = table.split_at_mut_checked(size)
+            && let Some(high) = high.get_mut(..size)
+        {
+            high.copy_from_slice(low);
+        }
     } else if let Some((low, high)) = table.split_at_mut_checked(size) {
         for (h, l) in high.as_chunks_mut::<16>().0.iter_mut().zip(low.as_chunks::<16>().0) {
             *h = *l;
@@ -372,7 +392,7 @@ pub(super) const ARM_SERVER: bool = cfg!(all(target_arch = "aarch64", not(target
 /// with extra bits that aren't in the index are `SPECIAL`: less instructions for the others, but more wrong branches.
 pub(super) const EXTRA_IN_LOOP: bool = !ARM_SERVER && !cfg!(target_family = "wasm");
 /// The most index bits for smaller ones
-const SMALL_BITS: usize = 11;
+pub(super) const SMALL_BITS: usize = 11;
 
 /// Lanes don't pay off if 19 of 20 symbols are literals with codes of less than so many bits: on x86-64, two of them fit in an entry.
 /// (On Neoverse N2, they make any block with less than 5% of matches up to a third slower.)
@@ -421,15 +441,15 @@ impl Small {
         let (shortest, longest, symbol_bits, mut lanes_fit) = shape(codes.litlen());
         let mut bits = 0;
         if let Some(more) = large {
-            more.build_pairs(codes.litlen());
             (more.is_ready, more.shortest, more.symbol_bits) = (false, shortest, symbol_bits);
+            more.build_pairs(codes.litlen());
             // If a length and an offset have codes of one bit, most tokens are probably the same.
             lanes_fit = lanes_fit && !(codes.litlen().count(1) != 0 && codes.offset().count(1) != 0);
         } else {
             (bits, lanes_fit) = (longest.clamp(5, SMALL_BITS), false);
             fill(&mut litlen[..1 << bits], codes.litlen());
         }
-        if NARROW && bits == 0 {
+        if NARROW && OFFSET_MAX < OFFSET_BITS as u32 + 13 && bits == 0 {
             for e in offset {
                 no_unrolling();
                 if *e & 63 > OFFSET_MAX {
@@ -437,19 +457,19 @@ impl Small {
                 }
             }
         }
-        (self.bits, self.lanes_fit, self.is_static) = (bits as u32, lanes_fit, false);
+        (codes.bits, codes.lanes_fit, codes.is_static) = (bits as u32, lanes_fit, false);
     }
 
     /// Whether there could be better ones for a large block
     pub(super) fn are_small(&self) -> bool {
-        self.bits != 0
+        self.codes.bits != 0
     }
 
     /// The tables that have been built last, with the same `large` as then
     pub(super) fn view<'a>(&'a self, large: Option<&'a Large>) -> View<'a> {
         let litlen = match large {
             Some(more) if !self.are_small() => &more.litlen[..],
-            _ => &self.litlen[..1 << (self.bits as usize).min(SMALL_BITS)],
+            _ => &self.litlen[..1 << (self.codes.bits as usize).min(SMALL_BITS)],
         };
         View { litlen, small: self }
     }
@@ -463,22 +483,6 @@ impl Tables<'_> {
 }
 
 impl Large {
-    /// Finds out what the block probably looks like: its compressor has made the codes to fit it. An offset uses `bits` / 256.
-    #[inline(always)]
-    fn set_expectations(&mut self, bits: u32) {
-        let mut sum = 0;
-        self.matches = [0; 3];
-        for &[_, e] in &self.scratch.lengths {
-            if e == 0 {
-                break;
-            }
-            let share = 1 << 16 >> code_bits(e);
-            sum += share * (bits + (e & 63) * 256);
-            self.matches[(((e >> 24) + (e >> 6 & 3) - 1) / 16).min(2) as usize] += share;
-        }
-        self.symbol_bits = (self.symbol_bits + (sum >> 8)) >> 6;
-    }
-
     /// Builds the litlen table for the lanes, with two symbols per entry where they fit, and with the extra bits of the
     /// lengths in the index.
     ///
@@ -487,7 +491,8 @@ impl Large {
     #[inline(never)]
     fn build_pairs(&mut self, code: Code) {
         const MASK: usize = (1 << LITLEN_BITS) - 1;
-        let Large { litlen: table, scratch: Scratch { places, adds, starts, lengths }, .. } = self;
+        let Large { litlen: table, symbol_bits, matches, scratch: Scratch { places, adds, starts, lengths }, .. } =
+            self;
         let c = &code.codes.constants;
         let mut num = 0;
         // Which of `lengths` use n bits with their extra bits. 12 stands for more, too.
@@ -495,6 +500,7 @@ impl Large {
         let mut num_lengths = 0;
         let mut v = 0; // the next code, as the highest of 16 bits
         *table.first_chunk_mut().unwrap() = [UNKNOWN; 16];
+        *matches = [0; 3];
 
         for bits in 1..=LITLEN_BITS {
             double(table, 1 << (bits - 1));
@@ -516,6 +522,9 @@ impl Large {
                     continue;
                 }
                 lengths[num_lengths & 31] = [at as u32, e];
+                let share = 1 << 16 >> bits;
+                matches[(((e >> 24) + (e >> 6 & 3) - 1) / 16).min(2) as usize] += share;
+                *symbol_bits += share * (e & 63);
                 lengths_with[(e as usize & 63).min(LITLEN_BITS)] |= 1 << num_lengths;
                 num_lengths += 1;
             }
@@ -559,7 +568,6 @@ impl Large {
                 }
             }
         }
-        lengths[num_lengths & 31] = [0; 2]; // This is where they end.
     }
 }
 
@@ -604,7 +612,7 @@ lanes_fn! {
         let Tables { small: Small { offset, codes, .. }, more } = t;
         let mut moment = Moment { literals: [0; 1 << OFFSET_BITS], columns: [[0; 1 << OFFSET_BITS]; 2] };
         let bits = set_columns(&mut moment, offset, codes, &mut more.offset_x);
-        more.set_expectations(bits);
+        more.symbol_bits = (more.symbol_bits + (bits * more.matches.iter().sum::<u32>() >> 8)) >> 6;
         more.step_bits.build(&mut moment.columns, more.shortest);
         more.is_ready = true;
     }

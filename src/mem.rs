@@ -159,14 +159,6 @@ unsafe fn zeros(layout: Layout) -> *mut u8 {
     unsafe { alloc_zeroed(layout) }
 }
 
-/// What is there already, or else new memory, or `None` if that runs out
-pub(crate) fn get<T: Zeroable>(memory: &mut Option<Box<T>>) -> Option<&mut T> {
-    if memory.is_none() {
-        *memory = zeroed();
-    }
-    memory.as_deref_mut()
-}
-
 /// Types whose memory waits for the next one of them when it isn't needed any more. The macro `reused!` implements it.
 ///
 /// Many programs make a new compressor for each message. Getting its memory and clearing it would take longer than a small message,
@@ -563,6 +555,23 @@ macro_rules! vectors {
         }
     )*};
 }
+/// A table that the compiler can't look into. From one that it knows, it makes a copy of each vector, and of each part of
+/// one that is needed, and these take more room than the table.
+#[inline(always)]
+#[allow(dead_code)]
+#[allow(clippy::pointers_in_nomem_asm_block)] // Nothing gets read. If it said so, each use would be on its own.
+pub(crate) fn table<T>(t: &'static T) -> &'static T {
+    #[cfg(all(any(target_arch = "x86_64", target_arch = "aarch64"), not(miri)))]
+    // SAFETY: this assembly code has no instructions, so the pointer stays the same.
+    unsafe {
+        let mut p: *const T = t;
+        core::arch::asm!("/* {0:x} */", inout(reg) p, options(pure, nomem, nostack, preserves_flags));
+        &*p
+    }
+    #[cfg(not(all(any(target_arch = "x86_64", target_arch = "aarch64"), not(miri))))]
+    t
+}
+
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 mod vectors {
     use super::Plain;
@@ -580,22 +589,6 @@ mod vectors {
             // SAFETY: this reads nothing.
             unsafe { _mm_prefetch::<HINT>(core::ptr::from_ref(a).cast::<i8>().wrapping_add(4096)) }
         }
-    }
-
-    /// A table that the compiler can't look into. From one that it knows, it makes a copy of each vector, and of each part of
-    /// one that is needed, and these take more room than the table.
-    #[inline(always)]
-    #[allow(clippy::pointers_in_nomem_asm_block)] // Nothing gets read. If it said so, each use would be on its own.
-    pub(crate) fn table<T>(t: &'static T) -> &'static T {
-        #[cfg(not(miri))]
-        // SAFETY: this assembly code has no instructions, so the pointer stays the same.
-        unsafe {
-            let mut p: *const T = t;
-            core::arch::asm!("/* {:r} */", inout(reg) p, options(pure, nomem, nostack, preserves_flags));
-            &*p
-        }
-        #[cfg(miri)]
-        t
     }
 }
 #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
@@ -702,6 +695,24 @@ mod vectors {
 ))]
 #[allow(unused_imports)]
 pub(crate) use vectors::*;
+
+/// Asks for the cache line of `a`. Apple's CPUs know by themselves early enough what they need, so there this does nothing.
+#[inline(always)]
+pub(crate) fn fetch<T>(a: &T) {
+    let a = core::ptr::from_ref(a);
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    // SAFETY: this reads nothing.
+    unsafe {
+        core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(a.cast());
+    }
+    #[cfg(all(target_arch = "aarch64", not(target_vendor = "apple"), not(miri)))]
+    // SAFETY: this reads nothing. With 32-bit pointers, the upper half of the register can be anything, but asking for data that isn't
+    // there does nothing.
+    unsafe {
+        core::arch::asm!("prfm pldl1keep, [{:x}]", in(reg) a, options(nostack, preserves_flags, readonly));
+    }
+    let _ = a;
+}
 
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 mod ends {

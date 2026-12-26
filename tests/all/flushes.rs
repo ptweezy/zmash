@@ -480,6 +480,15 @@ mod writers {
         }
     }
 
+    /// What has been read counts as written, even if the other writer fails then. The next call returns the error.
+    #[test]
+    fn an_error_waits_for_the_next_call() {
+        let (data, mut no_room) = (vec![0; 1 << 20], [0; 0]);
+        let mut w = CompressWriter::new(0, FORMATS[0], &mut no_room[..]).unwrap();
+        assert!((1..data.len()).contains(&w.write(&data).unwrap()));
+        assert_eq!(w.write(&data).unwrap_err().kind(), ErrorKind::WriteZero);
+    }
+
     #[test]
     fn writers() {
         random_cases(20 * levels(), |t| {

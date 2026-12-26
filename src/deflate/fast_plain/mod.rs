@@ -71,7 +71,8 @@ impl FastPlain {
             let mut again = PLACES - found.parts::<ROOM>()[2][0] as usize;
             while p < to {
                 no_unrolling();
-                let [mut first, mut second] = [0, 1].map(|i| look_up(&mut tables[0], FACTORS[0], b, p + i));
+                let (mut first, mut second) =
+                    (look_up(&mut tables[0], FACTORS[0], b, p), look_up(&mut tables[0], FACTORS[0], b, p + 1));
                 if !fastest {
                     first = better(first, look_up(&mut tables[1], FACTORS[1], b, p));
                     second = better(second, look_up(&mut tables[1], FACTORS[1], b, p + 1));
@@ -97,7 +98,8 @@ impl FastPlain {
                 // There can be more in front of it, but not in front of the stream. An empty entry leads to the place 0, and all others
                 // at least to [`batches::FRONT`], so there are 8 bytes in front of it, or none that could count.
                 debug_assert!(start == offset || start - offset >= 8);
-                let [now, old] = [0, offset].map(|back| load64(text, (start - back).wrapping_sub(8) % PLACES));
+                let before = start.wrapping_sub(8);
+                let (now, old) = (load64(text, before % PLACES), load64(text, before.wrapping_sub(offset) % PLACES));
                 start -= ((now ^ old).leading_zeros() as usize / 8).min(start - last).min(start - offset);
                 found.count += 1;
                 let i = found.count % MATCHES;

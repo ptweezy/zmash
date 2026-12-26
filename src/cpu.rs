@@ -211,7 +211,8 @@ fn detect() -> u32 {
         }
         let hwcap = hwcap();
         let bit = |n: u32| (hwcap >> n) as u32 & 1;
-        CRC32 * bit(7) | PMULL * bit(4) | SHA3 * bit(17) | DOTPROD * bit(20)
+        // (Without `hidden`, the compiler does this with vectors, and their constants take more room than all of it.)
+        hidden(CRC32 * bit(7) | PMULL * bit(4)) | SHA3 * bit(17) | DOTPROD * bit(20)
     }
     #[cfg(windows)]
     {
@@ -492,19 +493,64 @@ pub(crate) const fn covers(all: &str, some: &str) -> bool {
 }
 const _: () = assert!(covers("a,bc,d", "bc,a,d") && covers("a", "a") && !covers("a,bc", "a,b") && !covers("b", "bc"));
 
+/// What [`hidden`] can hide
+pub(crate) trait Hide: Copy {
+    fn hide(self) -> Self;
+}
+macro_rules! hide {
+    ($($t:ty: $register:ty, $back:expr;)*) => { $(
+        impl Hide for $t {
+            #[inline(always)]
+            fn hide(self) -> $t {
+                #[cfg(all(any(target_arch = "x86_64", target_arch = "aarch64"), not(miri)))]
+                {
+                    let mut x = self as $register;
+                    // SAFETY: there are no instructions in it.
+                    unsafe { core::arch::asm!("/* {0:x} */", inout(reg) x, options(pure, nomem, nostack, preserves_flags)) };
+                    ($back)(x)
+                }
+                #[cfg(not(all(any(target_arch = "x86_64", target_arch = "aarch64"), not(miri))))]
+                core::hint::black_box(self)
+            }
+        }
+    )* };
+}
+hide! {
+    usize: usize, |x| x;
+    u64: u64, |x| x;
+    u32: u32, |x| x;
+    bool: u32, |x| x != 0;
+}
+
+/// This also works for vectors. If the compiler knows how one comes from another one, it often makes a constant for it.
+#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+impl Hide for core::arch::aarch64::uint8x16_t {
+    #[inline(always)]
+    fn hide(self) -> Self {
+        #[cfg(not(miri))]
+        {
+            let mut x = self;
+            // SAFETY: there are no instructions in it.
+            unsafe { core::arch::asm!("/* {0:q} */", inout(vreg) x, options(pure, nomem, nostack, preserves_flags)) };
+            x
+        }
+        #[cfg(miri)]
+        self
+    }
+}
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+impl Hide for core::arch::wasm32::v128 {
+    #[inline(always)]
+    fn hide(self) -> Self {
+        self
+    }
+}
+
 /// The same number, but the compiler doesn't know which one it is, so it can't write down all rounds of a loop with so many.
 /// Unlike with `black_box`, it stays in its register.
 #[inline(always)]
-pub(crate) fn hidden(x: usize) -> usize {
-    #[cfg(all(any(target_arch = "x86_64", target_arch = "aarch64"), not(miri)))]
-    {
-        let mut x = x;
-        // SAFETY: there are no instructions in it.
-        unsafe { core::arch::asm!("/* {0:x} */", inout(reg) x, options(pure, nomem, nostack, preserves_flags)) };
-        x
-    }
-    #[cfg(not(all(any(target_arch = "x86_64", target_arch = "aarch64"), not(miri))))]
-    core::hint::black_box(x)
+pub(crate) fn hidden<T: Hide>(x: T) -> T {
+    x.hide()
 }
 
 /// Defines a function for the CPUs that a type from this module stands for. The features have to be written out, because

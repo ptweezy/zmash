@@ -1,5 +1,6 @@
 //! Copies matches on CPUs that can make 16 bytes with any period at once.
 use super::single::copy_plain;
+use super::tables::Rows;
 use crate::common::{chunk, chunk_mut};
 use crate::mem::{load128, load256, store128, store256};
 #[cfg(target_arch = "aarch64")]
@@ -13,37 +14,26 @@ use core::arch::x86_64::{
     _mm_sub_epi8 as sub, _mm256_broadcastsi128_si256, _mm256_set_m128i, _mm256_shuffle_epi8,
 };
 
-/// Row n: where to take bytes from so that the first n of 16 repeat
-static REPEAT: [[u8; 16]; 17] = {
-    let mut t = [[0; 16]; 17];
-    let mut i = 16;
-    while i < 17 * 16 {
-        t[i / 16][i % 16] = (i % 16 % (i / 16)) as u8;
-        i += 1;
-    }
-    t
-};
-
 /// What to add to an offset below 16 so that it is the first multiple that is at least 16, or 0 for others (for 0, it is 15)
 #[inline(always)]
-pub(super) fn up_to_16(offset: usize) -> usize {
-    15usize.wrapping_sub(REPEAT[offset.min(16)][15] as usize)
+pub(super) fn up_to_16(rows: &Rows, offset: usize) -> usize {
+    15usize.wrapping_sub(rows[offset.min(16)][15] as usize)
 }
 
 features! {
     /// The first `offset` of these bytes again and again
     #[inline]
-    pub(super) fn repeat(mut bytes: [u8; 16], offset: usize) -> [u8; 16] {
-        let v = shuffle(load128(&bytes), load128(&REPEAT[offset.min(16)]));
+    pub(super) fn repeat(rows: &Rows, mut bytes: [u8; 16], offset: usize) -> [u8; 16] {
+        let v = shuffle(load128(&bytes), load128(&rows[offset.min(16)]));
         store128(&mut bytes, v);
         bytes
     }
 
     /// 32 bytes like that
     #[inline]
-    fn repeat_more(bytes: &[u8; 16], offset: usize) -> Part {
+    fn repeat_more(rows: &Rows, bytes: &[u8; 16], offset: usize) -> Part {
         let n = offset.min(16);
-        let (v, row) = (load128(bytes), &REPEAT[n]);
+        let (v, row) = (load128(bytes), &rows[n]);
         let low = load128(row);
         // The next 16 go on where these end. Those that are too large for that are right without n, which makes the others larger.
         let next = add(low, splat((row[15] + 1) as _));
@@ -57,14 +47,14 @@ features! {
     /// Copies a match, or several of the same offset. Up to [`MATCH_ROOM`](super::single::MATCH_ROOM) bytes can change. If there isn't so much
     /// room, this does the same in another way.
     #[inline(never)]
-    pub(super) fn near_match(out: &mut [u8], to: usize, offset: usize, len: usize) {
-        if in_parts(out, to, offset, len).is_none() {
+    pub(super) fn near_match(rows: &Rows, out: &mut [u8], to: usize, offset: usize, len: usize) {
+        if in_parts(rows, out, to, offset, len).is_none() {
             copy_plain(out, to, offset, len);
         }
     }
 
     #[inline]
-    fn in_parts(out: &mut [u8], to: usize, offset: usize, len: usize) -> Option<()> {
+    fn in_parts(rows: &Rows, out: &mut [u8], to: usize, offset: usize, len: usize) -> Option<()> {
         let mut rest = out.get_mut(to.checked_sub(offset)?..to + len + 63)?;
         let (offset, len) = (offset as u16 as usize, len as u16 as usize); // So the compiler knows that nothing overflows.
         if offset >= 32 {
@@ -82,13 +72,15 @@ features! {
         let (part, step) = if offset > 16 {
             (load256(rest.first_chunk::<32>()?), offset)
         } else {
-            let step = offset + up_to_16(offset);
-            (repeat_more(rest.first_chunk()?, offset), if step == 16 { 32 } else { step })
+            // The largest multiple of the offset up to 32: the number has four bits for each offset, which say how much is missing.
+            let step = 32 - (0x0246_8a25_0422_0200u64 >> (4 * offset as u32).wrapping_sub(4) % 64 & 15) as usize;
+            (repeat_more(rows, rest.first_chunk()?, offset), step)
         };
-        let (rest, mut i) = (rest.get_mut(offset..offset + len + 31)?, 0);
-        while i < len {
-            store256(chunk_mut::<32, u8>(rest, i), part);
-            i += step;
+        // As long as something is missing, there are 32 bytes or more.
+        let mut rest = rest.get_mut(offset..offset + len + 31)?;
+        while let Some(to) = rest.first_chunk_mut::<32>() {
+            store256(to, part);
+            rest = &mut rest[step.min(32)..];
         }
         Some(())
     }
@@ -96,14 +88,16 @@ features! {
 
 lanes_fn! {
     /// If `offset` is less than 16, the first 16 bytes become the first `offset` of them again and again.
-    pub(super) fn repeat_first(bytes: [u8; 32], offset: usize) -> [u8; 32] {
+    pub(super) fn repeat_first(rows: &Rows, bytes: [u8; 32], offset: usize) -> [u8; 32] {
         let mut bytes = bytes;
-        let low = repeat(*bytes.first_chunk().unwrap(), offset);
+        let low = repeat(rows, *bytes.first_chunk().unwrap(), offset);
         *bytes.first_chunk_mut().unwrap() = low;
         bytes
     }
 }
 lanes_fn! {
     /// See [`near_match`].
-    pub(super) fn near_match_lanes(out: &mut [u8], to: usize, offset: usize, len: usize) { near_match(out, to, offset, len); }
+    pub(super) fn near_match_lanes(rows: &Rows, out: &mut [u8], to: usize, offset: usize, len: usize) {
+        near_match(rows, out, to, offset, len);
+    }
 }

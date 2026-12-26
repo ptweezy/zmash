@@ -13,8 +13,8 @@
 //! 4. [`trace`](neon::trace): the best way, from its end to its start.
 //! 5. [`collect`](neon::collect): the matches on that way, and where the longer ones really end.
 use super::NoSpace;
-use super::batches::{self, Batch, Found, ROOM, Space, Window};
-use super::block::{Segment, Stream};
+use super::batches::{self, Batch, Found, POSITION_BITS, ROOM, ROUND, Space, Table, Window};
+use super::block::Stream;
 use crate::common::*;
 use crate::cpu::Neon;
 
@@ -28,17 +28,15 @@ mod wasm;
 
 /// The first pass looks at 8 slots of 1, 2 or 3 positions at once, so this is a multiple of 48.
 const BATCH: usize = (1 << 14) / 48 * 48;
-/// It goes less than this far beyond the end of the input.
-const ROUND: usize = 24;
+/// It goes less than 24 bytes beyond the end of the input.
+const _: () = assert!(24 <= ROUND);
 /// The place of a hit is the first one of its slot. The bytes that get compared begin so many before it, and there are 32 of
 /// them. The 16th one is in the match wherever in the slot the 4 bytes are that were looked up. The first one only makes this
 /// simpler: it doesn't count.
 const BACK: usize = 12;
 
+/// The table has 2 to the power of so many entries. Above their positions are some more bits of the hash.
 const HASH_BITS: u32 = 14;
-/// The last position with each hash in the lowest [`POSITION_BITS`], and above them, some more bits of the hash
-type Table = [u32; 1 << HASH_BITS];
-const POSITION_BITS: u32 = 22;
 /// Multiplier for the hash of 4 bytes
 const FACTOR: u32 = 0x9e37_79b1;
 
@@ -86,19 +84,9 @@ struct Hits {
 }
 /// This stands for all distances from so many slots on.
 const FAR: usize = 15;
-/// How many eighths of a literal that is, for slots with 1, 2 or 3 positions
-const DISTANCES: [[u8; FAR + 1]; 4] = {
-    let mut all = [[u8::MAX; FAR + 1]; 4];
-    let mut i = 0;
-    while i < 4 * FAR {
-        let eighths = 8 * (i / FAR) * (i % FAR);
-        all[i / FAR][i % FAR] = if eighths < 255 { eighths as u8 } else { 255 };
-        i += 1;
-    }
-    all
-};
-/// How much less than [`Batch::cost`] a match costs, by the number of leading zeros in the upper byte of its offset
-const CHEAPER: [u8; 16] = [0, 0, 1, 2, 3, 4, 4, 5, 6, 0, 0, 0, 0, 0, 0, 0];
+/// How much less than [`Batch::cost`] a match costs for each leading zero in the upper byte of its offset, in sixteenths. What is less
+/// than one of the units of the cost gets lost.
+const CHEAPER: u8 = 13;
 
 /// What the third pass finds out. The first row is for the first hit of each lane, and so on.
 struct Rows {
@@ -133,18 +121,19 @@ zeroable! { @check Rows { both: [Row; HITS / LANES + ROWS], taken: [[u8; LANES];
 zeroable! { @check Chosen { here: [u16; CHOSEN], there: [u16; CHOSEN], reach: [[u8; 2]; CHOSEN], end: [u16; CHOSEN], long: [u16; CHOSEN] } }
 zeroable! {
     /// What the passes work with, apart from the table
+    #[repr(C)]
     struct Work {
         /// The last one is for rounds that don't exist.
         slots: [Slots; 2 * DELAY + 1],
-        hits: Hits,
         rows: Rows,
+        hits: Hits,
         chosen: Chosen,
     }
 }
 zeroable! {
     pub(crate) struct FastArm {
         table: Table,
-        /// Positions in the table go on from one stream to the next one. This is where the last one has ended.
+        /// Where in the table the last segment has ended, see [`batches::shift`]
         used: u64,
         work: Work,
         space: Space,
@@ -155,20 +144,9 @@ impl FastArm {
     /// Looks up one of `step` positions: 1, 2 or 3.
     #[inline(never)]
     pub(crate) fn compress(&mut self, step: usize, stream: &mut Stream) -> Result<(), NoSpace> {
-        let Segment { input, from, base, last, known, .. } = stream.segment;
+        let known = stream.segment.known;
         let FastArm { table, used, work, space } = self;
-        let new = (input.len() - from) as u64;
-        if from == 0 {
-            // What the table has from other streams has to be too far away, and so does an empty entry.
-            *used += (ROUND + WINDOW_SIZE) as u64;
-            if !last || *used + new > 1 << POSITION_BITS {
-                table.fill(0);
-                *used = WINDOW_SIZE as u64 + 1;
-            }
-        }
-        // What has to be added to a position in the stream
-        let shift = used.wrapping_sub((base + from) as u64) as u32;
-        *used += new;
+        let shift = batches::shift(table, used, &stream.segment);
         batches::compress(step, stream, space, &mut |b, found, _| {
             let to = b.limit.min(b.from + BATCH);
             let step = b.step as usize;
@@ -176,10 +154,10 @@ impl FastArm {
             count!(rounds, (to - b.from).div_ceil(8 * step));
             count!(hits, count);
             if count != 0 && !known {
-                prof!(compare, compare(b.window, step, count, &mut work.hits));
+                prof!(compare, compare(b, count, &mut work.hits));
                 let n = fill(count, &mut work.hits);
                 count!(segments, n);
-                prof!(choose, choose(step, b.cost as u8, n, work));
+                prof!(choose, choose(b, n, work));
                 prof!(trace, trace(n, work));
                 prof!(collect, collect(b, to, n, count, work, found));
             }
@@ -188,17 +166,17 @@ impl FastArm {
     }
 }
 
-#[inline(never)]
+#[inline(always)]
 fn find(step: usize, b: &Batch, base: u32, to: usize, table: &mut Table, work: &mut Work) -> usize {
     neon::find(Neon::get(), step, b, base, to, table, work)
 }
 #[inline(never)]
-fn compare(w: &Window, step: usize, count: usize, hits: &mut Hits) {
-    neon::compare(Neon::get(), w, step, count, hits)
+fn compare(b: &Batch, count: usize, hits: &mut Hits) {
+    neon::compare(Neon::get(), b, count, hits)
 }
 #[inline(never)]
-fn choose(step: usize, cost: u8, n: usize, work: &mut Work) {
-    neon::choose(Neon::get(), &work.hits, step, cost, n, &mut work.rows)
+fn choose(b: &Batch, n: usize, work: &mut Work) {
+    neon::choose(Neon::get(), b, &work.hits, n, &mut work.rows)
 }
 #[inline(never)]
 fn trace(n: usize, work: &mut Work) {

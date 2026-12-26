@@ -7,8 +7,8 @@ use super::simd::VECTORS;
 use super::tables::*;
 use super::tokens::*;
 use crate::common::no_unrolling;
+use crate::cpu::hidden;
 use crate::mem::{Constant, Once};
-use core::hint::black_box;
 
 pub(crate) type Table = [u64; ENTRIES];
 /// The entries of a length with each offset symbol
@@ -71,7 +71,7 @@ pub(crate) fn write_entries(table: &mut Table, reversed: &Reversed, code: &Code,
         start = end;
     }
     let mut next = 0;
-    for i in 1..black_box(16) {
+    for i in 1..hidden(16) {
         next = (next + core::mem::replace(&mut codes[i % 16], next)) << 1;
     }
     start = code.first;

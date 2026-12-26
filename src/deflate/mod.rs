@@ -49,6 +49,7 @@ use crate::checksum::{adler32, crc32};
 use crate::common::*;
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 use crate::cpu::Avx2;
+use crate::cpu::hidden;
 #[cfg(test)]
 use crate::mem::{Junk, Zeroable, spoil};
 use crate::mem::{Own, Reused, own};
@@ -58,7 +59,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use best::Best;
 use bits::{BitWriter, Bits};
-use block::{HISTORY, STORED_MAX, Segment, Stream, store};
+use block::{HISTORY, Segment, Stream, more_blocks, store, write_few};
 #[cfg(any(
     all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"),
     all(target_arch = "wasm32", target_feature = "simd128")
@@ -94,9 +95,11 @@ pub use writer::CompressWriter;
 /// Stores the data without compressing it
 pub const MIN_LEVEL: u32 = 0;
 /// The highest level
-pub const MAX_LEVEL: u32 = 9;
+pub const MAX_LEVEL: u32 = 10;
 /// At this one, only the size of the output matters.
 const BEST: u32 = MAX_LEVEL;
+/// This one is between that and all others. From here on, a single finder is for inputs of any size.
+const PASSES: u32 = BEST - 1;
 
 /// Why there is no compressed data
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,18 +143,20 @@ impl From<NoSpace> for CompressError {
 /// Compresses any number of buffers with one level.
 ///
 /// It gets its memory when it first needs it, and keeps it for the next buffers. That is up to 1.1 MB at levels 1 to 3, and 1.6 MB at
-/// levels 4 to 8. If no input has more than 512 bytes (128 at level 1), it's 0.2 MB. Level 9 asks the system for 56 MB at once, but only
-/// uses 0.5 MB of them and 20 to 100 bytes for each one of the input. All but these 56 MB wait for the next compressor when this one is
-/// gone, until [`free_unused_memory`] gives them back. So up to level 8, a new one for each buffer is as fast as one for all of them. At
-/// level 9, it takes about 0.05 ms more.
+/// levels 4 to 8. If no input has more than 512 bytes (128 at level 1), it's 0.2 MB. Level 9 asks the system for 21 MB at once, but only
+/// uses 0.4 MB of them and 110 to 160 bytes for each one of the input, up to 15 MB. Level 10 asks for 56 MB, and uses 0.5 MB and 20 to 100
+/// bytes for each one of the input. All but these 21 or 56 MB wait for the next compressor when this one is gone, until
+/// [`free_unused_memory`] gives them back. So up to level 8, a new one for each buffer is as fast as one for all of them. At level 10, it
+/// takes about 0.05 ms more.
 pub struct Compressor {
     level: u32,
     /// What the CPU can do when this begins: the match finder stays the same, also while a test takes features away.
     cpu: Option<middle::Cpu>,
     /// Match finders for small inputs, for long matches, and for everything else, and what the block encoder needs
     parts: Parts,
-    /// That of the best level. It is too large to wait for the next compressor.
+    /// Those of the best level and of the one below it. They are too large to wait for the next compressor.
     best: Option<Box<Best>>,
+    passes: Option<Box<middle::Passes>>,
     /// Whether the finder for long matches goes on with the next segment
     long: bool,
     /// Where it takes over at level 1, see [`LEAST`]
@@ -188,7 +193,9 @@ enum Finder {
     ))]
     FastPlain(bool),
     Middle(middle::Cpu, &'static middle::Effort),
-    Best,
+    Passes(middle::Cpu),
+    /// It has all of its passes, or one out of so many.
+    Best(usize),
     #[cfg(any(
         test,
         not(any(
@@ -255,18 +262,18 @@ reused! {
 /// [`StreamDecompressor`](crate::StreamDecompressor).
 ///
 /// When one of them is gone, what it had is kept for the next one, so programs can make a new one for each message, and lose no time.
-/// It is never more than a single one needs: at most 1.1 MB after levels 1 to 3, 1.6 MB after levels 4 to 8, and 0.4 MB after level
-/// 9. If a program uses all levels, it's 2 MB, as they share some of it. Streams have 0.3 MB more. Decompressors leave up to 0.4 MB, or
-/// 0.6 MB on 64-bit ARM. The next ones have to get new memory after this. It is for programs that need none of them any more or have
+/// It is never more than a single one needs: at most 1.1 MB after levels 1 to 3, 1.6 MB after levels 4 to 8, and 0.4 MB after levels 9
+/// and 10. If a program uses all levels, it's 2 MB, as they share some of it. Streams have 0.3 MB more. Decompressors leave up to 0.4 MB,
+/// or 0.6 MB on 64-bit ARM. The next ones have to get new memory after this. It is for programs that need none of them any more or have
 /// little memory, and for libraries that are about to be unloaded. Two tables with 44 KB in all, which everything here shares, stay
 /// until the program ends.
 pub fn free_unused_memory() {
     crate::mem::free_unused();
 }
 
-/// Small complete inputs go to a match finder of their own, at every level but the best one. So do short messages with a flush after
-/// each, from level 2 on: it takes over a stream if a segment has fewer new bytes than `TAKES`, and then keeps it until one has as many
-/// as `KEEPS`. Without that difference, streams with messages of all sizes would change their finder all the time.
+/// Small complete inputs go to a match finder of their own, up to level 8. So do short messages with a flush after each, from level 2 on:
+/// it takes over a stream if a segment has fewer new bytes than `TAKES`, and then keeps it until one has as many as `KEEPS`. Without
+/// that difference, streams with messages of all sizes would change their finder all the time.
 const TAKES: usize = 256 + 1;
 const KEEPS: usize = small::MOST + 1;
 /// Four segments in front of that one have to be short as well, unless the stream starts with it: the finder has to go through
@@ -299,7 +306,7 @@ impl Finder {
         let plain = cfg!(test) && number > PLAIN;
         let level = (if cfg!(test) { number % ALONE } else { number }).clamp(1, MAX_LEVEL) as usize;
         if level >= BEST as usize {
-            return Some(Finder::Best);
+            return Some(Finder::Best(1));
         }
         if let Some(cpu) = cpu
             && !plain
@@ -312,6 +319,7 @@ impl Finder {
                     all(target_arch = "wasm32", target_feature = "simd128")
                 ))]
                 1..=3 => Finder::FastArm(4 - level),
+                9 => Finder::Passes(cpu),
                 _ => Finder::Middle(cpu, &middle::LEVELS[level - 4]),
             });
         }
@@ -324,6 +332,7 @@ impl Finder {
         ))]
         return Some(match level {
             1..=3 => Finder::FastPlain(level == 1),
+            9 => Finder::Best(3),
             _ => Finder::MiddlePlain,
         });
         #[cfg(not(any(
@@ -349,6 +358,7 @@ impl Compressor {
             cpu: middle::Cpu::get(),
             parts: Parts::new(),
             best: None,
+            passes: None,
             constants: own(),
             // `forget` sets these whenever a stream begins.
             long: false,
@@ -387,7 +397,7 @@ impl Compressor {
     /// new one.
     #[cfg(test)]
     fn spoil(&mut self, junk: &mut Junk) {
-        let Compressor { level, cpu, parts, best, long, least, constants: _, seen, ready, start } = self;
+        let Compressor { level, cpu, parts, best, passes, long, least, constants: _, seen, ready, start } = self;
         spoil(seen, junk);
         spoil(ready, junk);
         spoil(start, junk);
@@ -407,14 +417,15 @@ impl Compressor {
             Finder::FastPlain(_) => Reused::get(&mut parts.fast_plain).unwrap().spoil(junk),
             Finder::Middle(..) => Reused::get(&mut parts.middle).unwrap().spoil(junk),
             Finder::MiddlePlain => Reused::get(&mut parts.middle_plain).unwrap().spoil(junk),
-            Finder::Best => best.get_or_insert_with(|| Best::new().unwrap()).spoil(junk),
+            Finder::Passes(_) => passes.get_or_insert_with(|| middle::Passes::new().unwrap()).spoil(junk),
+            Finder::Best(_) => best.get_or_insert_with(|| Best::new().unwrap()).spoil(junk),
         }
     }
 
     /// Compresses one segment of a stream. The segments have to follow each other. It always fits if there is room for the
     /// whole segment in stored blocks behind the bits that are in `out` already.
     fn segment(&mut self, mut segment: Segment, out: &mut BitWriter) -> Result<(), CompressError> {
-        let Segment { input, from, base, last, .. } = segment;
+        let Segment { input, from, base, last, closed, .. } = segment;
         if self.level == 0 {
             store(&input[from..], last, out);
             return Ok(());
@@ -423,12 +434,25 @@ impl Compressor {
             self.forget();
         }
         let (new, mut seen) = (input.len() - from, self.seen);
-        let limit = if self.level == 1 && (from != 0 || !last) {
-            0 // With the static codes, the other finder is as fast, and it goes through what was before in half the time.
-        } else if last && seen == NOBODY && from <= small::LIMIT {
-            // With more bytes, the finders of the first levels are 1.5 to 2 times as fast, and those of the others find more. The most for
-            // each level: 128 bytes, 512, 1024, 4096, and then always 2048. The finder for small inputs only goes back so far.
-            (1 << (0xbb_bbbc_a970_u64 >> (4 * self.level % 64) & 15)) + 1
+        let limit = if self.level == 1 && from != 0 {
+            // With the static codes, the other finder is as fast, and it goes through what was before in a third of the time. But it looks
+            // up nothing in the shortest messages. So the one for small inputs keeps a stream while it only gets those, but it never takes
+            // one over: each change would take as long as hundreds of them.
+            if matches!(seen, SMALL | GONE) { batches::LEAST } else { 0 }
+        } else if seen == NOBODY && from <= small::LIMIT {
+            // With more bytes, the finders of the first levels are 1.5 to 2 times as fast, and those of the others find more. The finder
+            // for small inputs only goes back so far. The most for each level: 128 bytes, 512, 1024, 4096, and then always 2048. If the
+            // stream goes on: 256 bytes, twice 512, and then always 2048, as the others have to go through all of it before the next
+            // message. Without SIMD: 512, twice 2048, and then always 4096.
+            let plain = if cfg!(target_arch = "x86_64") { self.cpu.is_none() } else { middle::Cpu::get().is_none() };
+            let most: u64 = if plain {
+                0xcc_cccc_bb90
+            } else if closed {
+                0xbb_bbbc_a970
+            } else {
+                0xbb_bbbb_9980
+            };
+            (1 << (most >> (4 * self.level % 64) & 15)) + 1
         } else if seen == SMALL {
             KEEPS
         } else {
@@ -436,10 +460,14 @@ impl Compressor {
         };
         // It forgets most of a large dictionary. So from level 4 on, the others do what comes behind one, although they take 3 to 30 times
         // as long for 100 bytes.
-        let others = || if seen == NOBODY && from > 2 * small::MOST { 4 } else { BEST };
+        let others = || if seen == NOBODY && from > 2 * small::MOST { 4 } else { PASSES };
         let small = new < limit && seen >= self.ready && self.level < others();
-        self.seen =
-            if small { SMALL } else { 1 + if (new < TAKES) | self.long && seen < self.ready { seen } else { 0 } };
+        self.seen = if small {
+            // Behind a first message that isn't short, the others find more.
+            SMALL + (seen == NOBODY && new >= TAKES) as u8
+        } else {
+            1 + if (new < TAKES.min(limit)) | self.long && seen < self.ready { seen } else { 0 }
+        };
         if seen == SMALL && !small && self.ready < 100 {
             self.ready *= 2;
         }
@@ -449,7 +477,8 @@ impl Compressor {
             if from != 0 && (matches!(seen, GONE | NOBODY) || small != (seen == SMALL)) {
                 let start = from.saturating_sub(if small { small::LIMIT } else { HISTORY });
                 self.start = base.wrapping_add(start);
-                let history = Segment { last: false, known: true, ..Segment::whole(input.get(start..from).unwrap()) };
+                let history =
+                    Segment { closed: false, last: false, known: true, ..Segment::whole(part(input, start..from)) };
                 self.run(small, &history, &mut [from; 2], out)?;
             }
             // Only the lowest bits matter, so this may go around.
@@ -478,7 +507,7 @@ impl Compressor {
         [end, written]: &mut [usize; 2],
         out: &mut BitWriter,
     ) -> Result<(), CompressError> {
-        let Compressor { parts, best, long, least, seen, constants, .. } = self;
+        let Compressor { parts, best, passes, long, least, seen, constants, .. } = self;
         let constants = CONSTANTS.get(constants).ok_or(NoMemory)?;
         let mut found = None;
         let list: &mut List;
@@ -491,15 +520,24 @@ impl Compressor {
             let tokens = small.tokens;
             let matches;
             (matches, list) = small.matches();
-            found = Some((matches, tokens));
+            // With 64 tokens, the header of other codes mostly takes more than they save. 192 is for speed: messages of 128 to 512 bytes
+            // take 20 to 60% less time, but get 2 to 4% larger.
+            if self.level == 1 || tokens <= if self.level <= 2 { 192 } else { 64 } {
+                write_few(segment, matches, &constants.table, list, out);
+                return Ok(());
+            }
+            found = Some(matches);
         } else {
             list = &mut Reused::find(&mut parts.tokens).ok_or(NoMemory)?.list;
         }
-        let stream = &mut Stream::go_on(*segment, constants, out, list, &mut parts.work).ok_or(NoMemory)?;
-        if let Some((matches, tokens)) = &found {
-            // With 64 tokens, the header of other codes mostly takes more than they save. 192 is for speed: messages of 128 to 512 bytes
-            // take 20 to 60% less time, but get 2 to 4% larger.
-            stream.few = *tokens <= if self.level <= 2 { 192 } else { 64 };
+        let Some(mut stream) = Stream::go_on(*segment, constants, out, list, &mut parts.work) else {
+            return Err(NoMemory);
+        };
+        let stream = &mut stream;
+        // If the compiler knew that `found` says the same, all of the above would be there twice.
+        if hidden(small)
+            && let Some(matches) = &found
+        {
             return Ok(stream.add(segment.input.len(), matches)?);
         }
         let level = if cfg!(test) { self.level % ALONE } else { self.level };
@@ -532,11 +570,17 @@ impl Compressor {
                 Finder::Middle(cpu, effort) => {
                     Reused::find(&mut parts.middle).ok_or(NoMemory)?.compress(cpu, effort, stream)?
                 }
-                Finder::Best => {
+                Finder::Passes(cpu) => {
+                    if passes.is_none() {
+                        *passes = middle::Passes::new();
+                    }
+                    middle::passes(cpu, passes.as_mut().ok_or(NoMemory)?, stream)?
+                }
+                Finder::Best(step) => {
                     if best.is_none() {
                         *best = Best::new();
                     }
-                    best.as_mut().ok_or(NoMemory)?.compress(stream)?
+                    best.as_mut().ok_or(NoMemory)?.compress(step, stream)?
                 }
                 #[cfg(any(
                     test,
@@ -589,6 +633,6 @@ pub const fn compress_bound(format: Format, len: usize) -> usize {
         Format::Zlib => ZLIB_OVERHEAD,
         Format::Gzip => GZIP_OVERHEAD,
     };
-    let blocks = len.saturating_sub(1) / STORED_MAX + 1; // There is always one.
-    len.saturating_add(5 * blocks + wrapper)
+    // There is always one block.
+    len.saturating_add(5 * more_blocks(len) as usize + 5 + wrapper)
 }

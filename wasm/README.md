@@ -19,7 +19,7 @@ Everything after `load` works at once, without promises. Data goes in and comes 
 - **With npm**, the archive that has this file can be installed like a package from the registry:
   `npm install ./zmash-VERSION-js.tgz`, and then `import { load } from 'zmash'`.
 - If `zmash.wasm` is somewhere else, pass its address, its bytes or a `WebAssembly.Module` to `load`.
-- It takes up to 2 GB of data at once, if there is enough memory for the input and the output. Between two calls, it keeps up to 80 MB of memory.
+- It takes up to 2 GB of data at once, if there is enough memory for the input and the output. Between two calls, it keeps up to 100 MB of memory.
 
 It needs a browser from 2024 or newer, or Node.js 20.16. The module uses WebAssembly's SIMD instructions, with which compression is up
 to twice as fast. For an engine that doesn't have them, there can be another one, which works with the same `zmash.js`:

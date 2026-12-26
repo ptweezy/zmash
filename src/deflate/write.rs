@@ -3,6 +3,7 @@ use super::bits::{BitWriter, Tail, join};
 use super::table::Table;
 use super::tokens::*;
 use crate::common::*;
+use crate::cpu::hidden;
 
 /// Appends all tokens of a list, and the literals of the input that belong to it.
 #[inline(never)]
@@ -68,8 +69,8 @@ const BEFORE: usize = if cfg!(any(target_arch = "x86_64", target_arch = "x86")) 
 /// Appends 3 tokens at a time, and then 4 literals at a time.
 #[inline(always)]
 fn in_groups(table: &Table, part: &Part, out: &mut BitWriter) {
-    let not_extra = if BEFORE != 0 { core::hint::black_box(!0 >> 16) } else { 0 };
-    let mut words = part.0.get(HEAD - BEFORE..).unwrap();
+    let not_extra = if BEFORE != 0 { hidden(!0 >> 16) } else { 0 };
+    let mut words = crate::common::part(part.0, HEAD - BEFORE..);
     loop {
         let mut left = None;
         if let Some(mut tail) = out.tail() {

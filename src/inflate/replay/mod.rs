@@ -100,17 +100,17 @@ fn complete<const G: usize>(t: &Large, group: [&mut [u32; G]; PARTS]) {
 /// or that there may be no room for. Something behind the end of the output can change, too. For the versions with SIMD instructions, the
 /// buffer has at least the size of [`Window`].
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
-pub(super) fn replay(cpu: crate::cpu::Avx2, t: &Large, records: Records, out: &mut Output) -> usize {
-    avx2::replay(cpu, t, records, out)
+pub(super) fn replay(cpu: crate::cpu::Avx2, t: &Large, rows: &Rows, records: Records, out: &mut Output) -> usize {
+    avx2::replay(cpu, t, rows, records, out)
 }
 #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
-pub(super) fn replay(cpu: crate::cpu::Neon, t: &Large, records: Records, out: &mut Output) -> usize {
-    neon::replay(cpu, t, records, out)
+pub(super) fn replay(cpu: crate::cpu::Neon, t: &Large, rows: &Rows, records: Records, out: &mut Output) -> usize {
+    neon::replay(cpu, t, rows, records, out)
 }
 #[cfg(not(any(
     all(target_arch = "x86_64", target_feature = "sse2"),
     all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
 )))]
-pub(super) fn replay(_: super::lanes_plain::AnyCpu, t: &Large, records: Records, out: &mut Output) -> usize {
+pub(super) fn replay(_: super::lanes_plain::AnyCpu, t: &Large, _: &Rows, records: Records, out: &mut Output) -> usize {
     plain::replay(t, records, out)
 }

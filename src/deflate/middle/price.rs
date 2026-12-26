@@ -32,7 +32,7 @@ zeroable! {
         /// How much more it is
         pub(super) above: u8,
         /// Which look-ups are the best ones: a number for [`Effort`]
-        pub(super) effort: usize,
+        pub(super) effort: u8,
     }
 }
 
@@ -41,8 +41,13 @@ impl Prices {
     #[inline(never)]
     pub(super) fn update(&mut self, stream: &mut Stream, unsure: bool) {
         let (lens, average, literals) = stream.lengths();
-        self.set(lens, average);
-        self.effort = if literals > CHEAP { 0 } else { 1 + unsure as usize };
+        // Random bytes that come again somewhere else cost little on average, but their literals are never cheap.
+        let mut cost = literals + average.max(48);
+        if self.effort == 0 || lens.litlen[EOB + 1] == 1 {
+            cost += MORE;
+        }
+        self.effort = if cost > CHEAP { 0 } else { 1 + unsure as u8 };
+        self.set(lens, (average + 8) / 16);
     }
 
     #[inline(never)]
@@ -110,20 +115,28 @@ simd! {
         for (to, part) in literals.iter_mut().zip(parts) {
             *to = cpu.table(part);
         }
-        for at in (0..chunk.end()).step_by(S::N) {
+        let two = cpu.all(2);
+        let mut matches = |at| {
+            let len = cpu.times_32(cpu.minus(cpu.load(&found.len, at), two));
+            let price = cpu.look_up_32(&prices.offset, cpu.symbols(cpu.load_16(&found.offset, at)));
+            cpu.store(&mut priced.matches, at, cpu.or(price, len));
+        };
+        // A CPU with 16 registers has none left for the numbers that the matches need.
+        let together = S::N < LANES;
+        for at in every(S::N, chunk.end()) {
             let bytes = cpu.row(bytes_at(&found.window, (chunk.position + FRONT + at) as u16), 0);
             cpu.store(&mut priced.literal, at, cpu.add(cpu.look_up(literals, bytes), no_literal));
+            if together {
+                matches(at);
+            }
+        }
+        if !together {
+            every(S::N, chunk.end()).for_each(matches);
         }
         // What is behind the end is neither good nor bad.
         for at in chunk.size..chunk.end() {
             no_unrolling();
             priced.literal[at % CHUNK] = prices.best;
-        }
-        let two = cpu.all(2);
-        for at in (0..chunk.end()).step_by(S::N) {
-            let len = cpu.times_32(cpu.minus(cpu.load(&found.len, at), two));
-            let price = cpu.look_up_32(&prices.offset, cpu.symbols(cpu.load_16(&found.offset, at)));
-            cpu.store(&mut priced.matches, at, cpu.or(price, len));
         }
     }
 }

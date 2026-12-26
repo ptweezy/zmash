@@ -36,9 +36,14 @@ fn weights<const N: usize>(at: usize) -> &'static [u8; N] {
 #[target_feature(enable = "sse2")]
 #[inline]
 fn finish(adler: u32, n: usize, x: __m128i) -> u32 {
-    let x = _mm_cvtsi128_si64(_mm_add_epi32(x, _mm_unpackhi_epi64(x, x))) as u64;
+    join(adler, n as u32, _mm_cvtsi128_si64(_mm_add_epi32(x, _mm_unpackhi_epi64(x, x))) as u64)
+}
+
+/// The same with both sums in one number. As a function, it is there only once.
+#[inline(never)]
+fn join(adler: u32, n: u32, x: u64) -> u32 {
     let (a, b) = (adler & 0xffff, adler >> 16);
-    let b = b + n as u32 * a + (x >> 32) as u32;
+    let b = b + n * a + (x >> 32) as u32;
     b % MOD << 16 | (a + x as u32) % MOD
 }
 
@@ -216,7 +221,9 @@ pub(super) fn adler_avx512(adler: u32, data: &[u8]) -> u32 {
 #[inline(never)]
 fn long(adler: u32, data: &[u8]) -> u32 {
     let n = data.len();
-    let Some((first, rounds)) = data.split_at_checked(n.wrapping_sub(1) % 256 + 1) else { return adler };
+    let Some((first, rounds)) = data.split_at_checked(n.wrapping_sub(1) % 256 + 1) else {
+        return super::plain::adler_short(adler, data); // Without data, too, the result is an Adler-32, whatever the start was.
+    };
     // The weights of 128 bytes, 127 down to 0, as they are signed numbers. `last4x512` needs the same ones.
     let (t, zero) = (table(&COUNTDOWN), _mm512_setzero_si512());
     let (ones, w) = (_mm512_set1_epi8(t.0[63] as i8), load512(weights::<64>(1)));

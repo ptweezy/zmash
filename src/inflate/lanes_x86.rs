@@ -6,8 +6,8 @@ use super::store::{GROUP, PARTS, STRIDE, Store};
 use super::tables::*;
 use crate::common::part;
 pub(super) use crate::cpu::Avx2 as Cpu;
+use crate::cpu::hidden;
 use core::arch::asm;
-use core::hint::black_box;
 use core::mem::offset_of;
 use core::ptr::{from_mut, from_ref};
 
@@ -152,7 +152,7 @@ pub(super) struct Loop<'a> {
 }
 
 impl<'a> Loop<'a> {
-    pub(super) const WORKS: bool = true;
+    pub(super) const WORKS: bool = !cfg!(zmash_narrow);
 
     /// Something that only exists if the CPU can run the loop. Miri can't run assembly.
     #[inline(always)]
@@ -177,7 +177,7 @@ impl<'a> Loop<'a> {
 #[inline(always)]
 fn largest(lanes: &State) -> (u32, u32) {
     // (The compiler would unroll the loop if it knew how often it runs, and then load several numbers at once.)
-    let (mut pos, mut step, mut left) = (0, 0, black_box((1u32 << LANES) - 1));
+    let (mut pos, mut step, mut left) = (0, 0, hidden((1u32 << LANES) - 1));
     while left != 0 {
         let k = left.trailing_zeros() as usize % 16;
         (pos, step) = (pos.max(lanes.pos[k]), step.max(lanes.step[k]));

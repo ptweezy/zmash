@@ -1,6 +1,6 @@
 //! Tests of the levels for CPUs without SIMD
 use super::super::tests::{Random, check, random_case};
-use super::super::{BEST, Compressor, PLAIN, compress_bound};
+use super::super::{Compressor, PASSES, PLAIN, compress_bound};
 use super::*;
 use crate::Format;
 use crate::mem::{Junk, spoil};
@@ -28,7 +28,7 @@ struct Tester(Vec<(u32, Compressor)>);
 impl Tester {
     fn new() -> Tester {
         // From the third one on, the levels only differ in numbers.
-        let levels = PLAIN + 1..=PLAIN + times(BEST as usize - 1, 3) as u32;
+        let levels = PLAIN + 1..=PLAIN + times(PASSES as usize - 1, 3) as u32;
         Tester(levels.map(|level| (level, Compressor::new(level).unwrap())).collect())
     }
 

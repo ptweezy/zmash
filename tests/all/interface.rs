@@ -4,7 +4,7 @@ use crate::util::check::FORMATS;
 use crate::util::harness::{all_cases, alone, small};
 use crate::util::random;
 use crate::util::rng::Rng;
-use crate::util::stream::wrap;
+use crate::util::stream::{Code, Codes, Stream, wrap};
 use crate::util::{data, subject};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -20,30 +20,33 @@ struct Memory;
 thread_local! {
     /// How many more allocations this thread gets
     static LEFT: Cell<usize> = const { Cell::new(usize::MAX) };
-    /// Allocations that haven't been given back
+    /// Allocations that haven't been given back, and their bytes
     static IN_USE: Cell<isize> = const { Cell::new(0) };
+    static BYTES: Cell<isize> = const { Cell::new(0) };
 }
-fn allowed() -> bool {
+fn allowed(size: usize) -> bool {
     // The message of a failed test needs some, too.
     let left = if std::thread::panicking() { usize::MAX } else { LEFT.get() };
     if left != usize::MAX && left != 0 {
         LEFT.set(left - 1);
     }
     IN_USE.set(IN_USE.get() + (left != 0) as isize);
+    BYTES.set(BYTES.get() + if left != 0 { size as isize } else { 0 });
     left != 0
 }
 // SAFETY: it does what the system's allocator does, or returns null, which is always allowed.
 unsafe impl GlobalAlloc for Memory {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         // SAFETY: the caller promises the same as this needs, here and below.
-        if allowed() { unsafe { System.alloc(l) } } else { std::ptr::null_mut() }
+        if allowed(l.size()) { unsafe { System.alloc(l) } } else { std::ptr::null_mut() }
     }
     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
         // SAFETY: see above
-        if allowed() { unsafe { System.alloc_zeroed(l) } } else { std::ptr::null_mut() }
+        if allowed(l.size()) { unsafe { System.alloc_zeroed(l) } } else { std::ptr::null_mut() }
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
         IN_USE.set(IN_USE.get() - 1);
+        BYTES.set(BYTES.get() - l.size() as isize);
         // SAFETY: see above
         unsafe { System.dealloc(p, l) }
     }
@@ -90,7 +93,7 @@ fn usual() {
         assert_eq!(StreamCompressor::new(1, format).unwrap().compress_bound(usize::MAX), usize::MAX);
     }
     let r = &mut Rng::new(1);
-    for level in (MIN_LEVEL..=MAX_LEVEL - cfg!(miri) as u32).step_by(if small() { 3 } else { 1 }) {
+    for level in subject::levels().step_by(if small() { 3 } else { 1 }) {
         let mut c = Compressor::new(level).unwrap();
         for n in [0, 1, 100, if small() { 1000 } else { 100_000 }] {
             let (plain, format) = (data::any(r, n), r.pick(&FORMATS));
@@ -220,15 +223,17 @@ fn no_memory() {
         assert!(needs_later("a decompressor", || Some(Decompressor::new()), &mut decompress) > 0);
         let mut d = Decompressor::new();
         decompress(&mut d);
-        // A large stream is worth larger tables and several lanes, but doesn't need them.
-        let s = random::large_block(&mut t.rng, if small() { 500 } else { 200_000 });
-        let mut out = vec![0; s.out.len()];
-        let n = needs("a large stream", || Decompressor::new().decompress(Format::Raw, &s.bytes, &mut out).ok());
-        for more in 0..3 {
-            out.fill(0);
-            zmash::free_unused_memory();
-            with_allocations(n + more, || Decompressor::new().decompress(Format::Raw, &s.bytes, &mut out)).unwrap();
-            assert!(out == s.out);
+        // A large stream can be worth larger tables and several lanes, but doesn't need them.
+        for _ in 0..if small() { 1 } else { 8 } {
+            let s = random::large_block(&mut t.rng, if small() { 500 } else { 200_000 });
+            let mut out = vec![0; s.out.len()];
+            let n = needs("a large stream", || Decompressor::new().decompress(Format::Raw, &s.bytes, &mut out).ok());
+            for more in 0..3 {
+                out.fill(0);
+                zmash::free_unused_memory();
+                with_allocations(n + more, || Decompressor::new().decompress(Format::Raw, &s.bytes, &mut out)).unwrap();
+                assert!(out == s.out);
+            }
         }
         // If a stream fails, it stays like that until it is reset, even if there is memory again.
         let s = random::large_block(&mut t.rng, if small() { 500 } else { 100_000 });
@@ -284,7 +289,7 @@ fn no_memory() {
             assert!(out == plain);
         };
         // One level with each kind of match finder is enough for Miri.
-        for level in (MIN_LEVEL..=MAX_LEVEL - cfg!(miri) as u32).step_by(if small() { 3 } else { 1 }) {
+        for level in subject::levels().step_by(if small() { 3 } else { 1 }) {
             let what = format!("level {level}");
             let mut sizes = vec![0; inputs.len()];
             let n = needs_later(
@@ -566,6 +571,48 @@ fn memory_of_other_threads() {
         }
     };
     std::thread::scope(|scope| (1..=if small() { 3 } else { 8 }).for_each(|k| _ = scope.spawn(move || work(k))));
+}
+
+/// A small stream takes little memory, also if there is much behind it, or if it comes in pieces.
+#[test]
+fn little_memory() {
+    let r = &mut Rng::for_case(1, "little_memory", 0);
+    let one = Compressor::new(6).unwrap().compress_to_vec(Format::Zlib, &data::make(r, 3, 1000));
+    // Three small blocks with codes that a long one could have
+    let lens = (0..257).map(|sym| if sym < 16 { sym } else { sym / 256 * 15 }).map(|n| n as u8);
+    let c = Codes::dynamic(Code::new(lens.collect()), Code::new(vec![1; 2]));
+    let mut several = Stream::new();
+    for k in 0..3 {
+        several.begin(k == 2, 2);
+        several.header(r, &c);
+        (0..200).for_each(|_| several.literal(&c, 8));
+        several.end(&c);
+    }
+    let several = several.finish();
+    let needs = |format, input: &[u8], read, written| {
+        zmash::free_unused_memory();
+        let (before, mut out) = (BYTES.get(), [0; 1000]);
+        let mut d = Decompressor::new();
+        assert_eq!(d.decompress(format, input, &mut out[..written]), Ok(Decompressed { read, written }));
+        BYTES.get() - before
+    };
+    let alone = [needs(Format::Zlib, &one, one.len(), 1000), needs(Format::Raw, several, several.len(), 600)];
+    let mut bytes = vec![alone[0], alone[1], needs(Format::Zlib, &one.repeat(200), one.len(), 1000)];
+    for size in [100, 300, one.len()] {
+        zmash::free_unused_memory();
+        let (before, mut d, mut n) = (BYTES.get(), StreamDecompressor::new(Format::Zlib), 0);
+        for mut piece in one.chunks(size) {
+            while let Some(part) = d.next_chunk(&mut piece).unwrap() {
+                n += part.len();
+            }
+        }
+        assert_eq!((n, d.result()), (1000, Ok(())));
+        bytes.push(BYTES.get() - before);
+    }
+    assert!(
+        bytes.iter().all(|&n| n <= 22 << 10),
+        "{bytes:?} bytes: alone, several blocks, with others behind it, in pieces"
+    );
 }
 
 /// A decompressor that is kept for a long time sees streams of all kinds, and fails now and then.

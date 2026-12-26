@@ -133,15 +133,16 @@ pub(super) fn copy_plain(out: &mut [u8], to: usize, offset: usize, len: usize) {
     let (mut at, end, mut distance) = (to, to + len, offset);
     while at < end {
         no_unrolling();
-        let Some(part) = out.get_mut(at.wrapping_sub(distance)..at + N) else {
+        let Some(part) = out.get_mut(at.wrapping_sub(distance)..at + N).filter(|part| part.len() >= N) else {
             // too near to the end
             for i in at..end.min(out.len()) {
                 no_unrolling();
-                *part_mut(out, i) = *part(out, i.wrapping_sub(offset));
+                let Some(&byte) = out.get(i.wrapping_sub(offset)) else { return };
+                out[i] = byte;
             }
             return;
         };
-        let bytes: [u8; N] = *chunk(part, 0);
+        let bytes: [u8; N] = *part.first_chunk().unwrap();
         *part.last_chunk_mut().unwrap() = bytes;
         if unlikely(distance < N) {
             // The bytes repeat, so that they are also right at twice the distance.
@@ -160,12 +161,12 @@ trait Cpu: Copy {
     const REPEATS: bool = false;
     /// If `offset` is less than 16, the first 16 bytes become the first `offset` of them again and again. Only used if `LARGE`.
     #[inline(always)]
-    fn repeat(self, bytes: [u8; 32], _offset: usize) -> [u8; 32] {
+    fn repeat(self, _: &Rows, bytes: [u8; 32], _offset: usize) -> [u8; 32] {
         bytes
     }
     /// Copies a match, as far as there is room. Up to [`MATCH_ROOM`] bytes can change.
     #[inline(always)]
-    fn copy(self, out: &mut [u8], to: usize, offset: usize, len: usize) {
+    fn copy(self, _: &Rows, out: &mut [u8], to: usize, offset: usize, len: usize) {
         copy_plain(out, to, offset, len);
     }
     /// The lowest `n & 63` bits of v
@@ -189,12 +190,12 @@ impl Cpu for () {
 impl Cpu for Avx2 {
     const LARGE: bool = true;
     #[inline(always)]
-    fn repeat(self, bytes: [u8; 32], offset: usize) -> [u8; 32] {
-        copy::repeat_first(self, bytes, offset)
+    fn repeat(self, rows: &Rows, bytes: [u8; 32], offset: usize) -> [u8; 32] {
+        copy::repeat_first(self, rows, bytes, offset)
     }
     #[inline(always)]
-    fn copy(self, out: &mut [u8], to: usize, offset: usize, len: usize) {
-        copy::near_match_lanes(self, out, to, offset, len);
+    fn copy(self, rows: &Rows, out: &mut [u8], to: usize, offset: usize, len: usize) {
+        copy::near_match_lanes(self, rows, out, to, offset, len);
     }
     #[inline(always)]
     fn low_bits(self, v: u64, n: u32) -> u64 {
@@ -211,12 +212,12 @@ impl Cpu for Neon {
     const LARGE: bool = true;
     const REPEATS: bool = !ARM_SERVER;
     #[inline(always)]
-    fn repeat(self, bytes: [u8; 32], offset: usize) -> [u8; 32] {
-        copy::repeat_first(self, bytes, offset)
+    fn repeat(self, rows: &Rows, bytes: [u8; 32], offset: usize) -> [u8; 32] {
+        copy::repeat_first(self, rows, bytes, offset)
     }
     #[inline(always)]
-    fn copy(self, out: &mut [u8], to: usize, offset: usize, len: usize) {
-        copy::near_match_lanes(self, out, to, offset, len);
+    fn copy(self, rows: &Rows, out: &mut [u8], to: usize, offset: usize, len: usize) {
+        copy::near_match_lanes(self, rows, out, to, offset, len);
     }
 }
 
@@ -231,8 +232,9 @@ fn not_eight(buf: u64) -> u64 {
 #[inline(always)]
 fn fast_loop<C: Cpu>(cpu: C, t: &View, s: &mut Input, out: &mut Output) -> (u64, usize) {
     let (all, litlen, offsets) = (s.data, t.litlen, &t.small.offset);
+    let rows = &t.small.codes.constants.rows;
     // In a static block, which of the next literals have to have 8 bits so that they come at once. In others, this is 0.
-    let mut eights = t.small.is_static as u64;
+    let mut eights = t.small.codes.is_static as u64;
     let Output { data: out, at, max } = out;
     let (mut at, mut next) = (*at, (s.pos >> 3) as usize);
     let nothing = (s.pos, at);
@@ -348,7 +350,7 @@ fn fast_loop<C: Cpu>(cpu: C, t: &View, s: &mut Input, out: &mut Output) -> (u64,
             if likely(n != 3) && likely(len <= right && from <= limit) && (!C::REPEATS || likely(o & LONG == 0)) {
                 let mut part: [u8; 32] = *out[from..].first_chunk().unwrap();
                 if C::REPEATS {
-                    part = cpu.repeat(part, offset);
+                    part = cpu.repeat(rows, part, offset);
                 }
                 let window: &mut [u8; ROUND] = out[at..].first_chunk_mut().unwrap();
                 put(window, n, part);
@@ -364,9 +366,9 @@ fn fast_loop<C: Cpu>(cpu: C, t: &View, s: &mut Input, out: &mut Output) -> (u64,
                     break; // It isn't in the table, or is invalid.
                 }
                 if !C::LARGE {
-                    cpu.copy(out, to, offset, len);
+                    cpu.copy(rows, out, to, offset, len);
                 } else if !C::REPEATS && len <= 16 {
-                    let part = cpu.repeat(*chunk(out, to - offset), offset);
+                    let part = cpu.repeat(rows, *chunk(out, to - offset), offset);
                     *chunk_mut(out, to) = part;
                 } else {
                     // In data that repeats, the same match often follows again and again, unless there is a literal in front.
@@ -381,7 +383,7 @@ fn fast_loop<C: Cpu>(cpu: C, t: &View, s: &mut Input, out: &mut Output) -> (u64,
                         rest >>= bits;
                         len += one;
                     }
-                    cpu.copy(out, to, offset, len);
+                    cpu.copy(rows, out, to, offset, len);
                     (at, buf) = (to + len, rest);
                     continue 'all;
                 }
@@ -508,7 +510,9 @@ mod tests {
         const LITERALS: [usize; 9] = [0, 1, 97, 98, 99, 100, 101, 102, 255];
         let mut rng = Random(1);
         let mut d = Decompressor::new();
-        for round in 0..if cfg!(miri) { 3 } else { 300 } {
+        // In Miri, only the first 13 offsets get used, which takes less room.
+        let (rounds, room, used_offsets) = if cfg!(miri) { (2, 4096, 13) } else { (300, 32768, OFFSETS.len()) };
+        for round in 0..rounds {
             let mut lens = [[0u8; 286], [0; 286]];
             let used = [&LITERALS[..], &[EOB], &LENGTHS.map(|l| l[0])].concat();
             for (lens, mut symbols) in lens.iter_mut().zip([used, OFFSETS.map(|o| o[0]).to_vec()]) {
@@ -520,7 +524,7 @@ mod tests {
             }
             let [litlen, offset] = &lens;
             // A stored block makes room for the offsets.
-            let mut out: Vec<u8> = (0..32768 + rng.below(100)).map(|i| (i * i >> 7) as u8).collect();
+            let mut out: Vec<u8> = (0..room + rng.below(100)).map(|i| (i * i >> 7) as u8).collect();
             let mut s = Bits(Vec::new());
             s.put(0, 8);
             s.put(out.len() | (!out.len() & 0xffff) << 16, 32);
@@ -539,7 +543,7 @@ mod tests {
                     continue;
                 }
                 let [symbol, first, more] = LENGTHS[rng.below(LENGTHS.len())];
-                let [offset_symbol, near, further] = OFFSETS[rng.below(OFFSETS.len())];
+                let [offset_symbol, near, further] = OFFSETS[rng.below(used_offsets)];
                 let (a, b) = (rng.below(1 << more), rng.below(1 << further));
                 s.symbol(litlen, symbol);
                 s.put(a, more);
@@ -548,7 +552,9 @@ mod tests {
                 (0..first + a).for_each(|_| out.push(out[out.len() - near - b]));
             }
             s.symbol(litlen, EOB);
-            let stream = s.bytes();
+            // What is behind the end counts for the choice of the table.
+            let mut stream = s.bytes();
+            stream.resize(stream.len() + (round % 2 << 15), 0);
             for features in [0, !0].into_iter().skip(cfg!(miri) as usize) {
                 limit_cpu_features(features);
                 let mut found = alloc::vec![1; out.len()];

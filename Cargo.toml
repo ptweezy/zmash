@@ -27,6 +27,10 @@ prof = []
 # Every check that fails says where, for ci/exhaustive/panics.py, not for use
 places = []
 
+[lints.rust]
+# For tests: RUSTFLAGS=--cfg=zmash_narrow compiles what is for 32-bit CPUs without SIMD on all others, too.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(zmash_narrow)"] }
+
 [lints.clippy]
 precedence = "allow" # `a << 6 | b` is how all code for bits is written here
 needless_range_loop = "allow" # many loops use their index for several arrays, and for positions

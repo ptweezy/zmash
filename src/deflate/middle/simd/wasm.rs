@@ -20,6 +20,14 @@ fn same_16(a: &[u8; 16], b: &[u8; 16]) -> u16 {
     u8x16_bitmask(u8x16_eq(load128(a), load128(b)))
 }
 
+/// The least of 8 numbers
+#[inline(always)]
+fn least(x: V) -> u16 {
+    let x = u16x8_min(x, u64x2_shuffle::<1, 0>(x, x));
+    let x = u16x8_min(x, u32x4_shuffle::<1, 0, 3, 2>(x, x));
+    u16x8_extract_lane::<0>(u16x8_min(x, u16x8_shuffle::<1, 0, 3, 2, 5, 4, 7, 6>(x, x)))
+}
+
 implement! { Neon = "simd128", 16, V;
 fn load(from: &List<u8>, at: usize) -> V { load128::<[u8; 16]>(part(from, at)) }
 fn store(to: &mut List<u8>, at: usize, v: V) { store128::<[u8; 16]>(part_mut(to, at), v) }
@@ -120,4 +128,23 @@ fn set_turned(to: &mut Turned, part: usize, row: usize, tile: usize, v: V) {
 fn tiles(from: &Column, part: usize) -> V { load128(&from[part % 16]) }
 fn set_tiles(to: &mut Column, part: usize, v: V) { store128(&mut to[part % 16], v) }
 fn mixed(x: V, y: V) -> [V; 2] { zipped(x, y) }
+fn row_16(from: &[u16; 16], part: usize) -> V { load128(&from.as_chunks::<8>().0[part % 2]) }
+fn plus_16(x: V, y: V) -> V { u16x8_add_sat(x, y) }
+fn push(set: &mut [u32; 4], new: u32) -> u16 {
+    let order = load128(&PUSHED[(new.wrapping_sub(set[0]) <= 1 << 15) as usize]);
+    let (old, new) = (load128(set), u32x4_splat(new));
+    store128(set, u32x4_shuffle::<0, 5, 6, 7>(new, u8x16_swizzle(old, order)));
+    let by = u32x4_min(u32x4_add(new, v128_not(old)), u32x4_splat(0xffff));
+    least(u16x8_narrow_i32x4(by, by))
+}
+fn prices(table: &[u8; 32], x: &[u8; 16]) -> [V; 2] {
+    let x = Neon::get().look_up_32(table, load128(x));
+    [u16x8_shl(u16x8_extend_low_u8x16(x), 4), u16x8_shl(u16x8_extend_high_u8x16(x), 4)]
+}
+fn one_16(x: u16) -> V { u16x8_splat(x) }
+fn least_16(x: [V; 2]) -> u16 { least(u16x8_min(x[0], x[1])) }
+fn pushed_16(x: [V; 2], one: V) -> [V; 2] {
+    let pushed = |x, y| u8x16_shuffle::<14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29>(x, y);
+    [pushed(one, x[0]), pushed(x[0], x[1])]
+}
 }

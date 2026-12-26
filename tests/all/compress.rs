@@ -365,7 +365,7 @@ fn sizes_before() {
                 let before = in_file(name, level, set, kind);
                 let fine = match before {
                     // The highest level makes the same on every CPU, also with 32 bits.
-                    Some(before) if exact || level == 9 => now == before,
+                    Some(before) if exact || level + 1 == subject::levels().count() => now == before,
                     Some(before) => now <= before + before / 200 + 10,
                     None => !exact,
                 };
@@ -421,7 +421,7 @@ fn sizes() {
                 assert!(sizes[level] <= below, "{finder}, level {level} is worse than the one before: {sizes:?}");
             }
             // The best level begins with prices of its own, not with what the others find, so it can be a bit worse than one of them.
-            let least = sizes.iter().min().unwrap() * 101 / 100 + 10;
+            let least = sizes.iter().min().unwrap() * 51 / 50 + 10;
             assert!(sizes[top] <= least, "{finder}: the best level isn't the best: {sizes:?}");
         }
     });

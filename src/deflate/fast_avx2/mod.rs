@@ -16,7 +16,7 @@
 //! 4. [`collect`](avx2::collect) finds out where those that were chosen really end, and adds them to the list for the
 //!    encoder. Where two overlap, the first one wins.
 use super::NoSpace;
-use super::batches::{self, Batch, Found, ROOM, Space};
+use super::batches::{self, Batch, Found, POSITION_BITS, ROOM, ROUND, Space, Table};
 use super::block::{Segment, Stream};
 use crate::common::*;
 use crate::cpu::Avx2;
@@ -32,16 +32,13 @@ const SLOTS: usize = 64;
 /// so this is a multiple of 6 times that,
 const BATCH: usize = (1 << 14) / (6 * SLOTS) * (6 * SLOTS);
 /// and it goes less than this far beyond the end of the input.
-const ROUND: usize = 3 * SLOTS;
+const _: () = assert!(3 * SLOTS <= ROUND);
 /// All bytes of a slot that its match has for sure are its last position and those behind that. The bytes that get compared
 /// begin 8 in front of it, and there are 32 of them. The first one only makes this simpler: it doesn't count.
 const BACK: usize = 8;
 
-/// The table has 2 to the power of so many entries.
+/// The table has 2 to the power of so many entries. Above their positions are the first bits of the 4 bytes there.
 const TABLE_BITS: u32 = 14;
-/// For each hash value the last position, plus the first bits of the 4 bytes there above the lowest [`POSITION_BITS`]
-type Table = [u32; 1 << TABLE_BITS];
-const POSITION_BITS: u32 = 22;
 /// How many positions a slot has after a batch with long matches. Fewer look-ups find nearly as much there.
 const LONG: usize = 3;
 /// Whether a batch has long matches: it has only a few, and not because there is nothing to find. `more` is how many go on
@@ -81,7 +78,7 @@ const AHEAD: usize = 16;
 zeroable! {
     pub(crate) struct FastAvx2 {
         table: Table,
-        /// Positions in the table go on from one input to the next one. This is where the last one has ended.
+        /// Where in the table the last segment has ended, see [`batches::shift`]
         used: u64,
         lists: Lists,
         space: Space,
@@ -126,22 +123,10 @@ zeroable! {
 impl FastAvx2 {
     #[inline(never)]
     pub(crate) fn compress(&mut self, cpu: Avx2, step: usize, stream: &mut Stream) -> Result<(), NoSpace> {
-        let Segment { input, from, base, last, known, .. } = stream.segment;
+        let Segment { from, known, .. } = stream.segment;
         let FastAvx2 { table, used, lists, space } = self;
-        let new = (input.len() - from) as u64;
-        if from == 0 {
-            // What the table has from other streams has to be too far away, and so does an empty entry. An entry that is more than
-            // 1 << POSITION_BITS away can look like a near one, so then the table has to be the same as that of a new finder.
-            *used += (WINDOW_SIZE + ROUND) as u64;
-            lists.long = false;
-            if *used + new > (last as u64) << POSITION_BITS {
-                table.fill(0);
-                *used = WINDOW_SIZE as u64 + 1;
-            }
-        }
-        // What has to be added to a position in the stream
-        let shift = used.wrapping_sub((base + from) as u64) as u32;
-        *used += new;
+        lists.long &= from != 0;
+        let shift = batches::shift(table, used, &stream.segment);
         batches::compress(step, stream, space, &mut move |b, found, _| {
             avx2::passes(cpu, known, b, shift.wrapping_add(b.base as u32), table, lists, found)
         })

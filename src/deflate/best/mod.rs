@@ -28,7 +28,8 @@ use way::{WAYS, Way};
 /// So many bytes are looked at together, or fewer if there are too many matches. More of them make the output smaller, by 0.02%
 /// from 2^18 to 2^19 and from there to 2^20, but the memory is about 50 times as large.
 const REGION: usize = 1 << 20;
-/// How often it looks for the cheapest way after the first time
+/// How often it looks for the cheapest way after the first time. The last pass writes the blocks, so this is a multiple of each number of
+/// steps that it may take at once.
 const PASSES: usize = 6;
 /// There is room for the counts of so many blocks. Before the last pass, which writes them one by one, each block has more than such a
 /// part of the region.
@@ -44,13 +45,15 @@ zeroable! {
     pub(crate) struct Best {
         /// The blocks of a region are at 1 to `count`: where they end, and their counts. In front of them is an empty one.
         count: usize,
-        ends: [u32; BLOCKS],
-        counts: [Counts; BLOCKS],
         /// The codes of a block are made for these counts. They aren't always its own.
         model: Counts,
         /// The counts for which that was, and how many bits they take. In small inputs, the next ones are often the same.
         known: Counts,
         sizes: [u64; 2],
+        /// Here and in the parts, each long list begins at a multiple of 4 KB: on ARM, the shortest code has these places.
+        _page: [u32; 1024 - 2 * (SYMBOLS + 8) - 6],
+        ends: [u32; BLOCKS],
+        counts: [Counts; BLOCKS],
         lens: Lens,
         trees: Trees,
         way: Way,
@@ -62,8 +65,9 @@ impl Best {
         zeroed()
     }
 
+    /// Compresses a segment with all passes, or with one out of so many.
     #[inline(never)]
-    pub(crate) fn compress(&mut self, stream: &mut Stream) -> Result<(), NoSpace> {
+    pub(crate) fn compress(&mut self, step: usize, stream: &mut Stream) -> Result<(), NoSpace> {
         let (mut to, input) = (stream.segment.from, stream.segment.input);
         if to == 0 {
             self.trees.roots.fill(0);
@@ -75,16 +79,18 @@ impl Best {
             if !stream.segment.known {
                 let bytes = input.get(from..to).unwrap_or_default();
                 // The first pass has one block, but with four kinds of prices.
-                for way in 1..=WAYS {
+                self.count = 0;
+                while self.count < WAYS {
                     no_unrolling();
-                    self.ends[way] = bytes.len() as u32;
-                    start(&mut self.counts[way], bytes, way);
+                    self.count += 1;
+                    self.ends[self.count % BLOCKS] = bytes.len() as u32;
+                    start(&mut self.counts[self.count % BLOCKS], bytes, self.count);
                 }
-                self.count = WAYS;
-                // The compiler shouldn't write down all passes.
-                for pass in 0..core::hint::black_box(PASSES + 1) {
+                let mut pass = 0;
+                while pass <= PASSES {
                     no_unrolling();
                     self.pass(stream, bytes, from, pass)?;
+                    pass += step;
                 }
             }
             if to == input.len() {
@@ -148,7 +154,7 @@ impl Best {
                 to = from + more;
             }
             self.ends[self.count % BLOCKS] = at as u32;
-            let done = at == len && (!first || self.count >= WAYS);
+            let done = at == len && (self.count >= WAYS || !first);
             if last {
                 self.improve(stream, self.count, 16);
                 let Best { count, sizes, way: Way { found, .. }, .. } = self;
@@ -201,7 +207,7 @@ impl Best {
 
 /// For a length minus 3: its symbol minus 257, and the number of extra bits
 #[inline(never)]
-fn slot(len: usize) -> (usize, u32) {
+pub(crate) fn slot(len: usize) -> (usize, u32) {
     length_slot(len)
 }
 

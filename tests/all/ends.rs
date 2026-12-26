@@ -16,42 +16,6 @@ fn few_variants(t: &mut Tester) {
     t.variants = if all == least { vec![all] } else { vec![all, least] };
 }
 
-/// Codes of 1 bit, 2, 3 and so on for up to 16 of these symbols in any order: the last two have the same
-fn chain(r: &mut Rng, num: usize, symbols: &[usize]) -> Code {
-    let (mut symbols, mut lens) = (symbols.to_vec(), vec![0; num]);
-    r.shuffle(&mut symbols);
-    let most = symbols.len().min(16);
-    for (n, &symbol) in symbols[..most].iter().enumerate() {
-        lens[symbol] = (n + 1).min(most - 1) as u8;
-    }
-    Code::new(lens)
-}
-
-/// Codes for symbols that take as many bits as possible, and others with as few as possible
-fn extreme(r: &mut Rng) -> Codes {
-    loop {
-        let mut litlen = vec![EOB, 285, 284, r.range(281, 283), r.range(257, 264), r.range(265, 280)];
-        let more = r.range(2, 10);
-        litlen.extend((0..more).map(|_| r.below(256)));
-        let mut offset = vec![0, 29, 28, r.range(1, 3), r.range(4, 27)];
-        let more = r.range(0, 11);
-        offset.extend((0..more).map(|_| r.below(30)));
-        for symbols in [&mut litlen, &mut offset] {
-            symbols.sort();
-            symbols.dedup();
-        }
-        let c = if r.one_in(3) {
-            let (a, b) = (Shape::random(r), Shape::random(r));
-            Codes::dynamic(Code::random(r, 286, &litlen, a, 15), Code::random(r, 30, &offset, b, 15))
-        } else {
-            Codes::dynamic(chain(r, 286, &litlen), chain(r, 30, &offset))
-        };
-        if c.litlen.has(EOB) {
-            return c;
-        }
-    }
-}
-
 /// A symbol that doesn't leave a loop's usual ways: the longest, the shortest, or any other one
 fn symbol(r: &mut Rng, s: &mut Stream, c: &Codes) {
     let literals: Vec<usize> = c.litlen.symbols().filter(|&s| s < EOB).collect();
@@ -167,12 +131,13 @@ fn last_symbols() {
         let mut s = Stream::new();
         let [input, output] = sizes(r);
         front(r, &mut s, input, output);
-        let c = if r.one_in(8) { Codes::fixed() } else { extreme(r) };
+        let c = if r.one_in(8) { Codes::fixed() } else { Codes::extreme(r) };
         s.begin(true, if c.fixed { 1 } else { 2 });
         if !c.fixed {
             s.header(r, &c);
         }
-        for _ in 0..r.skewed(80) {
+        let most = r.pick(&[80, 80, 1000]);
+        for _ in 0..r.skewed(most) {
             symbol(r, &mut s, &c);
         }
         s.end(&c);
@@ -284,7 +249,7 @@ fn room_ends_in_the_last_match() {
 fn empty_blocks(r: &mut Rng, s: &mut Stream, count: usize, last: bool) {
     let c = Codes::fixed();
     let kind = r.below(4);
-    let other = if kind == 2 { Some(extreme(r)) } else { None };
+    let other = if kind == 2 { Some(Codes::extreme(r)) } else { None };
     for i in 0..count {
         let is_last = last && i + 1 == count;
         match if kind == 3 { r.below(2) } else { kind } {
@@ -628,8 +593,10 @@ fn offsets_in_front_of_the_output() {
                 let r = &mut t.rng;
                 let c = if kind == 0 { Codes::fixed() } else { random::all_symbols(r) };
                 let mut s = Stream::new();
-                // Different numbers of literals are in the same block as the bad match.
-                let same = r.pick(&[place, place, place.min(1), place.min(5), 0]);
+                // Different numbers of literals are in the same block as the bad match, and more or less follows it. For the nearest
+                // of these offsets, a long block begins with it.
+                let is_first = further == 1 && kind == 1;
+                let same = if is_first { 0 } else { r.pick(&[place, place, place.min(1), place.min(5), 0]) };
                 front(r, &mut s, place - same, place - same);
                 s.begin(true, if c.fixed { 1 } else { 2 });
                 if !c.fixed {
@@ -638,7 +605,7 @@ fn offsets_in_front_of_the_output() {
                 literals(r, &mut s, &c, same);
                 let len = r.pick(&[3, 4, 16, 17, 32, 33, 64, 65, 257, 258]);
                 s.match_symbols(&c, Match::new(len, offset));
-                let more = r.pick(&[0, 1, 5, 300, 20_000]);
+                let more = if is_first { 20_000 } else { r.pick(&[0, 1, 5, 300, 20_000]) };
                 literals(r, &mut s, &c, more);
                 s.end(&c);
                 s.finish();

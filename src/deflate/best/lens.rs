@@ -13,11 +13,13 @@ fn symbol(i: usize) -> usize {
 }
 
 zeroable! {
+    #[repr(C)]
     pub(crate) struct Lens {
-        /// The least that everything up to a symbol takes if it has a certain length, and then the least of those
-        pub(super) rows: [[u64; 17]; 512],
         /// The counts for which the latest codes are made: those of the block, or the shares of the code space
         pub(super) model: Counts,
+        _page: [u32; 1024 - SYMBOLS - 8],
+        /// The least that everything up to a symbol takes if it has a certain length, and then the least of those
+        pub(super) rows: [[u64; 17]; 512],
     }
 }
 
@@ -62,7 +64,7 @@ impl Lens {
     /// Finds the best lengths for these prices of the code space. They become counts that lead to them.
     #[inline(always)]
     fn find(&mut self, counts: &Counts, prices: [u64; 2], stream: &Stream) {
-        let Lens { rows, model } = self;
+        let Lens { rows, model, .. } = self;
         // The compiler shouldn't write down all rounds.
         let lens = core::hint::black_box(16usize);
         for i in 0..LENS {

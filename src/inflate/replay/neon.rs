@@ -168,7 +168,7 @@ fn ends(w: &mut Window, g: Group, p: Places, begin: u64, mut long: u64) -> Optio
     }
     while long != 0 {
         let k = long.trailing_zeros() as usize / 8;
-        copy_rest(w, pick(p.to, k), pick(p.from, k))?;
+        copy_rest(w, pick(p.to, k), pick(p.from, k));
         long &= !(0xff << (8 * k));
     }
     Some(())
@@ -178,7 +178,7 @@ fn ends(w: &mut Window, g: Group, p: Places, begin: u64, mut long: u64) -> Optio
 #[target_feature(enable = "neon")]
 #[cold]
 #[inline(never)]
-fn special(w: &mut Window, g: &Group, p: &Places) -> Option<usize> {
+fn special(rows: &Rows, w: &mut Window, g: &Group, p: &Places) -> Option<usize> {
     let len = vsubq_u16(g.size, g.literals);
     // The first matches of the output can come from their own group, so what counts is where each one is.
     let reach = vbicq_u16(g.reach, vcgtq_u16(g.reach, vector(p.to)));
@@ -193,13 +193,21 @@ fn special(w: &mut Window, g: &Group, p: &Places) -> Option<usize> {
     for (to, v) in [&mut l.start, &mut l.to, &mut l.from, &mut l.len, &mut l.offset].into_iter().zip(all) {
         store128_16(to, v);
     }
-    one_by_one(w, &l, |k| k, other.trailing_zeros() as usize / 8, vmaxvq_u16(len) <= 16)
+    one_by_one(rows, w, &l, |k| k, other.trailing_zeros() as usize / 8, false)
 }
 
 /// See [`drive`]. The records of a group get copies of 16 bytes if no match among them is longer than `short[0]`, or of 32 if none is
 /// longer than `short[1]`, or else of 64.
 #[target_feature(enable = "neon")]
-fn work(t: &Large, short: [u32; 2], w: &mut Window, limit: usize, records: Records, at: &mut usize) -> usize {
+fn work(
+    t: &Large,
+    rows: &Rows,
+    short: [u32; 2],
+    w: &mut Window,
+    limit: usize,
+    records: Records,
+    at: &mut usize,
+) -> usize {
     // Multiplying by this adds up numbers that are in one register. (There is no carry: all sums are below 2^16.)
     const EACH: u64 = 0x0001_0001_0001_0001;
     let short = short.map(|n| set(n));
@@ -251,7 +259,7 @@ fn work(t: &Large, short: [u32; 2], w: &mut Window, limit: usize, records: Recor
             if long == 0 || ends(w, g, places, begin, long).is_some() {
                 write::<64>(w, g.text, places)
             } else {
-                special(w, &{ group }, &{ places })
+                special(rows, w, &{ group }, &{ places })
             }
         };
         n = i * G + done.unwrap_or(0);
@@ -266,9 +274,9 @@ fn work(t: &Large, short: [u32; 2], w: &mut Window, limit: usize, records: Recor
     n.saturating_sub(G)
 }
 
-simd_fn! { Neon = "neon"; pub(super) fn replay(t: &Large, records: Records, out: &mut Output) -> usize {
+simd_fn! { Neon = "neon"; pub(super) fn replay(t: &Large, rows: &Rows, records: Records, out: &mut Output) -> usize {
     // If there are many longer matches, the CPU can't guess which groups have some. Then all of them get the longer copies.
     let [_, more, most] = t.matches;
     let short = [if more + most > OFTEN[0] { 0 } else { 16 }, if most > OFTEN[1] { 0 } else { 32 }];
-    drive::<G>(records, out, |w, limit, records, at| work(t, short, w, limit, records, at))
+    drive::<G>(records, out, |w, limit, records, at| work(t, rows, short, w, limit, records, at))
 } }

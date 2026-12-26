@@ -854,6 +854,42 @@ static void test_window(int level)
 	zmash_compressor_free(c);
 }
 
+/* Whether this CPU and its system have what the library needs for its match finders with AVX2. They make another output. */
+#if defined(FREESTANDING) || !(defined(__x86_64__) || defined(_M_X64)) || defined(__arm64ec__) || defined(_M_ARM64EC) || \
+	defined(__TINYC__) || defined(__PCC__)
+#  define has_avx2() 0
+#else
+#  if defined(_MSC_VER) && !defined(__clang__)
+#    include <intrin.h>
+#    define CPUID(leaf, r) __cpuidex((int *)(r), (int)(leaf), 0)
+#    define XCR0() ((uint32_t)_xgetbv(0))
+#  else
+#    include <cpuid.h>
+#    define CPUID(leaf, r) __cpuid_count(leaf, 0, (r)[0], (r)[1], (r)[2], (r)[3])
+static uint32_t XCR0(void)
+{
+	uint32_t low, high;
+	__asm__ __volatile__(".byte 0x0f, 0x01, 0xd0" /* XGETBV, which old assemblers don't know */ : "=a"(low), "=d"(high) : "c"(0));
+	return (void)high, low;
+}
+#  endif
+static int has_avx2(void)
+{
+	enum { EAX, EBX, ECX, REGISTERS = 4 };
+	uint32_t basic[REGISTERS], more[REGISTERS];
+	CPUID(0u, basic);
+	if (basic[EAX] < 7)
+		return 0;
+	CPUID(1u, basic);
+	if (~basic[ECX] & (1u << 23 | 1u << 27 | 1u << 28))	/* POPCNT, XGETBV, AVX */
+		return 0;
+	CPUID(7u, basic);
+	CPUID(0x80000001u, more);
+	/* BMI1, AVX2, BMI2; LZCNT; and the system saves the registers. */
+	return !(~basic[EBX] & (1u << 3 | 1u << 5 | 1u << 8)) && (more[ECX] >> 5 & 1) && (XCR0() & 6) == 6;
+}
+#endif
+
 /* The highest level that there is enough memory for. Only the smallest computers don't have enough for all. */
 static int highest_level(void)
 {
@@ -901,6 +937,8 @@ int test_main(uint32_t rounds, uint32_t seed)
 			test_print(" bytes");
 			if (highest < ZMASH_MAX_LEVEL)
 				print_number(", levels up to ", (uint32_t)highest);
+			if (has_avx2())
+				test_print(", with AVX2");
 			print_number(": ", made);
 			print_number(" bytes, checksum ", made_sum);
 			test_print("\n");

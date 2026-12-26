@@ -8,23 +8,34 @@ use core::hint::cold_path;
 /// So many bits an offset can use if there is a [`Large`] table: then the next index is still there of the 32 in the buffer.
 pub(super) const OFFSET_MAX: u32 = 32 - LITLEN_BITS as u32;
 /// So many bytes are copied at once.
-const UNIT: usize = if cfg!(target_feature = "sse2") { 16 } else { 4 };
+const UNIT: usize = if PLAIN_32 { 4 } else { 16 };
 
-/// The same as `fast` in `single.rs`. Each kind of table has a loop of its own: with a [`Large`] one, the compiler knows how many bits the
-/// index has, and it contains all extra bits of a length, unless the entry is `SPECIAL` anyway.
+/// The same as `fast` in `single.rs`. Tables with [`LITLEN_BITS`] have a loop of their own, in which the compiler knows how many bits the
+/// index has. If only a [`Large`] one can have so many, then the index contains all extra bits of a length, unless the entry is `SPECIAL`
+/// anyway.
 #[inline(never)]
 pub(super) fn fast(t: &View, s: &mut Input, out: &mut Output) -> (u64, usize) {
     if let Some(litlen) = t.litlen.first_chunk::<{ 1 << LITLEN_BITS }>() {
-        return fast_loop::<true>(|b| litlen[b as usize % (1 << LITLEN_BITS)], t, s, out);
+        return fast_loop::<{ LITLEN_BITS > SMALL_BITS }>(|b| litlen[b as usize % (1 << LITLEN_BITS)], t, s, out);
     }
     let Some(mask) = t.litlen.len().checked_sub(1) else { return (s.pos, out.at) };
     fast_loop::<false>(|b| t.litlen[b as usize & mask], t, s, out)
 }
 
-/// The extra bits of an entry (see [`extra`])
-#[inline(always)]
-fn extra_bits(b: u32, e: u32) -> usize {
-    ((b & !(!0 << (e & 31))) >> (e >> 9 & 31)) as usize
+/// Copies a match, as far as there is room. Each step can copy all that is there so far.
+#[inline(never)]
+fn copy_far(out: &mut [u8], to: usize, offset: usize, len: usize) {
+    let (mut at, end) = (to, (to + len).min(out.len()));
+    while at < end {
+        no_unrolling();
+        let n = (at - to + offset).min(end - at);
+        if let Some((before, behind)) = out.split_at_mut_checked(at)
+            && let (Some(from), Some(to)) = (before.get(to - offset..).and_then(|b| b.get(..n)), behind.get_mut(..n))
+        {
+            to.copy_from_slice(from);
+        }
+        at += n;
+    }
 }
 
 /// This leaves what isn't in the tables to `careful`, and the last bytes of the input, too. Doing that in here would take registers from
@@ -77,11 +88,11 @@ fn fast_loop<const LARGE: bool>(
             e = look_up(buf);
             continue;
         }
-        let mut len = (e >> 24) as usize + if LARGE { 0 } else { extra_bits(buf, e) };
+        let mut len = (e >> 24) as usize + if LARGE { 0 } else { extra_narrow(buf, e) as usize };
         buf >>= used; // up to 11 + 5 bits, which leaves enough for the index
         let o = offsets[buf as u8 as usize];
         refill!(pos + used);
-        let offset = (o >> 16) as usize + extra_bits(buf, o);
+        let offset = (o >> 16) as usize + extra_narrow(buf, o) as usize;
         let mut to = at + n;
         let from = to.wrapping_sub(offset); // too large if the offset is
         let right = if UNIT == 4 { offset >= 4 } else { offset >= len };
@@ -109,7 +120,11 @@ fn fast_loop<const LARGE: bool>(
             if offset.wrapping_sub(1) >= to {
                 break; // It isn't in the table, or is invalid.
             }
-            copy_plain(out, to, offset, len);
+            if PLAIN_32 {
+                copy_far(out, to, offset, len); // `copy_plain` would call a function for every 32 bytes.
+            } else {
+                copy_plain(out, to, offset, len);
+            }
         }
         buf >>= o & 31;
         pos += used + (o & 31);

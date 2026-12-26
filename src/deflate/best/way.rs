@@ -22,26 +22,27 @@ const QUARTER: u32 = 1 << 30;
 /// The bits of a cost
 const ALL: u32 = !0 << COST;
 /// Behind the end of a region, where costs begin with 0, there are only these: more than all others near by, but not so much that the
-/// sum with a price would be too large. All bytes are the same.
+/// sum with a price would be too large.
 const FAR: u32 = 0x3c3c_3c3c;
 const LEVELS: usize = 8;
 
 zeroable! {
     #[repr(C)]
     pub(super) struct Way {
-        /// The price of each symbol with its extra bits, for each way. Behind them are those of all lengths.
-        prices: [Row; 1024],
         /// What it costs to begin a block with the prices of each way
         heads: Row,
         /// The way with which the next block begins at the position that was the last one to be done
         next: u32,
+        _page: [u32; 1019],
+        /// The price of each symbol with its extra bits, for each way. Behind them are those of all lengths.
+        prices: [Row; 1024],
         /// The least cost among the next 1, 2, 4, 8, 16 and 32 places
         least: [[Row; LEVELS]; PLACES],
-        /// The cheapest step from each position
-        pub(super) steps: [[u16; WAYS]; REGION],
         /// Where the options of each position end in the list of all. An option is for one offset (minus 1, in the lowest 15 bits, and
         /// its symbol above) and for 2^n lengths with the same symbol: the first one minus 3 at the top, and n below it.
         pub(super) ends: [u32; REGION],
+        /// The cheapest step from each position
+        pub(super) steps: [[u16; WAYS]; REGION],
         pub(super) options: [u32; OPTIONS],
         /// The matches of a block
         pub(super) found: Matches<[u32; 3 * LIST]>,
@@ -85,7 +86,10 @@ impl Way {
     fn end_at(&mut self, to: usize) {
         // Matches may be longer than a region that ends before the input does. Such a region isn't that small.
         if to > PLACES {
-            self.least.as_flattened_mut().as_flattened_mut().fill(FAR);
+            for row in self.least.as_flattened_mut() {
+                no_unrolling();
+                *row = [FAR; WAYS];
+            }
         }
         self.least[to % PLACES][0] = [(to % PLACES) as u32; WAYS];
     }
@@ -94,20 +98,21 @@ impl Way {
     /// begin everywhere, and otherwise, the ways have nothing to do with each other. Compilers turn what is done for all ways into a few
     /// SIMD instructions.
     #[inline(never)]
-    pub(super) fn find(&mut self, bytes: &[u8], [from, to]: [usize; 2], blocks: bool) {
-        if from < to && to == bytes.len() {
-            self.end_at(to);
+    pub(super) fn find(&mut self, bytes: &[u8], [from, end]: [usize; 2], blocks: bool) {
+        if from < end && end == bytes.len() {
+            self.end_at(end);
         }
         let Way { prices, heads, least, steps, ends, options, .. } = self;
-        // The compiler shouldn't write down all rounds of the inner loops.
-        let [ways, levels] = black_box([WAYS, 6]);
-        for at in (from..to).rev() {
+        // The compiler shouldn't write down all rounds of the inner loop.
+        let levels = black_box(6);
+        for at in (from..end).rev() {
             no_unrolling();
             let [name, before] = [at, at + 1].map(|at| at % PLACES);
             let literal = bytes.get(at).copied().unwrap_or(0) as usize;
-            let last = least[before][0];
-            let mut cost = each(last, prices[literal], u32::wrapping_add);
-            let mut shorter = last.map(|cost| cost.wrapping_add(QUARTER));
+            // This number only has to be larger than all others. It comes from as far away as they do, and the cost of the next position is
+            // only used behind the loop, so that the CPU can already go through the options before it has that cost.
+            let mut shorter = least[(at + MIN_MATCH).min(end) % PLACES][0].map(|cost| cost.wrapping_add(QUARTER));
+            let mut cost = shorter;
             let [from, to] = [at.wrapping_sub(1), at].map(|at| ends[at % REGION]);
             for i in from..to {
                 no_unrolling();
@@ -117,12 +122,10 @@ impl Way {
                 shorter = each(shorter, each(place, len, u32::wrapping_add), less);
                 cost = each(cost, each(shorter, offset, u32::wrapping_add), less);
             }
-            let mut next = cost[0].wrapping_add(QUARTER);
-            for k in 0..ways {
-                no_unrolling();
-                next = less(next, (cost[k % WAYS] & ALL).wrapping_add(heads[k % WAYS]));
-            }
-            next = next.wrapping_add(name as u32);
+            cost = each(cost, each(least[before][0], prices[literal], u32::wrapping_add), less);
+            // What it costs to begin a block here
+            let [a, b, c, d] = each(cost, *heads, |cost, head| (cost & ALL).wrapping_add(head));
+            let next = less(less(a, b), less(c, d)).wrapping_add(name as u32);
             self.next = next;
             if blocks {
                 cost = each(cost, [next; WAYS], less);
@@ -176,7 +179,8 @@ impl Way {
                 (starts[place], ends[place], offsets[place]) = (at as u32, (at + len) as u32, offset);
                 counts[OFFSETS + symbol] += 1;
             }
-            counts[code % SYMBOLS] += 1;
+            // All symbols are smaller, but the compiler doesn't know that.
+            counts[code.min(SYMBOLS)] += 1;
             at += len;
         }
         [at, way]

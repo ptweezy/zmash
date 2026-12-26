@@ -4,6 +4,7 @@ use super::NoSpace;
 use super::block::{BLOCK_MAX, HISTORY, Matches, PADDING, Segment, Stream};
 use super::table::Constants;
 use crate::common::*;
+use crate::cpu::hidden;
 #[cfg(test)]
 use crate::mem::{Junk, Zeroable, is_zero, spoil};
 
@@ -22,6 +23,8 @@ pub(super) const FRONT: usize = HISTORY - WINDOW_SIZE;
 pub(super) const FEW: usize = 4096;
 /// Up to this size, it looks up every position, and otherwise one of 2.
 const ALL: usize = 384;
+/// With fewer bytes than this at the end of a segment, the passes would look up more behind it than in front of it. So they don't start.
+pub(super) const LEAST: usize = 8;
 
 /// Room for the matches of a batch. The lists are a bit longer, because 8 matches are written at once.
 pub(super) const MATCHES: usize = 8 << 10;
@@ -115,6 +118,46 @@ impl Space {
     }
 }
 
+/// For each hash value the last position, in the lowest [`POSITION_BITS`]. Above them, there is something about the bytes there.
+pub(super) type Table = [u32; 1 << 14];
+pub(super) const POSITION_BITS: u32 = 22;
+/// The passes look up less than this far beyond the end of a segment. 192 would be enough, but the instructions are shorter with this.
+pub(super) const ROUND: usize = 4096;
+
+/// What has to be added to a position in the stream for one in the table. These go on from one stream to the next one, so that none has
+/// to clear the table. `used` is where the last segment has ended.
+// Without SIMD, there is no such table.
+#[allow(dead_code)]
+#[inline(always)]
+pub(super) fn shift(table: &mut Table, used: &mut u64, segment: &Segment) -> u32 {
+    /// What the table has from other streams has to be too far away, and so does an empty entry.
+    const APART: u64 = (WINDOW_SIZE + ROUND) as u64;
+    let Segment { input, from, base, .. } = *segment;
+    let new = (input.len() - from) as u64;
+    if from == 0 {
+        *used += APART;
+    }
+    // An entry that is more than 1 << POSITION_BITS away can look like a near one. So before that, positions begin again.
+    if *used + new > (1 << POSITION_BITS) - ROUND as u64 {
+        let back = (*used - APART) as u32;
+        // If the compiler knew that this is the same condition, there would be two copies of the one above.
+        if hidden(from) == 0 {
+            table.fill(0);
+        } else {
+            // What can still be found keeps its distance.
+            for i in 0..table.len() {
+                no_unrolling();
+                let entry = table[i];
+                table[i] = if entry % (1 << POSITION_BITS) > back { entry - back } else { 0 };
+            }
+        }
+        *used = APART;
+    }
+    let shift = used.wrapping_sub((base + from) as u64) as u32;
+    *used += new;
+    shift
+}
+
 /// Compresses a segment in batches.
 ///
 /// `passes` goes through one batch of up to 16 KB, and returns where it ends. It puts its matches into the list, in their
@@ -130,9 +173,9 @@ pub(super) fn compress(
     space: &mut Space,
     passes: &mut dyn FnMut(&Batch, &mut Found, &mut Stream) -> usize,
 ) -> Result<(), NoSpace> {
-    let Segment { input, from, last, .. } = stream.segment;
+    let Segment { input, from, closed, .. } = stream.segment;
     let Space { found, copy, used, places, kept } = space;
-    let whole = (from == 0) & last;
+    let whole = (from == 0) & closed;
     let new = input.len() - from;
     let mut copied = input.len() + 1; // where the part of the input in `copy` starts
     // The window of a short input begins with the zeros in front of its copy. So the passes can look up its first bytes, too.
@@ -163,8 +206,8 @@ pub(super) fn compress(
         // The last match may have been cut at the end of a window or segment. The passes might not find it again, because
         // they don't know what is inside of long ones. In a new stream, the encoder also gets the bytes in front of `FRONT`.
         let more = if at == 0 { 0 } else { equal(input, at + (BLOCK_MAX - FRONT), at, last as usize) };
-        if input.len() - at < 8 {
-            at = input.len(); // The passes would look up more behind the end than in front of it.
+        if input.len() - at < LEAST {
+            at = input.len();
         } else if more >= if stream.few { 64 } else { MIN_MATCH } {
             // This is a batch of its own, and a segment with few tokens can only have one.
             stream.few = false;

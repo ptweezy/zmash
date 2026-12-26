@@ -40,10 +40,39 @@ fn panic(_info: &core::panic::PanicInfo) -> ! {
     unsafe { abort() }
 }
 
-/// Rust's precompiled `alloc` mentions this function, and only an optimized build gets rid of that.
-#[cfg(debug_assertions)]
-#[unsafe(no_mangle)]
-extern "C" fn rust_eh_personality() {}
+// Rust's precompiled crates refer to the function `rust_eh_personality`, which only the standard library has. Optimization removes
+// that, but not from Rust's own fmod(), fma(), 128-bit division and so on. They are in every static library, and a program that takes one
+// of them from there needs this name, too. Here it only says that nothing has to be done when the stack is unwound, as in C. It can't
+// be seen from outside of a shared library, and if another library in Rust has the real function, that one takes its place.
+cfg_select! {
+    all(
+        feature = "precompiled",
+        any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "openbsd"),
+        any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64")
+    ) => {
+        // The address 0 means that there is no such function. On 32-bit ARM, for example, linkers refuse it.
+        core::arch::global_asm!(".hidden rust_eh_personality", ".weak rust_eh_personality", ".set rust_eh_personality, 0");
+    }
+    all(feature = "precompiled", target_os = "macos", any(target_arch = "x86_64", target_arch = "aarch64")) => {
+        // Apple's linker wants a real one. The result 8 lets the unwinding go on (_URC_CONTINUE_UNWIND).
+        core::arch::global_asm!(
+            ".private_extern _rust_eh_personality",
+            ".weak_definition _rust_eh_personality",
+            ".p2align 2",
+            "_rust_eh_personality:",
+            #[cfg(target_arch = "x86_64")]
+            "mov eax, 8",
+            #[cfg(target_arch = "aarch64")]
+            "mov w0, #8",
+            "ret"
+        );
+    }
+    debug_assertions => {
+        #[unsafe(no_mangle)]
+        extern "C" fn rust_eh_personality() {}
+    }
+    _ => {}
+}
 
 /// calloc() with any alignment: if it's more than that of a pointer, the block's real start is stored right in front of it. Nearly
 /// all memory has to be zeros, and when it comes from the system, calloc() knows that it is.
@@ -237,13 +266,32 @@ pub unsafe extern "C" fn zmash_stream_compress_chunk(
     out: *mut *const c_void,
     out_size: *mut usize,
 ) -> c_int {
+    unsafe { chunk(c.cast(), input, in_size, f, out, out_size, true) }
+}
+/// Goes on with a stream, without room for output, so that all of it waits, and hands that out. It is a compressor or a decompressor.
+#[inline(never)]
+unsafe fn chunk(
+    stream: *mut c_void,
+    input: *mut *const c_void,
+    in_size: *mut usize,
+    f: c_int,
+    out: *mut *const c_void,
+    out_size: *mut usize,
+    is_compressor: bool,
+) -> c_int {
     unsafe {
-        // Without room for output, all of it waits.
-        let mut read = 0;
-        let status = stream_compress(c, *input, *in_size, ptr::null_mut(), 0, f, &mut read, ptr::null_mut());
+        let (mut read, no_room, nobody) = (0, ptr::null_mut(), ptr::null_mut());
+        let (status, chunk) = if is_compressor {
+            let c = stream.cast::<StreamCompressor>();
+            let status = stream_compress(c, *input, *in_size, no_room, 0, f, &mut read, nobody);
+            (status, (*c).take_chunk())
+        } else {
+            let d = stream.cast::<StreamDecompressor>();
+            let status = stream_decompress(d, *input, *in_size, no_room, 0, &mut read, nobody);
+            (status, (*d).take_chunk())
+        };
         *input = (*input).byte_add(read);
         *in_size -= read;
-        let chunk = (*c).take_chunk();
         (*out, *out_size) = (chunk.as_ptr().cast(), chunk.len());
         status
     }
@@ -346,15 +394,7 @@ pub unsafe extern "C" fn zmash_stream_decompress_chunk(
     out: *mut *const c_void,
     out_size: *mut usize,
 ) -> c_int {
-    unsafe {
-        let mut read = 0;
-        let status = stream_decompress(d, *input, *in_size, ptr::null_mut(), 0, &mut read, ptr::null_mut());
-        *input = (*input).byte_add(read);
-        *in_size -= read;
-        let chunk = (*d).take_chunk();
-        (*out, *out_size) = (chunk.as_ptr().cast(), chunk.len());
-        status
-    }
+    unsafe { chunk(d.cast(), input, in_size, 0, out, out_size, false) }
 }
 
 #[unsafe(no_mangle)]

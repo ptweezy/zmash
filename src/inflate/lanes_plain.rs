@@ -9,9 +9,9 @@ use super::step_bits::STEP_MAX;
 use super::store::{BATCH, GROUP, PARTS, STRIDE, Store};
 use super::tables::*;
 use crate::common::{no_unrolling, part, part_mut};
+use crate::cpu::hidden;
 #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
 use crate::cpu::{SHA3, has};
-use core::hint::black_box;
 
 /// Any 16-bit number is a valid place to load 8 bytes from, without a check.
 pub(super) type Window = [u8; (1 << 16) + 8];
@@ -43,7 +43,7 @@ impl<'a> Loop<'a> {
     /// Whether they pay off on some CPUs of this kind. In WebAssembly, they would be up to a quarter faster in Safari on Apple's CPUs, but
     /// a quarter slower in V8, the engine of Chrome and Node.js, on x86-64 and ARM servers. Elsewhere, nobody has measured it yet.
     pub(super) const WORKS: bool =
-        cfg!(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"));
+        cfg!(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon", not(zmash_narrow)));
 
     /// Something that only exists if lanes pay off on this CPU. Except for Apple's, the cores without SHA-3 instructions (those before
     /// Neoverse V1 and Cortex-X2) decode at most four instructions per cycle, and are faster at one symbol after the other.
@@ -115,7 +115,7 @@ fn run(t: &Tables, window: &Window, lanes: &mut State, store: &mut Store, n: u32
 #[inline(always)]
 fn largest(lanes: &State) -> (u32, u32) {
     // (The compiler would unroll the loop if it knew how often it runs, and then load several numbers at once.)
-    let (mut pos, mut step, mut left) = (0, 0, black_box((1u32 << LANES) - 1));
+    let (mut pos, mut step, mut left) = (0, 0, hidden((1u32 << LANES) - 1));
     while left != 0 {
         let k = left.trailing_zeros() as usize % 16;
         (pos, step) = (pos.max(lanes.pos[k]), step.max(lanes.step[k]));

@@ -63,12 +63,21 @@ impl Code {
     /// Gives a random complete code to these symbols, or to fewer, if `lengths` doesn't allow that many.
     pub fn random(r: &mut Rng, num: usize, symbols: &[usize], shape: Shape, max_len: u8) -> Code {
         let mut leaves = shape.leaves(r, symbols.len().max(2), max_len);
+        r.shuffle(&mut leaves);
+        Code::with(num, symbols, leaves)
+    }
+    /// The same, but the earlier a symbol comes, the longer is its code.
+    pub fn falling(r: &mut Rng, num: usize, symbols: &[usize], shape: Shape) -> Code {
+        let mut leaves = shape.leaves(r, symbols.len().max(2), 15);
+        leaves.sort_by_key(|&n| !n);
+        Code::with(num, symbols, leaves)
+    }
+    /// If there are fewer lengths than symbols, the first symbols get them.
+    fn with(num: usize, symbols: &[usize], leaves: Vec<u8>) -> Code {
         let mut symbols = symbols.to_vec();
         while symbols.len() < leaves.len() {
             symbols.push((0..num).find(|s| !symbols.contains(s)).unwrap());
         }
-        // The first symbols are certain to get a code. The lengths are in random order.
-        r.shuffle(&mut leaves);
         let mut len = vec![0; num];
         for (s, n) in symbols.into_iter().zip(leaves) {
             len[s] = n;
@@ -99,14 +108,17 @@ pub enum Shape {
     Even,
     /// All are multiples of this number. A decoder that starts in the wrong place never meets the right one then.
     Multiples(u8),
+    /// Codes of so many bits, and then one for every number of bits up to the longest ones. 16 symbols that start with 1 have all lengths.
+    Chain(u8),
 }
 impl Shape {
     pub fn random(r: &mut Rng) -> Shape {
-        match r.below(10) {
+        match r.below(11) {
             0..3 => Shape::Any,
             3..5 => Shape::Steep,
             5..7 => Shape::Skewed,
             7..9 => Shape::Even,
+            9 => Shape::Chain(r.range(1, 3) as u8),
             _ => Shape::Multiples(r.range(2, 5) as u8),
         }
     }
@@ -124,7 +136,8 @@ impl Shape {
                 Shape::Any | Shape::Multiples(_) => r.below(m),
                 Shape::Steep => m - 1 - r.below(m.min(4)),
                 Shape::Skewed => r.skewed(m),
-                Shape::Even => m - (1 << m.ilog2()), // the next one that hasn't been split as often as the others
+                Shape::Chain(n) if m >= 1 << n => m - 1,
+                Shape::Even | Shape::Chain(_) => m - (1 << m.ilog2()), // the next one that hasn't been split as often as the others
             };
             if leaves[i] + step > max_len {
                 let Some(j) = leaves.iter().position(|&n| n + step <= max_len) else { break };
@@ -446,7 +459,46 @@ impl Codes {
         Codes { litlen, offset, fixed: false }
     }
 
+    /// Codes with many different lengths for a few symbols. Those with the most extra bits mostly have the longest codes: together they need
+    /// more input than any others, and what comes in front of them or behind them can need any number of bits.
+    pub fn extreme(r: &mut Rng) -> Codes {
+        // Every other time, both codes have all lengths up to 15 bits.
+        let all = r.one_in(2);
+        let code = |r: &mut Rng, num: usize, first: [usize; 2], others: &[usize], more: usize| {
+            let least = r.pick(&[1, 1, 2, 3]);
+            let count = if all { (1 << least) + 13 - least } else { others.len() + r.below(20) };
+            let mut symbols = others.to_vec();
+            while symbols.len() < count {
+                let s = r.below(more);
+                if !symbols.contains(&s) {
+                    symbols.push(s);
+                }
+            }
+            r.shuffle(&mut symbols);
+            symbols.splice(..0, first);
+            let is_other = !all && r.one_in(2);
+            if is_other {
+                r.shuffle(&mut symbols);
+            }
+            let shape = if is_other { Shape::random(r) } else { Shape::Chain(least as u8) };
+            Code::falling(r, num, &symbols, shape)
+        };
+        loop {
+            let others = [EOB, 285, r.range(281, 282), r.range(257, 264), r.range(265, 280)];
+            let litlen = code(r, 286, [284, 283], &others, 256);
+            let others = [0, r.range(1, 3), r.range(4, 27)];
+            let offset = code(r, 30, [29, 28], &others, 28);
+            // With `Multiples`, some may not get a code.
+            if litlen.has(EOB) {
+                return Codes::dynamic(litlen, offset);
+            }
+        }
+    }
+
     pub fn random(r: &mut Rng) -> Codes {
+        if r.one_in(6) {
+            return Codes::extreme(r);
+        }
         let shape = Shape::random(r);
         // Any symbols, or a certain number of literals and lengths
         let mut symbols = vec![EOB];

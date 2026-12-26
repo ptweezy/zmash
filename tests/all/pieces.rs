@@ -91,6 +91,9 @@ fn large_streams() {
         for &n in sizes.iter().step_by(step) {
             let m = t.rng.pick(sizes);
             t.check_in_pieces(format, &stream, s.out.len(), &v, [n, m].map(Cuts::Every));
+            if cfg!(miri) {
+                break; // More of it would take too long there.
+            }
             t.check_in_pieces(format, &stream, s.out.len(), &v, [n, m].map(Cuts::Random));
         }
     });

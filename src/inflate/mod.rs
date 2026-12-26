@@ -135,9 +135,9 @@ pub struct Decompressed {
 
 /// Decompresses any number of buffers.
 ///
-/// A new one is small and costs next to nothing. It gets its memory when it first needs it, and keeps it for the next buffers: up to 53 KB
-/// for inputs of up to 1 KB, and up to 0.4 MB for others (75 KB and 0.6 MB on 64-bit ARM). When it is gone, that memory waits for the next
-/// one, until [`free_unused_memory`](crate::free_unused_memory) gives it back.
+/// A new one is small and costs next to nothing. It gets its memory when it first needs it, and keeps it for the next buffers: up to 22 KB
+/// for inputs below 1 KB, and up to 0.4 MB for others (0.6 MB on 64-bit ARM). When it is gone, that memory waits for the next one, until
+/// [`free_unused_memory`](crate::free_unused_memory) gives it back.
 #[derive(Default)]
 #[repr(C)]
 pub struct Decompressor {

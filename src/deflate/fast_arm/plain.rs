@@ -45,7 +45,7 @@ pub(super) fn compare(w: &Window, step: usize, n: usize, hits: &mut Hits) {
         let front = (1..16).rev().take_while(same).count();
         let to = 15 + (16..32).take_while(same).count();
         let slots = ((here - last) as usize / step).min(FAR);
-        let cheaper = CHEAPER[(((here - there) >> 8) as u8).leading_zeros() as usize];
+        let cheaper = (((here - there) >> 8) as u8).leading_zeros() as u8 * CHEAPER / 16;
         hits.reach[i] = [16 * slots as u8 + front as u8, 8 * to as u8 + cheaper];
         last = here;
     }
@@ -67,7 +67,9 @@ pub(super) fn choose(hits: &Hits, step: usize, cost: u8, n: usize, rows: &mut Ro
         let mut ways = [Way { more: 0, reach: 0 }, Way { more: 255, reach: 0 }, Way { more: 255, reach: 0 }];
         for row in 0..n {
             let [near, far] = hits.reach[lane * n + row];
-            ways.iter_mut().for_each(|w| w.reach = w.reach.saturating_sub(DISTANCES[step][near as usize / 16]));
+            let slots = near / 16;
+            let distance = if slots as usize == FAR { 255 } else { (slots * step as u8).saturating_mul(8) };
+            ways.iter_mut().for_each(|w| w.reach = w.reach.saturating_sub(distance));
             // The match starts after the end of the way's last one. All bytes up to there are a loss.
             let costs = ways.map(|w| w.reach.max(8 * (15 - near % 16)).saturating_add(w.more));
             let mut best = 0;

@@ -1,6 +1,7 @@
 //! Writes bits to a buffer, the lowest one of each byte first.
 use super::NoSpace;
 use crate::common::{BLOCK_STORED, likely, no_unrolling};
+use crate::cpu::hidden;
 
 pub(crate) struct BitWriter<'a> {
     out: &'a mut [u8],
@@ -147,7 +148,7 @@ impl<'a> BitWriter<'a> {
     pub(crate) fn tail(&mut self) -> Option<Tail<'_>> {
         let most = self.out.len().checked_sub(8)?;
         let at = self.size.wrapping_sub(Tail::MOST);
-        Some(Tail { out: self.out, most, at, last: self.last, seven: core::hint::black_box(7) })
+        Some(Tail { out: self.out, most, at, last: self.last, seven: hidden(7) })
     }
 
     /// Takes over what has been appended to the [`Tail`].

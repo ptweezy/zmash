@@ -200,11 +200,11 @@ fn like_plain() {
             if count == 0 {
                 return to;
             }
-            compare(b.window, step, count, &mut fast.work.hits);
+            compare(b, count, &mut fast.work.hits);
             plain::compare(b.window, step, count, &mut slow.work.hits);
             let n = fill(count, &mut fast.work.hits);
             assert_eq!(fast.work.hits.reach[..count], slow.work.hits.reach[..count], "{what}");
-            choose(step, b.cost as u8, n, &mut fast.work);
+            choose(b, n, &mut fast.work);
             plain::choose(&fast.work.hits, step, b.cost as u8, n, &mut slow.work.rows);
             for (row, (a, b)) in fast.work.rows.both[..n].iter().zip(&slow.work.rows.both[..n]).enumerate() {
                 assert_eq!(a[0], b[0], "{what}, row {row}");

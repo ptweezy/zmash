@@ -57,9 +57,9 @@ fn by<const SIZE: usize>(n: usize) -> &'static [u64; 2] {
 }
 
 /// The CRC from 96 bits that stand for the whole message: the 64 that are left of the last 16 bytes when the
-/// first eight have been moved onto them, and 32 bits after the end.
+/// first eight have been moved onto them, and 32 bits after the end. As a function, it is there only once.
 #[target_feature(enable = "pclmulqdq,sse4.1")]
-#[inline]
+#[inline(never)]
 fn barrett(x: __m128i) -> u32 {
     let k = load128(&keys().ends);
     let t = _mm_clmulepi64_si128::<0x00>(x, k);
@@ -137,6 +137,7 @@ pub(super) fn crc_sse(crc: u32, data: &[u8]) -> u32 {
         }
         x = sums[5];
         for (sum, k) in sums[..5].iter().zip(&keys[11..]) {
+            no_unrolling();
             x = fold(*sum, load128(k), x);
         }
         chunks = rest;

@@ -19,16 +19,19 @@
         all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"),
         all(target_arch = "wasm32", target_feature = "simd128")
     )),
-    allow(dead_code, unreachable_code, unused_imports)
+    allow(dead_code, unreachable_code, unused_imports, unused_mut, unused_variables)
 )]
 #[macro_use]
 mod simd;
 mod find;
 mod long;
+mod passes;
 mod path;
 mod price;
+mod rows;
 #[cfg(test)]
 mod tests;
+mod ways;
 
 use super::NoSpace;
 use super::block::{BLOCK_MAX, Lengths, Matches, Segment, Stream};
@@ -36,6 +39,7 @@ use super::tables::*;
 use crate::common::*;
 use find::Found;
 use long::Longs;
+pub(crate) use passes::{Passes, compress as passes};
 use path::Path;
 use price::{Priced, Prices};
 pub(crate) use simd::Cpu;
@@ -69,8 +73,12 @@ type Row = [u8; LANES];
 /// [`LONG_STRING`](find::LONG_STRING). Behind the last look-up are zeros.
 type Rounds = [u8; 4];
 
-/// If a literal costs so many 16ths of a bit or less on average, that's cheap.
-const CHEAP: u32 = 104;
+/// If a literal and a byte together cost so many 16ths of a bit or less on average, that's cheap. In some texts, a literal costs as much as
+/// in tables of numbers, but there are few of them, because matches take most of the bytes.
+const CHEAP: u32 = 162;
+/// So much comes on top if every other symbol is a match of 3 bytes, which only happens in tables of numbers. It also does where literals
+/// have been expensive, because each change of the look-ups costs matches: their tables have to be filled again.
+const MORE: u32 = 30;
 
 /// How much work goes into the search: the look-ups where literals are expensive, those where they are cheap, and those where they
 /// are cheap in data that isn't known yet. The tables stay the same. In texts, literals are cheap, and short matches are rarely
@@ -89,15 +97,16 @@ pub(crate) static LEVELS: [Effort; 5] = [
 const TEXT: Rounds = [3, 5, 7, find::LONG_STRING];
 
 zeroable! {
+    #[repr(C)]
     pub(crate) struct Middle {
-        found: Found,
-        longs: Longs,
-        priced: Priced,
-        path: Path,
-        lists: Lists,
-        prices: Prices,
         /// The offset of the last match if that went as far as it could, or 0
         goes_on: usize,
+        prices: Prices,
+        path: Path,
+        priced: Priced,
+        longs: Longs,
+        lists: Lists,
+        found: Found,
     }
 }
 
@@ -164,27 +173,38 @@ impl Chunk {
     fn end(&self) -> usize {
         self.size.next_multiple_of(ROWS)
     }
+}
 
-    /// How many registers a row takes if each has so many `lanes`. A short chunk has all of its segments in the first one.
-    #[inline(always)]
-    fn parts(&self, lanes: usize) -> usize {
-        if lanes == LANES || self.size <= lanes * ROWS { 1 } else { LANES / lanes }
-    }
+/// Every `step`th number from 0 on that is less than `end`. (`step_by` would first divide, to find out how many there are.)
+#[inline(always)]
+fn every(step: usize, end: usize) -> impl Iterator<Item = usize> {
+    let mut next = 0;
+    core::iter::from_fn(move || {
+        let at = next;
+        next += step;
+        (at < end).then_some(at)
+    })
+}
+
+/// How many registers a row takes if each has so many `lanes`. A short chunk has all of its segments in the first one.
+#[inline(always)]
+fn parts(size: usize, lanes: usize) -> usize {
+    if lanes == LANES || size <= lanes * ROWS { 1 } else { LANES / lanes }
 }
 
 impl Middle {
     #[inline(never)]
     pub(crate) fn compress(&mut self, cpu: Cpu, effort: &Effort, stream: &mut Stream) -> Result<(), NoSpace> {
-        let Segment { input, mut from, last, known, .. } = stream.segment;
+        let Segment { input, mut from, closed, known, .. } = stream.segment;
         if from == 0 {
-            self.found.start(&effort[2], if last { input.len() } else { usize::MAX });
+            self.found.start(&effort[2], if closed { input.len() } else { usize::MAX });
             stream.forget();
-            // Tables of numbers have cheap literals like texts, but many matches of 3 bytes. Once these have been found, literals
-            // aren't cheap any more. So where the data begins or changes, the look-ups are for both kinds, unless it begins with bytes
-            // from 9 to 127 like a text: there, they would take up to 30% longer. Behind a dictionary, short matches are worth it in
-            // short texts, too.
+            // Tables of numbers have cheap literals like texts, but many matches of 3 bytes, and only look-ups can tell. So where the
+            // data begins or changes, these are for both kinds, unless it begins with bytes from 9 to 127 like a text: there, they
+            // would take up to 30% longer. Behind a dictionary, short matches are worth it in short texts, too.
             let first = u64::from_ne_bytes(*input.first_chunk().unwrap_or(&[0; 8]));
             let number = (first | first.wrapping_sub(0x0909_0909_0909_0909)) & 0x8080_8080_8080_8080 != 0;
+            self.prices.effort = 1;
             self.prices.update(stream, number | known);
             self.goes_on = 0;
         }
@@ -207,7 +227,7 @@ impl Middle {
                 useful = at - self.goes_on;
             }
             if next < input.len() {
-                let rounds = &effort[self.prices.effort % 3];
+                let rounds = &effort[self.prices.effort as usize % 3];
                 self.found.chunk(cpu, rounds, &stream.segment, next, useful);
                 let left = input.len() - next;
                 next += self.found.chunk.size;

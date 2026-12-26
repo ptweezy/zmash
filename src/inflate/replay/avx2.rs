@@ -148,7 +148,7 @@ features! {
         let mut long = each(long);
         while long != 0 {
             let i = place(long.trailing_zeros() as usize / 4);
-            copy_rest(w, l.to[i] as usize, l.from[i] as usize)?;
+            copy_rest(w, l.to[i] as usize, l.from[i] as usize);
             long &= long - 1;
         }
         Some(())
@@ -190,16 +190,16 @@ features! {
 
     /// Writes the output of a group for which that isn't possible. Returns how many records are done.
     #[inline(never)]
-    fn special(w: &mut Window, l: &List<G>) -> Option<usize> {
+    fn special(rows: &Rows, w: &mut Window, l: &List<G>) -> Option<usize> {
         let (len, offset, zero) = (load256(&l.len), load256(&l.offset), _mm256_setzero_si256());
         let other = _mm256_and_si256(_mm256_cmpeq_epi16(offset, zero), _mm256_cmpgt_epi16(len, zero));
         let count = each(other).trailing_zeros() as usize / 4;
         let longer = _mm256_srli_epi16::<4>(len);
-        one_by_one(w, l, place, count, _mm256_testz_si256(longer, longer) != 0)
+        one_by_one(rows, w, l, place, count, _mm256_testz_si256(longer, longer) != 0)
     }
 
     /// See [`drive`]. A group with a match of more than 32 bytes gets copies of 64.
-    fn work(t: &Large, w: &mut Window, limit: usize, records: Records, at: &mut usize) -> usize {
+    fn work(t: &Large, rows: &Rows, w: &mut Window, limit: usize, records: Records, at: &mut usize) -> usize {
         // (Clearing them together takes less code.)
         let lists = &mut [const { (List::NEW, 0) }; 2];
         let [entries, rests] = records.0.map(|part| part.as_chunks_mut::<G>().0);
@@ -226,7 +226,7 @@ features! {
                 } else if ends(w, &now.0).is_some() {
                     write_more(w, &now.0)
                 } else {
-                    special(w, &now.0)
+                    special(rows, w, &now.0)
                 };
                 let done = done.unwrap_or(0);
                 n += done;
@@ -245,6 +245,6 @@ features! {
     }
 }
 
-simd_fn! { Avx2 = "avx2,bmi1,bmi2,lzcnt,popcnt"; pub(super) fn replay(t: &Large, records: Records, out: &mut Output) -> usize {
-    drive::<G>(records, out, |w, limit, records, at| work(t, w, limit, records, at))
+simd_fn! { Avx2 = "avx2,bmi1,bmi2,lzcnt,popcnt"; pub(super) fn replay(t: &Large, rows: &Rows, records: Records, out: &mut Output) -> usize {
+    drive::<G>(records, out, |w, limit, records, at| work(t, rows, w, limit, records, at))
 } }

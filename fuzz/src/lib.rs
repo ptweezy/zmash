@@ -27,6 +27,11 @@ pub fn stream(data: &[u8]) -> Option<(Format, Vec<u8>, usize)> {
         4 => random::fake_ends(r, 2),
         // Some of the code only runs if there is much to do.
         5 => random::uneven(r, 100_000),
+        6 if more % 4 == 0 => random::long_symbols(r),
+        6 => {
+            let s = random::window(r);
+            random::valid_behind(r, s, 32768 + max)
+        }
         _ => random::valid(r, max),
     };
     for _ in 0..r.skewed(5) {

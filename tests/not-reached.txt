@@ -1,0 +1,74 @@
+# Functions of the library with lines that no test reaches, and why. A file without a function stands for all that are in it.
+# coverage.py looks for them, and says which are missing here and which are gone.
+checksum/adler_x86.rs $name: adler32() only calls it with 16 bytes or more
+checksum/adler_x86.rs Vnni: for CPUs with AVX-VNNI, which GitHub's machines don't have
+checksum/adler_x86.rs adler_avx512: for CPUs with AVX-512, which only some of GitHub's machines have
+checksum/adler_x86.rs adler_sse: adler32() only calls it with 16 bytes or more
+checksum/adler_x86.rs finish512: for CPUs with AVX-512, which only some of GitHub's machines have
+checksum/adler_x86.rs long: 256 bytes always are four times 64
+checksum/adler_x86.rs splat: for CPUs with AVX-VNNI, which GitHub's machines don't have
+checksum/crc_arm.rs blocks: crc32() only calls it with 225 bytes or more, and each round has both of its parts
+checksum/crc_arm.rs chain: blocks() only calls it with 33 bytes or more
+checksum/crc_arm.rs long: crc32() only calls it with 16 KB or more, and each round has both of its parts
+checksum/crc_x86.rs crc_avx2: crc32() only calls it with more than 32 bytes
+checksum/crc_x86.rs crc_avx512: for CPUs with AVX-512, which only some of GitHub's machines have
+checksum/crc_x86.rs crc_sse: more than 16 bytes always are a start and one vector more
+checksum/crc_x86.rs fold512: for CPUs with AVX-512, which only some of GitHub's machines have
+checksum/crc_x86.rs last512_crc: for CPUs with AVX-512, which only some of GitHub's machines have
+checksum/crc_x86.rs long: for CPUs with AVX-512, which only some of GitHub's machines have
+checksum/crc_x86.rs over: for CPUs with AVX-512, which only some of GitHub's machines have
+checksum/crc_x86.rs short: crc32() only calls crc_sse() with 4 bytes or more
+checksum/mod.rs adler32: the plain code is for CPUs without SSE2 or NEON
+checksum/mod.rs crc32: for CPUs with AVX-512, which only some of GitHub's machines have
+checksum/plain.rs adler: x86-64 and ARM have better ways, and a test calls both of those that it chooses from
+checksum/plain.rs small: last() only calls it with one byte or more
+checksum/plain.rs words: on x86-64, the plain code takes one byte at a time, because hardly any CPU needs it
+cpu.rs detect: for CPUs from before 2013
+cpu.rs detect_now: for CPU_FEATURES, which isn't set here
+cpu.rs get: only x86-64 asks like this
+deflate/batches.rs cost: x86-64 has no use for this
+deflate/best/lens.rs find: the prices have a place for each symbol
+deflate/block.rs are_right: only a debug assertion calls it
+deflate/block.rs gain: join() only asks for pieces with another one behind them
+deflate/block.rs join: `best` is a piece with two others behind it
+deflate/block.rs take: add() writes blocks as soon as only one piece is free
+deflate/middle/find.rs is_match: only a debug assertion calls it
+deflate/middle/path.rs turn: one way is for vectors of 32 bytes, and the other one for all others
+deflate/middle/price.rs price: one way is for CPUs with 16 registers for vectors, and the other one for those with more
+deflate/middle_plain/mod.rs look_up: on x86-64, there is only one table, because hardly any CPU needs it
+deflate/mod.rs of: this CPU has all finders with SIMD
+deflate/mod.rs segment: one of the limits is for CPUs without SIMD
+deflate/stream.rs whole: for the interface for C, which has tests of its own
+deflate/tokens.rs float: for CPUs without vectors
+deflate/write.rs write_each: only for x86 CPUs without AVX2
+deflate/write.rs write_part: x86 CPUs without AVX2 take write_each() instead
+inflate/header.rs read: one way is for 32-bit CPUs without SIMD
+inflate/lanes.rs in_lanes: on ARM servers, the room for the output would have to end just where a block turns out to be a long one
+inflate/lanes.rs round: no address has more than 60 bits
+inflate/mod.rs decompress: only for CPUs whose loop doesn't always ask for the end of the input, see ASKS
+inflate/narrow.rs: for CPUs with 32 bits
+inflate/replay/groups.rs drive: in_lanes() only starts if the output is at least as large as a window
+inflate/replay/groups.rs one_by_one: one way is for 64-bit ARM, and the other one for all others
+inflate/replay/plain.rs one: this CPU's records have a number for the offset, see HAS_X
+inflate/replay/plain.rs x_of: this CPU's records have a number for the offset, see HAS_X
+inflate/replay/simple.rs fields: this CPU's records have a number for the offset, see HAS_X
+inflate/single.rs copy: this CPU has SIMD instructions for it
+inflate/single.rs copy_plain: no offset is larger than what there is in front of the match
+inflate/single.rs decode: all tables have entries
+inflate/single.rs fast_loop: `near` is in the input, 8 bytes in front of its end, and all tables have entries
+inflate/single.rs repeat: this CPU has SIMD instructions for it
+inflate/store.rs finished_bits: all records of this CPU say how many bits they have used, see HAS_X
+inflate/store.rs get: all records of this CPU have three parts, see HAS_X
+inflate/store.rs walk: all records of this CPU say how many bits they have used, see HAS_X
+inflate/stream.rs whole: for the interface for C, which has tests of its own
+inflate/tables.rs double: one way is for 32-bit CPUs without SIMD
+inflate/tables.rs extra_narrow: for CPUs with 32 bits
+inflate/tables.rs first: this CPU has an instruction that turns the bits of a number around
+inflate/tables.rs set_columns: this CPU has no table of offsets for the replay, see HAS_X
+mem.rs check: only the compiler needs it, to check the types
+mem.rs first: only if two threads make the same table at the same time
+mem.rs last4x512: for CPUs with AVX-512, which only some of GitHub's machines have
+mem.rs last512: for CPUs with AVX-512, which only some of GitHub's machines have
+mem.rs table: only the code for x86-64 needs it
+mem.rs take: every type has a place of its own among SPARES
+mem.rs zeroable: only the compiler needs it, to check the types

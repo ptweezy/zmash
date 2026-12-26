@@ -1,7 +1,7 @@
 //! Compares the search and the ways with simple versions of them.
 use super::*;
 use crate::deflate::tests::{Random, check, random_case};
-use crate::deflate::{BEST, Compressor, Format, compress_bound};
+use crate::deflate::{BEST, Compressor, Flush, Format, StreamCompressor, compress_bound};
 use crate::mem::{Junk, spoil};
 use std::vec;
 use std::vec::Vec;
@@ -24,7 +24,9 @@ impl Best {
 }
 
 fn cases() -> impl Iterator<Item = (u64, Vec<u8>)> {
-    (1..=if cfg!(miri) { 2 } else { 60 }).map(|seed| (seed, random_case(seed).input)).filter(|c| !c.1.is_empty())
+    let (seeds, most) = if cfg!(miri) { (2, 300) } else { (60, usize::MAX) };
+    let case = move |seed| (seed, random_case(seed).input.into_iter().take(most).collect());
+    (1..=seeds).map(case).filter(|c: &(u64, Vec<u8>)| !c.1.is_empty())
 }
 
 fn same(input: &[u8], at: usize, offset: usize) -> usize {
@@ -62,7 +64,7 @@ fn nearest_matches() {
         while from < input.len() {
             let to = best.search(&input, from);
             for at in from..to {
-                if !at.is_multiple_of(97) && (cfg!(miri) || at + 300 < input.len()) {
+                if !at.is_multiple_of(if cfg!(miri) { 29 } else { 97 }) && (cfg!(miri) || at + 300 < input.len()) {
                     continue;
                 }
                 let found = options(&best, at - from);
@@ -152,11 +154,12 @@ fn cheapest_ways() {
                 let found = options(&best, at);
                 for k in 0..WAYS {
                     let mut least = costs[at + 1][k] + prices[input[at] as usize][k];
-                    for (i, &(_, offset)) in found.iter().enumerate() {
-                        let price = prices[OFFSETS + offset_symbol(offset as u32 - 1)][k];
-                        for len in found[..=i].iter().flat_map(|option| option.0[0]..=option.0[1]) {
-                            least = least.min(costs[at + len][k] + prices[symbol(len)][k] + price);
-                        }
+                    // Each length also goes with the offsets of all options behind its own.
+                    let mut price = u32::MAX;
+                    for &([first, last], offset) in found.iter().rev() {
+                        price = price.min(prices[OFFSETS + offset_symbol(offset as u32 - 1)][k]);
+                        let rest = costs[at + first..=at + last].iter().map(|cost| cost[k]).min().unwrap();
+                        least = least.min(rest + prices[symbol(first)][k] + price);
                     }
                     costs[at][k] = least;
                 }
@@ -234,13 +237,24 @@ fn regions() {
     assert!(all < first + others + COPIED / 50, "{all} bytes instead of {first} + {others}");
 }
 
-/// A copy can be as far away as offsets go.
+/// A copy can be as far away as offsets go, in the input and in a dictionary.
 #[test]
 fn largest_offset() {
     let mut random = Random::new(1);
     let part: Vec<u8> = (0..WINDOW_SIZE).map(|_| random.below(256) as u8).collect();
-    let (input, mut out) = (part.repeat(3), vec![0; 4 * WINDOW_SIZE]);
-    let n = Compressor::new(BEST).unwrap().compress(Format::Raw, &input, &mut out).unwrap();
-    check(&out[..n], &input, "copies");
-    assert!(n < WINDOW_SIZE + 500, "{n} bytes");
+    if !cfg!(miri) {
+        let (input, mut out) = (part.repeat(3), vec![0; 4 * WINDOW_SIZE]);
+        let n = Compressor::new(BEST).unwrap().compress(Format::Raw, &input, &mut out).unwrap();
+        check(&out[..n], &input, "copies");
+        assert!(n < WINDOW_SIZE + 500, "{n} bytes");
+    }
+    // A dictionary only has to be searched, and Miri can do that.
+    let mut out = [0; 100];
+    let mut c = StreamCompressor::new(BEST, Format::Raw).unwrap();
+    c.reset_with_dictionary(Format::Raw, &part);
+    let n = c.compress(&part[..300], &mut out, Flush::Finish).unwrap().written;
+    // For the decoder, it is a stored block in front.
+    let packed = [&[0, 0, 0x80, 0xff, 0x7f], &part[..], &out[..n]].concat();
+    check(&packed, &[&part, &part[..300]].concat(), "a copy from a dictionary");
+    assert!(n < 12, "{n} bytes for a copy from a dictionary");
 }

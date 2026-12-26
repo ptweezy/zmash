@@ -150,13 +150,17 @@ impl Code {
             }
             symbols = 32;
             if !smooth {
-                // Without an instruction for it, this takes less code than `count_ones`.
-                let (mut left, mut n) = (only, 0);
-                while left != 0 {
-                    no_unrolling();
-                    (left, n) = (left & (left - 1), n + 1);
-                }
-                symbols = n;
+                symbols = if cfg!(target_arch = "aarch64") {
+                    only.count_ones()
+                } else {
+                    // Without an instruction for it, this takes less code.
+                    let (mut left, mut n) = (only, 0);
+                    while left != 0 {
+                        no_unrolling();
+                        (left, n) = (left & (left - 1), n + 1);
+                    }
+                    n
+                };
             }
         }
 

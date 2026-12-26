@@ -12,8 +12,8 @@
 //!    that fits the byte here, too. So matches get longer at their start, which is why one candidate for each position is enough.
 //! 3. [`walk`] follows the cheapest way, and lists its matches.
 /// What a way is. CPUs whose registers have 64 bits can have all about one in a single number.
-#[cfg_attr(any(target_pointer_width = "64", target_family = "wasm"), path = "wide.rs")]
-#[cfg_attr(not(any(target_pointer_width = "64", target_family = "wasm")), path = "narrow.rs")]
+#[cfg_attr(all(any(target_pointer_width = "64", target_family = "wasm"), not(zmash_narrow)), path = "wide.rs")]
+#[cfg_attr(not(all(any(target_pointer_width = "64", target_family = "wasm"), not(zmash_narrow))), path = "narrow.rs")]
 mod ways;
 
 use super::NoSpace;
@@ -285,7 +285,7 @@ impl Part {
 fn walk(part: &Part, found: &mut Found, mut at: usize) -> usize {
     let mut n = found.count;
     let [starts, ends, offsets] = found.parts::<ROOM>();
-    let way = |at: usize| part.ways[(at - part.from) % (2 * LIST)];
+    let way = |at: usize| *crate::common::part(&part.ways, (at - part.from) % (2 * LIST));
     let long = part.end > part.to;
     let to = part.to + if long { ENOUGH } else { 0 };
     while at < to {

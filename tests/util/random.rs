@@ -14,7 +14,7 @@ enum Choice {
     MatchEvery(usize),
     /// The same symbols for a while
     Repeat,
-    /// Those with the longest codes and the most extra bits, and a few others
+    /// Matches with the longest codes and the most extra bits, and a few literals: the longest, or any
     Longest,
     /// One or two that take as little input as possible
     Shortest,
@@ -37,12 +37,12 @@ pub struct Filler<'a> {
 
 impl<'a> Filler<'a> {
     pub fn new(r: &mut Rng, c: &'a Codes) -> Filler<'a> {
-        let choice = match r.below(12) {
+        let choice = match r.below(13) {
             0..4 => Choice::Fitting,
             4..6 => Choice::Any,
             6..8 => Choice::MatchEvery(r.pick(&[1, 1, 2, 3, 10, 100, 1000])),
             8..10 => Choice::Repeat,
-            10 => Choice::Longest,
+            10..12 => Choice::Longest,
             _ => Choice::Shortest,
         };
         Filler::with(r, c, choice)
@@ -57,10 +57,14 @@ impl<'a> Filler<'a> {
             let longest = matches!(choice, Choice::Longest);
             let order = |bits: u8| if longest { !bits } else { bits };
             literals.sort_by_key(|&s| order(c.litlen.len[s]));
+            let any = longest && r.one_in(2);
+            if any {
+                r.shuffle(&mut literals);
+            }
             lengths.sort_by_key(|&s| order(c.litlen.len[s] + LENGTHS[s - 257].1));
             offsets.sort_by_key(|&s| order(c.offset.len[s] + OFFSETS[s].1));
             let num = if longest { 2 } else { 1 };
-            literals.truncate(r.range(0, num + 1));
+            literals.truncate(r.range(0, if any { 8 } else { num + 1 }));
             lengths.truncate(num);
             offsets.truncate(num);
         }
@@ -179,9 +183,21 @@ fn block_size(r: &mut Rng) -> usize {
     }
 }
 
+/// The start of a stream with so much output that there can be a match with any offset behind it
+pub fn window(r: &mut Rng) -> Stream {
+    let (mut s, mut data) = (Stream::new(), vec![0; 32768]);
+    r.fill(&mut data);
+    s.stored(false, 0, &data);
+    s
+}
+
 /// A valid stream with up to `max_out` bytes of output
 pub fn valid(r: &mut Rng, max_out: usize) -> Stream {
-    let mut s = Stream::new();
+    let s = if max_out >= 1 << 16 && r.one_in(4) { window(r) } else { Stream::new() };
+    valid_behind(r, s, max_out)
+}
+/// The same with this at the start
+pub fn valid_behind(r: &mut Rng, mut s: Stream, max_out: usize) -> Stream {
     let tiny = r.one_in(12);
     // Every block has tables, which take long to build in Miri.
     let num = match (tiny, small()) {
@@ -629,8 +645,10 @@ pub fn fake_ends(r: &mut Rng, fakes: usize) -> Stream {
 /// A valid stream of symbols that need many bits. A decoder loads some input, and then looks up as many symbols as there are in
 /// it at least. If it counts on one bit too few for them, only streams like these show it. That depends on the sizes of its
 /// tables, which can be others for short blocks. So codes of all lengths get their turn, all symbols of a kind have equally
-/// long ones, and there are many bits behind those of lengths and offsets.
+/// long ones, and there are many bits behind those of lengths and offsets. Some streams also have shorter literals between them.
 pub fn long_symbols(r: &mut Rng) -> Stream {
+    // Many decoders have one way for codes where one bit can be a literal or a length, and another way for others.
+    let (least, lengths_first) = (r.range(1, 2), r.one_in(2));
     // A complete code where these symbols have so many bits, if there is one. Others fill it up.
     let code = |num: usize, some: &[(usize, usize)]| {
         let (mut len, mut left) = (vec![0u8; num], 1u32 << 15);
@@ -638,31 +656,39 @@ pub fn long_symbols(r: &mut Rng) -> Stream {
             len[sym] = n as u8;
             left = left.checked_sub(1 << (15 - n))?;
         }
-        for n in (1..=15).filter(|n| left >> (15 - n) & 1 != 0) {
-            let sym = len.iter().position(|&n| n == 0)?;
-            len[sym] = n;
+        for n in least..=15 {
+            while left >> (15 - n) != 0 {
+                let mut free = (0..num).filter(|&s| len[s] == 0);
+                let sym = if lengths_first { free.next_back() } else { free.next() }?;
+                len[sym] = n as u8;
+                left -= 1 << (15 - n);
+            }
         }
         Some(Code::new(len))
     };
     let c = loop {
         let (literals, end) = (r.range(9, 15), r.range(1, 15));
-        let lengths = if r.one_in(2) { literals } else { r.range(1, 15) };
-        let offsets = if r.one_in(2) { r.range(7, 9) } else { r.range(1, 15) };
+        // Those that take the most input of all, those at the limits of tables, or any
+        let (lengths, offsets) = match r.below(5) {
+            0 => (15, 15),
+            1 => (literals, r.range(7, 9)),
+            2 => (r.range(1, 15), r.range(1, 15)),
+            _ => (r.range(1, 15), r.pick(&[7, 8, 9, 13, 14, 15])),
+        };
         let litlen = [(100, literals), (200, literals), (283, lengths), (284, lengths), (EOB, end)];
         if let (Some(litlen), Some(offset)) = (code(286, &litlen), code(30, &[(28, offsets), (29, offsets)])) {
             break Codes::dynamic(litlen, offset);
         }
     };
-    let mut s = Stream::new();
-    let mut data = vec![0; 32768];
-    r.fill(&mut data);
-    s.stored(false, 0, &data);
+    let mut s = window(r);
     s.begin(true, 2);
     s.header(r, &c);
-    let most = r.range(1, 5);
-    for _ in 0..r.pick(&[100, 1000]) {
+    let (most, others) = (r.range(1, 5), r.pick(&[1, 2, 1000]));
+    let any: Vec<usize> = c.litlen.symbols().filter(|&s| s < EOB).collect();
+    for _ in 0..r.pick(&[100, 1000, 3000]) {
         for _ in 0..r.below(most) {
-            s.literal(&c, r.pick(&[100, 200]));
+            let b = if r.one_in(others) { r.pick(&any) } else { r.pick(&[100, 200]) };
+            s.literal(&c, b as u8);
         }
         let (len_sym, len_extra) = (r.range(283, 284), r.below(1 << 5) as u32);
         let (offset_sym, offset_extra) = (r.range(28, 29), r.below(1 << 13) as u32);

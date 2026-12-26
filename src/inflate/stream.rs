@@ -67,10 +67,9 @@ use crate::mem::keep;
 /// # assert!(unpack(&packed[..50]) == Err(DecompressError::Truncated));
 /// ```
 ///
-/// A new one is small and costs next to nothing. It gets its memory when it first needs it, and keeps it for the next streams: up to 53 KB
-/// for those of up to 1 KB with up to 3 KB of output, if nothing else follows in the same piece, and up to 0.4 MB for others (75 KB and
-/// 0.6 MB on 64-bit ARM). When it is gone, that memory waits for the next one, until
-/// [`free_unused_memory`](crate::free_unused_memory) gives it back.
+/// A new one is small and costs next to nothing. It gets its memory when it first needs it, and keeps it for the next streams: 22 KB for
+/// nearly all of up to 1 KB with up to 3 KB of output, if nothing else follows in the same piece, and up to 0.4 MB for others (0.6 MB on
+/// 64-bit ARM). When it is gone, that memory waits for the next one, until [`free_unused_memory`](crate::free_unused_memory) gives it back.
 pub struct StreamDecompressor {
     memory: Decompressor,
     place: Place,
@@ -87,8 +86,9 @@ pub struct StreamDecompressor {
 
 /// At most so many bytes of the input are copied at a time, so that the output for them mostly fits into the window.
 pub(super) const PIECE: usize = 32768;
-/// The window has room for so many bytes behind those that matches can go back to.
-pub(super) const NEW: usize = 131072 + SPARE;
+/// The window has room for so many bytes behind those that matches can go back to. (64-bit ARM needs fewer instructions for a multiple of
+/// 4 KB.)
+pub(super) const NEW: usize = 131072 + 4096;
 /// The window is full if there is less room than this. The longest match has to fit.
 const SPARE: usize = 1024;
 
@@ -103,7 +103,7 @@ fn copy(from: &[u8], to: &mut [u8], n: usize) {
         let [new, now, mask] = [*new, *old, *mask].map(u128::from_ne_bytes);
         *old = (new & mask | now & !mask).to_ne_bytes();
     } else {
-        to[..n].copy_from_slice(&from[..n]);
+        part_mut(to, ..n).copy_from_slice(part(from, ..n));
     }
 }
 
@@ -134,14 +134,14 @@ impl StreamDecompressor {
         *place = Place::new(format);
         (*window_end, self.stop, self.rest, self.new) = (0, Err(Truncated), 0, 0);
         if format != Format::Gzip && !dictionary.is_empty() {
-            let end = &dictionary[dictionary.len().saturating_sub(WINDOW_SIZE)..];
-            let Some(room) = Reused::find(&mut buffers.many).and_then(|many| many.output.get_mut(..end.len())) else {
+            let Some(many) = Reused::find(&mut buffers.many) else {
                 self.stop = Err(NoMemory); // The next call says so.
                 return;
             };
-            room.copy_from_slice(end);
-            (*window_end, place.summed) = (end.len(), end.len());
-            place.dictionary = (format == Format::Zlib).then(|| adler32(1, dictionary));
+            let size = dictionary.len().min(WINDOW_SIZE);
+            many.output[..size].copy_from_slice(&dictionary[dictionary.len() - size..]);
+            (*window_end, place.summed) = (size, size);
+            place.dictionary = Some(adler32(1, dictionary));
         }
     }
 

@@ -25,7 +25,12 @@ pub(super) const STEPS: usize = if cfg!(test) { CHUNK / 64 } else { CHUNK / 2 };
 
 zeroable! {
     /// The long matches of a chunk
+    #[repr(C)]
     pub(super) struct Longs {
+        /// The number of the last event in each tile + 1, or 0, for the segments of each register
+        last: [[u16; ROWS / TILE]; 2],
+        /// The last match for each offset, or for one of those that have the same lowest bits: its offset, and where it ends
+        newest: [[u8; 4]; 64],
         /// Whether a run of positions begins somewhere that have the same candidate, which could be a long match
         starts: List<u8>,
         /// Where these are
@@ -33,10 +38,6 @@ zeroable! {
         /// The matches in the order in which they begin. Those of use come last, and behind them is one that never begins.
         list: [Long; MAX],
         events: [Event; EVENTS],
-        /// The last match for each offset, or for one of those that have the same lowest bits: its offset, and where it ends
-        newest: [[u8; 4]; 64],
-        /// The number of the last event in each tile + 1, or 0, for the segments of each register
-        last: [[u16; ROWS / TILE]; 2],
     }
 }
 
@@ -110,7 +111,7 @@ impl Longs {
         let (eight, all, need) = (cpu.all(8), cpu.all(255), cpu.all(need));
         // Whether the next position belongs to the same run
         let mut before = cpu.all(0);
-        for at in (0..end).step_by(S::N) {
+        for at in every(S::N, end) {
             let front = cpu.load(&found.front, at);
             let (offset, next) = (cpu.load_16(&found.offset, at), cpu.load_16(&found.offset, at + 1));
             let [same, _] = cpu.packed([cpu.equal_16(offset[0], next[0]), cpu.equal_16(offset[1], next[1])]);

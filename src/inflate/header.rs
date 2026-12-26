@@ -1,8 +1,8 @@
 //! Reads which symbols of a block have codes of how many bits.
-use super::input::peek;
+use super::input::{peek, position};
 use super::tables::{Constants, LONG, UNKNOWN, extra, fill, uses};
 use crate::common::*;
-use core::hint::black_box;
+use crate::cpu::hidden;
 
 /// The table for the code length code, indexed by the next 7 bits. In an entry, bits 0–5 are the bits that it uses, including the
 /// extra ones, bits 9–12 those of the code, bits 16–19 a code length, bit 20 whether it is the previous one instead, and the others
@@ -27,6 +27,8 @@ static START: [u16; 17] = {
     start
 };
 type Lists = [u16; START[16] as usize];
+/// So many symbols of a run are written at once. Only those that have no codes, which nobody looks at, have longer ones than 6.
+const FEW: usize = if PLAIN_32 { 6 } else { 8 };
 fn starts() -> &'static [u16; 16] {
     START.first_chunk().unwrap()
 }
@@ -38,6 +40,12 @@ zeroable! {
     pub(super) struct Codes {
         /// The bits of the code for the end of the block, modulo 16
         pub(super) end_bits: u32,
+        /// The number of index bits of the `litlen` in `Small`, or 0 if the last block has the table of `Large` instead
+        pub(super) bits: u32,
+        /// The tables are those for short static blocks: several literals with 8 bits can be decoded at once.
+        pub(super) is_static: bool,
+        /// There is a `Large`, and decoding in several places at once may work.
+        pub(super) lanes_fit: bool,
         /// Where the three parts start, and where the last one ends, twice
         places: [[u16; 16]; 5],
         /// From `START[n]` on, those with n bits: literals, other litlen symbols, offset symbols
@@ -74,7 +82,7 @@ impl<'a> Code<'a> {
     #[inline(never)]
     fn end(&self, n: usize) -> u32 {
         let counts = self.places[0].iter().zip(&self.places[2]).map(|(&start, &end)| (end - start) as u32);
-        counts.take(black_box(n) + 1).skip(1).fold(0, |sum, count| sum * 2 + count) << (16 - n)
+        counts.take(hidden(n) + 1).skip(1).fold(0, |sum, count| sum * 2 + count) << (16 - n)
     }
     /// The entry of the code that starts at the lowest bit of `b`, whatever its length is, and its extra bits. `e` is what a table says,
     /// which can be [`LONG`]. If the code is invalid, this is [`UNKNOWN`], with the bits of the longest codes.
@@ -180,53 +188,70 @@ impl Codes {
         fill(pre, code);
 
         let (mut b, mut left, mut next) = (peek(data, *pos), 56 - (*pos & 7) as u32, (*pos >> 3) as usize + 7);
+        // On 32-bit CPUs without SIMD, each symbol is read from its place instead: so many bits behind the first byte.
+        let (rest, mut place) = (data.get((*pos >> 3) as usize..).unwrap_or_default(), (*pos & 7) as usize);
         // There is no previous length yet. If the first symbols have it anyway, these are at least 3 codes of one bit, which nothing can
         // make valid any more.
         let (mut sym, mut len, mut end) = (0, 1, *starts());
-        // The symbols from `sym` on
-        let next_few = |sym: usize| -> [u16; 8] { core::array::from_fn(|i| (sym + i) as u16) };
+        // The symbols from `sym` on, two at a time there
+        let two = if PLAIN_32 { hidden(0x2_0002u32) } else { 0 };
+        let next_few = |sym: usize| -> [u16; FEW] {
+            if !PLAIN_32 {
+                return core::array::from_fn(|i| (sym + i) as u16);
+            }
+            let first = sym as u32 * 0x1_0001 + 0x1_0000;
+            let pairs = [first, first + two, first + two + two];
+            core::array::from_fn(|i| (pairs[i / 2 % 3] >> (i % 2 * 16)) as u16)
+        };
         // The literals end with the run that has symbol 256 in it.
-        let stops = [EOB + 1, litlen, OFFSETS + offset, OFFSETS + offset];
-        let mut part = 0;
-        'symbols: while let Some(more) = data.get(next..).and_then(|d| d.first_chunk()) {
-            b |= u64::from_le_bytes(*more) << (left & 63);
-            next += (63 - (left & 63) as usize) >> 3;
-            left |= 56;
-            for _ in 0..4 {
+        let (mut stop, mut part) = (EOB + 1, 0);
+        'symbols: loop {
+            if PLAIN_32 {
+                let Some(bytes) = rest.get(place >> 3..(place >> 3) + 4) else { break };
+                b = (load32(bytes, 0) >> (place & 7)) as u64;
+            } else {
+                let Some(more) = data.get(next..).and_then(|d| d.first_chunk()) else { break };
+                b |= u64::from_le_bytes(*more) << (left & 63);
+                next += (63 - (left & 63) as usize) >> 3;
+                left |= 56;
+            }
+            for _ in 0..if PLAIN_32 { 1 } else { 4 } {
                 // at most 14 bits each
                 let e = pre[b as usize & 127];
                 len = if e >> 20 & 1 == 0 { e >> 16 } else { len };
                 let run = 1 + (e >> 24) as usize + extra(b, e) as usize;
                 b >>= e & 63;
                 left = left.wrapping_sub(e); // Only the lowest 6 bits count.
+                place += (e & 31) as usize;
                 let n = (len & 15) as usize;
                 let at = end[n] as usize;
                 end[n] = (at + run) as u16;
                 *chunk_mut(&mut self.lists, at) = next_few(sym);
                 sym += run;
-                while unlikely(sym >= stops[part]) {
+                while unlikely(sym >= stop) {
                     // The run can go on in the next part.
-                    let at = end[n] - (sym - stops[part]) as u16;
-                    part += 1;
+                    let at = end[n] - (sym - stop) as u16;
+                    part = part % 4 + 1;
                     self.places[part] = end;
                     self.places[part][n] = at;
                     if part == 1 {
                         // Symbol 256 is the last one of this part.
                         self.places[part][n] -= 1;
                         self.end_bits = n as u32;
+                        stop = litlen;
                     }
                     if part == 4 {
                         break 'symbols;
                     }
                     if part == 2 {
-                        *chunk_mut(&mut self.lists, at as usize) = next_few(OFFSETS);
+                        *chunk_mut(&mut self.lists, at as usize) = next_few(hidden(OFFSETS));
                         sym += OFFSETS - litlen;
+                        stop = OFFSETS + offset;
                     }
                 }
             }
         }
-        let left = left & 63;
-        *pos = 8 * next as u64 - left as u64;
-        self.end_bits != 0 && sym == stops[2] && self.litlen().is_valid() && self.offset().is_valid()
+        *pos = if PLAIN_32 { (*pos & !7) + place as u64 } else { position(next, left) };
+        self.end_bits != 0 && sym == OFFSETS + offset && self.litlen().is_valid() && self.offset().is_valid()
     }
 }

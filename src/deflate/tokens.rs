@@ -168,13 +168,14 @@ impl<'a> Maker<'a> {
     /// [`is_done`](Self::is_done) tells whether that was all.
     #[inline(never)]
     pub(crate) fn fill(&mut self, list: &mut List, start: usize) -> (usize, usize) {
-        let (list, batch) = list.split_last_chunk_mut().unwrap();
+        let (list, batch) = there(list.split_last_chunk_mut());
         let mut words = Words { list, input: self.input, at: start + HEAD, part: start, direct: 0 };
         words.literals(self.at, self.next_match() - self.at);
         let m = self.matches;
         let room = most_words(self.end - self.at);
         while self.next <= m.count && words.at + room <= CAPACITY + MOST_WORDS {
-            let [start, end, offset] = [0, 1, 2].map(|list| batch_of(m, list, self.next));
+            let part = |list: usize| batch_of(m, list, self.next);
+            let (start, end, offset) = (part(0), part(1), part(2));
             let last = (m.count - self.next).min(BATCH - 1);
             self.next += last + 1;
             let literals = self.next_match() - (m.base + end[last] as usize);
@@ -203,7 +204,7 @@ impl Words<'_> {
     /// What the next words overwrite
     #[inline(always)]
     fn next<const N: usize>(&mut self) -> &mut [[u8; 4]; N] {
-        self.list.get_mut(self.at..).and_then(|rest| rest.first_chunk_mut()).unwrap()
+        chunk_mut(self.list, self.at)
     }
     #[inline(never)]
     fn view(&mut self) -> &mut View {
@@ -225,7 +226,7 @@ impl Words<'_> {
     }
     #[inline(never)]
     fn few_literals(&mut self, from: usize, count: usize) {
-        let (to, from) = (self.list.get_mut(self.at..).unwrap(), self.input.get(from..from + count).unwrap());
+        let (to, from) = (part_mut(self.list, self.at..), part(self.input, from..from + count));
         for (to, &byte) in to.iter_mut().zip(from) {
             no_unrolling();
             *to = ((byte as u32) << ENTRY).to_le_bytes();
@@ -238,7 +239,7 @@ impl Words<'_> {
     fn close(&mut self, from: usize, literals: usize) {
         let high = (from as u64 >> 32 << 16) as usize;
         let head = [self.at - self.part - HEAD | high, from, literals].map(|n| (n as u32).to_le_bytes());
-        *self.list.get_mut(self.part..).and_then(|rest| rest.first_chunk_mut()).unwrap() = head;
+        *chunk_mut(self.list, self.part) = head;
         (self.part, self.direct) = (self.at, self.direct + literals);
         self.at += HEAD;
     }
@@ -273,7 +274,7 @@ impl Words<'_> {
 fn batch_of(matches: &Matches, list: usize, from: usize) -> &[u32; BATCH + 1] {
     let lists = &matches.lists;
     // This fails if there is no room behind the matches.
-    lists.get(list * (lists.len() / 3) + from..).and_then(|rest| rest.first_chunk()).unwrap()
+    chunk(lists, list * (lists.len() / 3) + from)
 }
 
 /// Makes the tokens of the next matches and of the literals after each of them.

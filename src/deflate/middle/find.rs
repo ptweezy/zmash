@@ -2,7 +2,6 @@
 use super::simd::*;
 use super::*;
 use crate::cpu::hidden;
-use core::hint::black_box;
 
 /// Each hash value can be an index. Tables with fewer entries save little time and miss many matches.
 const ENTRIES: usize = 1 << 16;
@@ -23,29 +22,30 @@ pub(super) type Bytes = [u8; 2 * PIECE + 32];
 
 zeroable! {
     /// The input, and what is known about each position of a chunk
+    #[repr(C)]
     pub(super) struct Found {
-        /// The bytes of the window begin at [`FRONT`]. In front of them are its last ones once more, and behind them its
-        /// first ones.
-        pub(super) window: Window,
         /// The chunk that all this is about
         pub(super) chunk: Chunk,
         /// So many entries of each table are enough for this stream, as a power of 2.
         enough: u32,
-        /// Where in the window the same bytes were last, for each hash value. Each round has its own table.
-        tables: [[u16; ENTRIES]; 4],
-        /// The hash values for even and for odd positions, two bytes each, and those of long strings
-        hash: [[Bytes; 2]; 2],
         /// Where the same bytes were last
         last: Fours,
         /// Which of the bytes there are the same, from [`FRONT`] bytes in front of the position on
         equal: Fours,
-        /// The offset of the longest match of each position - 1. Behind a whole chunk, there always is a 0.
-        pub(super) offset: List<u16>,
+        /// The hash values for even and for odd positions, two bytes each, and those of long strings
+        hash: [[Bytes; 2]; 2],
         /// How many of its bytes are the same, up to 8
         pub(super) len: List<u8>,
         /// Which bytes in front of the position are the same, too: the highest bit is for the nearest one. If there is no match,
         /// it's 0.
         pub(super) front: List<u8>,
+        /// The offset of the longest match of each position - 1. Behind a whole chunk, there always is a 0.
+        pub(super) offset: List<u16>,
+        /// The bytes of the window begin at [`FRONT`]. In front of them are its last ones once more, and behind them its
+        /// first ones.
+        pub(super) window: Window,
+        /// Where in the window the same bytes were last, for each hash value. Each round has its own table.
+        tables: [[u16; ENTRIES]; 4],
     }
 }
 
@@ -56,7 +56,7 @@ impl Found {
     pub(super) fn start(&mut self, rounds: &Rounds, len: usize) {
         self.enough = (len.max(128).ilog2() + 1).min(16);
         // The compiler doesn't have to know that there are only four.
-        for number in 0..black_box(4) {
+        for number in 0..hidden(4) {
             no_unrolling();
             if rounds[number % 4] > 0 {
                 self.tables[number % 4][..(1 << self.enough).min(ENTRIES)].fill(NOTHING);
@@ -73,11 +73,11 @@ impl Found {
         self.chunk = chunk;
         // The bytes in front of it are read, too, and those behind it.
         let first = chunk.position % WINDOW;
-        let bytes = input.get(from - FRONT..input.len().min(from + chunk.size + AHEAD)).unwrap();
+        let bytes = crate::common::part(input, from - FRONT..input.len().min(from + chunk.size + AHEAD));
         // Behind the end of the input are only zeros for the rest of the chunk.
         let end = first + bytes.len();
-        set_bytes(self.window.get_mut(end..end + ROWS + 64).unwrap(), 0);
-        self.window.get_mut(first..end).unwrap().copy_from_slice(bytes);
+        set_bytes(crate::common::part_mut(&mut self.window, end..end + ROWS + 64), 0);
+        crate::common::part_mut(&mut self.window, first..end).copy_from_slice(bytes);
         // Bytes can be read across the window's end, wherever they begin.
         if first < AHEAD {
             self.window.copy_within(FRONT..FRONT + AHEAD, FRONT + WINDOW);
@@ -90,7 +90,7 @@ impl Found {
         }
         // The last position gets compared with the one behind it, so that one belongs to them, too.
         let size = (chunk.end() + 1).min(CHUNK);
-        for to in (0..size).step_by(PIECE) {
+        for to in every(PIECE, size) {
             let (at, count) = (first + to, (size - to).min(PIECE));
             for (number, &used) in rounds.iter().enumerate() {
                 no_unrolling();
@@ -137,7 +137,7 @@ simd! {
             let bytes = window[FRONT + first % WINDOW + odd..].first_chunk().unwrap();
             let (from, to): (&Bytes, _) = if is_long { (&short[odd], &mut long[odd]) } else { (bytes, &mut short[odd]) };
             // Long strings need a few more.
-            for at in (0..count + 4 * STEP).step_by(S::N) {
+            for at in every(S::N, count + 4 * STEP) {
                 // Every two bytes are a number already, for every other position.
                 let word = |n: usize| cpu.load_bytes(from, at + n);
                 let sum = cpu.add_16(cpu.times_16(word(0), a), cpu.times_16(word(second), b));
@@ -197,7 +197,7 @@ simd! {
         // The positions - 1 make offsets - 1.
         let mut at = cpu.add_16(cpu.all_16((first as u16).wrapping_sub(1)), cpu.numbers());
         let (half, two, long) = (cpu.all_16(S::N as u16 / 2), cpu.all(MIN_MATCH as u8 - 1), cpu.all(long as u8));
-        for i in (0..count).step_by(S::N) {
+        for i in every(S::N, count) {
             let (position, equal) = (cpu.fours(last, i), cpu.fours(equal, i));
             let mut offset = position;
             for x in &mut offset {

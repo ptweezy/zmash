@@ -3,12 +3,11 @@
 # Raise a limit only for something that is worth its size, and say in the commit what it gains.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# The goal is 78000 on x86-64 and 61000 on 64-bit ARM, with everything in it (see docs/design.md). All parts are being made
-# smaller, and these limits go down with every step.
+# These limits are what libdeflate has: 78343 bytes on x86-64, and 61052 on 64-bit ARM (see docs/design.md).
 case $(uname -sm) in
-"Linux x86_64") limit=76000;;
-"Linux aarch64") limit=60000;;
-"Darwin arm64") limit=60400;;
+"Linux x86_64") limit=78343;;
+"Linux aarch64") limit=61052;;
+"Darwin arm64") limit=62300;;
 *) echo "no limit for this system"; exit;;
 esac
 cargo build -q --release -p zmash-capi

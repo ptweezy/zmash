@@ -71,7 +71,8 @@ Environment variables:
 ## Tests of the tests
 
 `tests/coverage.py` lists the lines of the library, or parts of them, that no test reaches, and with `--conditions` also the
-conditions that never changed.
+conditions that never changed. `not-reached.txt` says why some can't be reached, or only on other CPUs. If a function isn't in
+there, a test is missing.
 
 `tests/mutants.py` puts one small mistake at a time into the library, such as `<` instead of `<=`, and shows those that no
 test finds. Many of these make no difference: a loop that is left a bit earlier for one that does the same more slowly, or a
@@ -89,7 +90,8 @@ computer, too. The nights leave out what `ci/nights.py` lists.
 
 On Apple's CPUs, the compiler may use everything that an M1 has, so there is only one variant of the code.
 `cargo test --release --config "build.rustflags=['-Ctarget-cpu=generic']"` tests those for other ARM CPUs, too. With
-`RUSTFLAGS` instead, the compiler settings in `.cargo/config.toml` would be missing.
+`RUSTFLAGS` instead, the compiler settings in `.cargo/config.toml` would be missing. In the same way,
+`--config "build.rustflags=['--cfg=zmash_narrow']"` tests the decoder for CPUs with 32-bit registers, on any computer.
 
 `cargo test --release fingerprints -- --nocapture` prints numbers that have to be the same on every computer with
 the same kind of match finders: those for AVX2, for x86-64 without AVX2, for NEON, or for all other CPUs. The levels from 4 on make

@@ -21,8 +21,8 @@ type Count = u32;
 #[cfg(not(all(target_arch = "aarch64", not(target_vendor = "apple"))))]
 type Count = u16;
 
-/// How often each symbol of a piece comes. The numbers behind them are 0, except in what [`learn`] makes: there, the first one is
-/// how many bytes the symbols are from.
+/// How often each symbol of a piece comes. The numbers behind them are 0, with two exceptions: in what [`learn`] makes, the first one is
+/// how many bytes the symbols are from, and at the best level, the last one is the number of tries.
 pub(crate) type Counts = [u32; SYMBOLS + 8];
 
 zeroable! {

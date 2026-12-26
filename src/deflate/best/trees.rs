@@ -11,17 +11,19 @@ const HASH_BITS: u32 = 16;
 /// No way down gets longer than this. It only matters for unusual data.
 const DEPTH: usize = 300;
 zeroable! {
+    #[repr(C)]
     pub(super) struct Trees {
+        /// The next position
+        pub(super) position: u32,
+        /// The longest match for each symbol of offsets. A match that is farther away than others of the same length can be worth
+        /// it, because its offset may have a shorter codeword.
+        matches: [u32; 32],
+        _page: [u32; 991],
         /// The last position with each hash value. 0 is too far away from all others.
         pub(super) roots: [u32; 1 << HASH_BITS],
         /// What is on the left and on the right of each position in the window. There is room for twice as many, because the farthest one
         /// would have the same place as the new one.
         links: [u32; 4 * WINDOW_SIZE],
-        /// The next one
-        pub(super) position: u32,
-        /// The longest match for each symbol of offsets, from 1 on. A match that is farther away than others of the same length can be worth
-        /// it, because its offset may have a shorter codeword.
-        matches: [u32; 32],
     }
 }
 
@@ -34,8 +36,6 @@ impl Best {
     /// Finds the matches of all positions from one on, up to the end or until there are enough. Returns where that is.
     pub(super) fn search(&mut self, input: &[u8], from: usize) -> usize {
         let Best { trees, way, .. } = self;
-        // No offset has this symbol, so that the first match gets the next place.
-        trees.matches[0] = !0;
         // At the end of a segment, the last two positions have too few bytes for a match, so they aren't in the trees yet.
         let mut at = from.saturating_sub(2);
         let (mut count, mut position) = (0, trees.position.wrapping_sub((from - at) as u32));
@@ -43,18 +43,19 @@ impl Best {
         way.ends[REGION - 1] = 0;
         loop {
             let rest = input.get(at..).unwrap_or_default();
-            if rest.is_empty() || at == from + REGION || count + MAX_MATCH > way::OPTIONS {
+            if rest.is_empty() || at == from + REGION || (count + MAX_MATCH - 1) & way::OPTIONS != 0 {
                 trees.position = position;
                 return at;
             }
             let most = rest.len().min(MAX_MATCH);
             if let Some(&[a, b, c]) = rest.first_chunk() {
-                let hash = u32::from_le_bytes([0, a, b, c]).wrapping_mul(0x9e37_79b1) >> (32 - HASH_BITS);
+                let hash = u32::from_le_bytes([a, b, c, 0]).wrapping_mul(0x3779_b100) >> (32 - HASH_BITS);
                 let mut next = core::mem::replace(&mut trees.roots[hash as usize % (1 << HASH_BITS)], position);
                 // Where the next one on the left and on the right belongs
                 let link = |position: u32, side: u32| (position << 1 | side) as usize % (4 * WINDOW_SIZE);
                 let mut open = [link(position, 0), link(position, 1)];
-                let (mut n, mut longest, mut last, mut links) = (0, MIN_MATCH, 0, [0; 2]);
+                // Bit n of the first one says that there is a match with symbol n for its offset.
+                let (mut found, mut longest, mut last, mut links) = (0u32, MIN_MATCH, 0, [0; 2]);
                 for _ in 0..DEPTH {
                     // Offsets grow on the way down, until one is too large. That always ends it, also where positions have wrapped around
                     // and 0 is a real one.
@@ -69,8 +70,9 @@ impl Best {
                         longest = len;
                         // Matches come in the order of their offsets. The longest one of those with the same symbol is enough.
                         let match_ = encode(len, offset);
-                        n += ((trees.matches[n % 32] ^ match_) >> 15 & 31 != 0) as usize;
-                        trees.matches[n % 32] = match_;
+                        let symbol = match_ >> 15 & 31;
+                        trees.matches[symbol as usize % 32] = match_;
+                        found |= 1 << symbol;
                     }
                     let below = [link(next, 0), link(next, 1)].map(|link| trees.links[link]);
                     if len == most {
@@ -89,18 +91,19 @@ impl Best {
                 }
                 // Long matches don't get options for their shortest lengths. All lengths are minus 3 here.
                 let mut low = (longest - MIN_MATCH).pow(2) >> 8;
-                for i in 1..n + 1 {
+                while found != 0 {
                     no_unrolling();
                     // For each symbol of lengths, from the longest on, a power of two of the longest lengths that have it. What the matches
                     // before have already isn't needed again, but this one has another offset, so it gets one option at least.
-                    let match_ = trees.matches[i % 32];
+                    let match_ = trees.matches[found.trailing_zeros() as usize % 32];
+                    found &= found - 1;
                     let mut len = (match_ >> 20) as usize - MIN_MATCH;
                     let next = len + 1;
                     loop {
                         no_unrolling();
                         let extra = slot(len).1;
                         let first = len >> extra << extra;
-                        let level = (len + 1 - first).max(1).ilog2();
+                        let level = ((len + 1 - first) | 1).ilog2();
                         way.options[count % way::OPTIONS] =
                             ((len + 1 - (1 << level)) << 23) as u32 | level << 20 | match_ % (1 << 20);
                         count += 1;

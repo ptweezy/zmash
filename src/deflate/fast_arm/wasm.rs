@@ -21,10 +21,10 @@ same! {
     vsubq_u8 = u8x16_sub; vsubq_u16 vsub_u16 = u16x8_sub; vsubq_u32 = u32x4_sub;
     vqaddq_u8 = u8x16_add_sat; vqsubq_u8 = u8x16_sub_sat; vqsubq_u16 = u16x8_sub_sat;
     vmaxq_u8 = u8x16_max; vmaxq_u16 = u16x8_max; vminq_u8 = u8x16_min; vminq_u16 vmin_u16 = u16x8_min;
-    vmulq_u16 = u16x8_mul; vmulq_u32 = u32x4_mul;
+    vmulq_u32 = u32x4_mul; vmull_u8 = u16x8_extmul_low_u8x16;
     vandq_u8 vandq_u16 = v128_and; vorrq_u8 = v128_or; vbicq_u8 vbicq_u16 = v128_andnot;
     vceqq_u8 = u8x16_eq; vceqq_u16 = u16x8_eq; vcgtq_u8 = u8x16_gt; vcgtq_u16 = u16x8_gt; vcgtq_s8 = i8x16_gt;
-    vqtbl1q_u8 vqtbl1_u8 = u8x16_swizzle;
+    vqtbl1q_u8 = u8x16_swizzle;
     vqmovn_high_u32 = u16x8_narrow_i32x4;
 }
 /// Functions that only change the type. The last one leaves its work to `vqmovn_high_u32`, which always follows. There, numbers from
@@ -43,6 +43,15 @@ nothing! {
 
 #[inline(always)]
 pub(super) fn vdupq_n_u8(x: u8) -> v128 {
+    u8x16_splat(x)
+}
+#[inline(always)]
+pub(super) fn vsetq_lane_u8<const N: i32>(x: u8, v: v128) -> v128 {
+    const { assert!(N == 15) };
+    u8x16_replace_lane::<15>(v, x)
+}
+#[inline(always)]
+pub(super) fn vdup_n_u8(x: u8) -> v128 {
     u8x16_splat(x)
 }
 #[inline(always)]
@@ -93,6 +102,14 @@ pub(super) fn vuzp2q_u8(a: v128, b: v128) -> v128 {
     u8x16_shuffle::<1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31>(a, b)
 }
 #[inline(always)]
+pub(super) fn vzip1q_u8(a: v128, b: v128) -> v128 {
+    u8x16_shuffle::<0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23>(a, b)
+}
+#[inline(always)]
+pub(super) fn vzip2q_u8(a: v128, b: v128) -> v128 {
+    u8x16_shuffle::<8, 24, 9, 25, 10, 26, 11, 27, 12, 28, 13, 29, 14, 30, 15, 31>(a, b)
+}
+#[inline(always)]
 pub(super) fn vuzp2q_u16(a: v128, b: v128) -> v128 {
     u16x8_shuffle::<1, 3, 5, 7, 9, 11, 13, 15>(a, b)
 }
@@ -120,8 +137,17 @@ pub(super) fn vshrq_n_u8<const N: u32>(x: v128) -> v128 {
     u8x16_shr(x, N)
 }
 #[inline(always)]
+pub(super) fn vshr_n_u8<const N: u32>(x: v128) -> v128 {
+    u8x16_shr(x, N)
+}
+#[inline(always)]
 pub(super) fn vshlq_n_u8<const N: u32>(x: v128) -> v128 {
     u8x16_shl(x, N)
+}
+/// The same, but what doesn't fit becomes 255.
+#[inline(always)]
+pub(super) fn vqshlq_n_u8<const N: u32>(x: v128) -> v128 {
+    (0..N).fold(x, |x, _| u8x16_add_sat(x, x))
 }
 #[inline(always)]
 pub(super) fn vshrq_n_u16<const N: u32>(x: v128) -> v128 {
@@ -137,8 +163,20 @@ pub(super) fn vsliq_n_u8<const N: i32>(low: v128, high: v128) -> v128 {
 }
 
 #[inline(always)]
+pub(super) fn vmulq_u8(a: v128, b: v128) -> v128 {
+    vuzp1q_u8(u16x8_extmul_low_u8x16(a, b), u16x8_extmul_high_u8x16(a, b))
+}
+#[inline(always)]
+pub(super) fn vmul_u8(a: v128, b: v128) -> v128 {
+    vmulq_u8(a, b)
+}
+#[inline(always)]
+pub(super) fn vmovl_u8(x: v128) -> v128 {
+    u16x8_extend_low_u8x16(x)
+}
+#[inline(always)]
 pub(super) fn vmlaq_u8(sum: v128, a: v128, b: v128) -> v128 {
-    u8x16_add(sum, vuzp1q_u8(u16x8_extmul_low_u8x16(a, b), u16x8_extmul_high_u8x16(a, b)))
+    u8x16_add(sum, vmulq_u8(a, b))
 }
 #[inline(always)]
 pub(super) fn vmla_u16(sum: v128, a: v128, b: v128) -> v128 {

@@ -1,6 +1,5 @@
 //! The compressed data as a stream of bits
 use super::DecompressError::{self, Truncated};
-use crate::common::load64;
 
 /// So many bytes can be read behind the end of an input. Whoever stops at the last of them has gone past the end.
 pub(super) const PAD: usize = 32;
@@ -41,7 +40,7 @@ pub(super) fn position(next: usize, left: u32) -> u64 {
 /// Only invalid streams have to start again then, and take longer.
 ///
 /// 64-bit ARM has enough registers to ask without a call, which takes less time than what else has to be done for the other way.
-pub(super) const ASKS: bool = cfg!(target_arch = "aarch64");
+pub(super) const ASKS: bool = cfg!(target_arch = "aarch64") && !crate::common::NARROW;
 
 impl<'a> Input<'a> {
     /// It starts at bit `pos`. The last [`PAD`] bytes don't belong to it.
@@ -61,11 +60,7 @@ impl<'a> Input<'a> {
             return None;
         }
         self.before = (at, pos);
-        self.load(next)
-    }
-    #[inline(always)]
-    fn load(&self, next: usize) -> Option<u64> {
-        self.data.get(next..)?.first_chunk().map(|bytes| u64::from_le_bytes(*bytes))
+        load(self.data, next)
     }
 
     /// The whole bytes from the next bit on
@@ -87,16 +82,19 @@ impl<'a> Input<'a> {
     }
 
     /// The next 57 bits or more
-    #[inline(never)]
-    #[cfg_attr(debug_assertions, track_caller)]
+    #[inline(always)]
     pub(super) fn peek(&self) -> u64 {
-        self.load((self.pos >> 3) as usize).unwrap_or_default() >> (self.pos & 7)
+        peek(self.data, self.pos)
     }
+}
+
+#[inline(always)]
+fn load(data: &[u8], next: usize) -> Option<u64> {
+    data.get(next..)?.first_chunk().map(|bytes| u64::from_le_bytes(*bytes))
 }
 
 /// The 57 bits or more of `data` from bit `pos` on
 #[inline(never)]
-#[cfg_attr(debug_assertions, track_caller)]
 pub(super) fn peek(data: &[u8], pos: u64) -> u64 {
-    load64(data, (pos >> 3) as usize) >> (pos & 7)
+    load(data, (pos >> 3) as usize).unwrap_or_default() >> (pos & 7)
 }

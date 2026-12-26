@@ -44,6 +44,16 @@ pub(crate) fn chunk_mut<const N: usize, T>(v: &mut [T], at: usize) -> &mut [T; N
     let Some(part) = v.get_mut(at..).and_then(|v| v.first_chunk_mut()) else { missing() };
     part
 }
+/// `x.unwrap()`, for what is always there
+#[inline(always)]
+#[cfg_attr(any(debug_assertions, feature = "places"), track_caller)]
+pub(crate) fn there<T>(x: Option<T>) -> T {
+    if SAYS_WHERE {
+        return x.unwrap();
+    }
+    let Some(x) = x else { missing() };
+    x
+}
 #[cold]
 #[inline(never)]
 fn missing() -> ! {
@@ -114,13 +124,14 @@ pub(crate) fn mask(b: bool) -> u32 {
     (b as u32).wrapping_neg()
 }
 
-/// Whether registers have 32 bits. (Those of some other CPUs have 64, although their addresses have 32.)
-pub(crate) const NARROW: bool = cfg!(not(any(
-    target_pointer_width = "64",
-    target_arch = "aarch64",
-    target_arch = "x86_64",
-    target_family = "wasm"
-)));
+/// Whether registers have 32 bits, or a test wants the code for that. (Those of some other CPUs have 64, although their addresses have
+/// 32.)
+pub(crate) const NARROW: bool = cfg!(any(
+    zmash_narrow,
+    not(any(target_pointer_width = "64", target_arch = "aarch64", target_arch = "x86_64", target_family = "wasm"))
+));
+/// Whether they also have no SIMD that copies 16 bytes at once
+pub(crate) const PLAIN_32: bool = NARROW && cfg!(any(zmash_narrow, not(target_feature = "sse2")));
 
 pub(crate) const BLOCK_STORED: u32 = 0;
 pub(crate) const BLOCK_STATIC: u32 = 1;

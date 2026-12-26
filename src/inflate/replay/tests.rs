@@ -12,16 +12,32 @@ use alloc::vec::Vec;
 
 type Replay = fn(&Large, Records, &mut Output) -> usize;
 
+static ROWS: Rows = {
+    let mut rows = [[0; 16]; size_of::<Rows>() / 16];
+    let mut i = 16;
+    while i < size_of::<Rows>() {
+        rows[i / 16][i % 16] = (i % 16 % (i / 16)) as u8;
+        i += 1;
+    }
+    rows
+};
+#[test]
+fn rows() {
+    let mut small = zeroed::<Small>().unwrap();
+    small.codes.constants.make();
+    assert_eq!(small.codes.constants.rows, ROWS);
+}
+
 /// All versions that this CPU can run
 fn versions() -> Vec<(&'static str, Replay)> {
     #[allow(unused_mut)] // There may be only this one.
     let mut v: Vec<(&'static str, Replay)> = alloc::vec![("plain", plain::replay)];
     #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     if crate::cpu::Avx2::get().is_some() {
-        v.push(("AVX2", |t, records, out| avx2::replay(crate::cpu::Avx2::get().unwrap(), t, records, out)));
+        v.push(("AVX2", |t, records, out| avx2::replay(crate::cpu::Avx2::get().unwrap(), t, &ROWS, records, out)));
     }
     #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
-    v.push(("NEON", |t, records, out| neon::replay(crate::cpu::Neon::get(), t, records, out)));
+    v.push(("NEON", |t, records, out| neon::replay(crate::cpu::Neon::get(), t, &ROWS, records, out)));
     v
 }
 
@@ -93,7 +109,7 @@ impl<'a> Block<'a> {
         memory.0.codes.set(288, 288 + 30, |sym| len(sym).map_or(0, |l| *l as usize));
         memory.0.build(Some(&mut memory.1));
         let mut tables = Tables { small: &memory.0, more: &mut memory.1 };
-        let cpu = Loop::cpu()?;
+        let cpu = Loop::cpu().filter(|_| Loop::WORKS)?;
         build_for_lanes(cpu, &mut tables);
 
         let data: Vec<u8> = (0..3000).map(|_| r.next() as u8).collect();

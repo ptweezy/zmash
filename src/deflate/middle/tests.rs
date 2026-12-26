@@ -1,6 +1,7 @@
 //! Each stage against simple code for the same, for all kinds of CPUs
 use super::super::tests::Random;
-use super::super::{ALONE, BEST};
+use super::super::tokens::{LENGTHS, OFFSETS};
+use super::super::{ALONE, BitWriter, PASSES, Parts};
 use super::find::*;
 use super::simd::*;
 use super::*;
@@ -21,9 +22,9 @@ impl Middle {
     }
 }
 
-/// The middle levels. In Miri, one of them has to be enough.
+/// The middle levels and the one above them. In Miri, one of them has to be enough.
 fn levels() -> core::ops::RangeInclusive<u32> {
-    ALONE + 4..=if cfg!(miri) { ALONE + 4 } else { ALONE + BEST - 1 }
+    ALONE + 4..=if cfg!(miri) { ALONE + 4 } else { ALONE + PASSES }
 }
 
 /// Runs `f` with what this CPU can do, and with loops. In Miri, it can do nothing in one round, and more in another one.
@@ -299,6 +300,87 @@ fn steps_are_matches() {
     }
 }
 
+/// The level above these, in inputs of a single group: it knows nearly all nearest matches, and its way is the cheapest one.
+#[test]
+fn passes_find_the_cheapest_way() {
+    let (mut work, mut memory) = (Passes::new().unwrap(), Parts::new());
+    let (mut all, mut missing, mut wrong) = (0, 0, 0);
+    for seed in 0..if cfg!(miri) { 1 } else { 60 } {
+        let mut r = Random::new(seed);
+        let len = if cfg!(miri) { 300 } else { r.size(4096).max(1) };
+        let mut input = some_input(&mut r, len);
+        input.truncate(len);
+        // Strings go on with zeros behind the end.
+        let bytes = [&input[..], &[0; 32]].concat();
+        for_all_cpus(|cpu| {
+            let (mut out, junk) = (vec![0; 2 * len + 100], r.next());
+            work.spoil(&mut |bytes| bytes.fill(junk as u8));
+            let mut writer = BitWriter::new(&mut out);
+            passes(cpu, &mut work, &mut Stream::new(&input, &mut writer, &mut memory)).unwrap();
+            // The nearest match of each length, or 0 for those that go on behind the end, too. If two strings have the same hash value, it
+            // isn't one.
+            let mut near = vec![[0; 17]; len];
+            let wrong_before = wrong;
+            for n in MIN_MATCH..=16 {
+                let mut last = std::collections::HashMap::new();
+                for at in 0..len {
+                    let by = last.insert(&bytes[at..at + n], at).map_or(0, |before| at - before);
+                    let found = work.rows.near[n - 1][WINDOW_SIZE + at] as usize + 1;
+                    let found = if found > at { 0 } else { found };
+                    let is_match = bytes[at - found..][..n] == bytes[at..][..n];
+                    all += 1;
+                    missing += (is_match && found != by) as usize;
+                    wrong += !is_match as usize;
+                    near[at][n] = if at + n > len { 0 } else { found };
+                }
+            }
+            // Longer matches make it cheaper, so then this is only the most that it can cost.
+            let price = |symbol: usize| work.prices[symbol] as i32;
+            let mut costs = vec![0; len + 1];
+            let mut any_long = false;
+            #[allow(clippy::needless_range_loop)]
+            for at in (0..len).rev() {
+                costs[at] = costs[at + 1] + price(input[at] as usize);
+                for n in MIN_MATCH..=16 {
+                    if near[at][n] != 0 {
+                        let symbols = price(LENGTHS + length_slot(n - 3).0)
+                            + price(OFFSETS + offset_symbol(near[at][n] as u32 - 1));
+                        costs[at] = costs[at].min(costs[at + n] + symbols);
+                    }
+                }
+                any_long |= work.rows.long[at] > 16;
+                let cost = (work.costs[at].wrapping_sub(work.costs[len]) as i16 >> 4) as i32;
+                let fine = cost == costs[at] || any_long && cost < costs[at] || wrong > wrong_before;
+                assert!(fine, "{cost} instead of {} at {at} of {len}, seed {seed}", costs[at]);
+            }
+        });
+    }
+    std::println!("{missing} of {all} matches are missing, and {wrong} are wrong");
+    assert!(missing <= all / 50 && wrong <= all / 10_000);
+}
+
+/// The same with loops as with vectors, for several regions
+#[test]
+#[cfg_attr(miri, ignore)]
+fn passes_with_loops() {
+    let (mut work, mut memory) = (Passes::new().unwrap(), Parts::new());
+    for seed in 0..6 {
+        let mut r = Random::new(seed);
+        let len = 300_000 + r.below(100_000);
+        let input = some_input(&mut r, len);
+        let mut before = None;
+        for_all_cpus(|cpu| {
+            let mut out = vec![0; input.len() + input.len() / 8 + 100];
+            let mut writer = BitWriter::new(&mut out);
+            let mut stream = Stream::new(&input, &mut writer, &mut memory);
+            passes(cpu, &mut work, &mut stream).unwrap();
+            let now = (stream.long, crate::crc32(0, &out));
+            assert!(before.is_none_or(|before| before == now), "seed {seed}");
+            before = Some(now);
+        });
+    }
+}
+
 /// An operation with two registers
 type Two<S> = fn(S, <S as Simd>::V, <S as Simd>::V) -> <S as Simd>::V;
 
@@ -408,6 +490,29 @@ fn operations<S: Simd>(cpu: S, r: &mut Random) -> Vec<u8> {
         out.extend(same.to_le_bytes());
         out.extend(cpu.same_32(b[i..].first_chunk().unwrap(), b[2 * i..].first_chunk().unwrap()).to_le_bytes());
     }
+    // Rows of 16 numbers with 16 bits, and sets of four with 32
+    let lanes = |x: [S::V; 2]| -> [u16; 16] {
+        core::array::from_fn(|k| {
+            let others = core::array::from_fn(|i| if i == k { 0 } else { u16::MAX });
+            cpu.least_16([0, 1].map(|half| cpu.plus_16(x[half], cpu.row_16(&others, half))))
+        })
+    };
+    let (mut row, mut set) = ([cpu.all(0); 2], [0u32; 4]);
+    for i in 0..64 {
+        let part = |list: &[u16; CHUNK + 64], half| cpu.row_16(list[i..].first_chunk().unwrap(), half);
+        row = cpu.pushed_16(row, cpu.one_16(numbers[i]));
+        let new = [0, 1].map(|half| cpu.plus_16(part(&numbers, half), part(&others, half)));
+        let prices = cpu.prices(&table, small[i..].first_chunk().unwrap());
+        out.extend([row, new, prices].into_iter().flat_map(lanes).flat_map(|x| x.to_le_bytes()));
+        // Some new numbers are above the last ones by a little, and others by a lot. Some are the same, or at the border.
+        let new = match i % 8 {
+            0 => set[i / 8 % 4],
+            1 => set[0].wrapping_add((1 << 15) + i as u32 % 3 - 1),
+            _ => set[1].wrapping_add((numbers[i] as u32) << (i % 3 * 8)),
+        };
+        out.extend(cpu.push(&mut set, new).to_le_bytes());
+        out.extend(set.iter().flat_map(|x| x.to_le_bytes()));
+    }
     let table: [[u8; 16]; 8] = core::array::from_fn(|i| core::array::from_fn(|j| (i * 77 + j * 11) as u8));
     for at in (0..320).step_by(S::N) {
         cpu.store(&mut to, at, cpu.look_up(table.each_ref().map(|part| cpu.table(part)), cpu.load(&a, at)));
@@ -416,8 +521,8 @@ fn operations<S: Simd>(cpu: S, r: &mut Random) -> Vec<u8> {
     // Rows and columns
     let [mut rows, mut back] = [[[[[0; 16]; 16]; 16]; LANES / 16]; 2];
     let chunk = Chunk::new(0, 0, CHUNK);
-    path::turn(cpu.into(), &chunk, path::turned(&a), &mut rows);
-    path::turn(cpu.into(), &chunk, &rows, &mut back);
+    path::turn(cpu.into(), chunk.size, path::turned(&a), &mut rows);
+    path::turn(cpu.into(), chunk.size, &rows, &mut back);
     assert!(&back == path::turned(&a));
     for i in 0..CHUNK {
         assert_eq!(rows[i / 4096][i % 16][i / 16 % 16][i / 256 % 16], a[i]);

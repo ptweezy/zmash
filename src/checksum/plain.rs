@@ -59,10 +59,11 @@ pub(super) fn bytes(mut s: u32, data: &[u8]) -> u32 {
 }
 
 /// Continues the CRC state `s` four bytes at a time.
-#[inline(never)]
+#[cfg_attr(not(all(target_arch = "x86_64", target_feature = "sse2")), inline(never))]
 fn words(mut s: u32, data: &[u8]) -> u32 {
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     if RARE {
-        return bytes(s, data);
+        return !super::few(!s, data);
     }
     let (words, rest) = data.as_chunks::<4>();
     for w in words {

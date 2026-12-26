@@ -14,7 +14,9 @@ test = false
 doc = false
 
 [features]
-default = []
+default = ["precompiled"]
+# For Rust's own crates as they come with the compiler. ci/package.sh builds them from their source, and doesn't need this.
+precompiled = []
 
 [dependencies]
 # Without Rust's standard library, which would make this one several times larger

@@ -10,8 +10,8 @@ const ERRORS = {
 	NO_MEMORY: 'there is not enough memory',
 };
 // The memory of a WebAssembly module can't shrink. If it is larger than this, it isn't used again. With data of 300 KB, the
-// compressors of all levels and the decompressor need 64 MB together, and most of that is for level 9.
-const KEEP = 80 << 20;
+// compressors of all levels and the decompressor need 84 MB together, and most of that is for levels 9 and 10.
+const KEEP = 100 << 20;
 const PIECE = 1 << 16; // Checksums are computed piece by piece, so that they need little memory.
 const NO_LEVEL = -1; // for everything that isn't compression
 

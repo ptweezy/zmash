@@ -25,6 +25,8 @@ pub(crate) static EXTRA: [u8; PRECODE + NUM_PRECODE - (EOB + 1)] = {
         extra[NUM_LITLEN - (EOB + 1) + i] = offset_extra(i) as u8;
         i += 1;
     }
+    // No block has the last two. As prices, these numbers are so high that no match of up to 16 bytes with one costs less than literals.
+    (extra[NUM_LITLEN - (EOB + 1) + 30], extra[NUM_LITLEN - (EOB + 1) + 31]) = (240, 240);
     let precode = PRECODE - (EOB + 1);
     (extra[precode + 16], extra[precode + 17], extra[precode + 18]) = (2, 3, 7);
     extra

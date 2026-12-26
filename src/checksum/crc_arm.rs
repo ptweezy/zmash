@@ -189,8 +189,9 @@ fn crc_all(crc: u32, data: &[u8], f: Features) -> u32 {
     if data.len() >= both::MIN {
         core::hint::cold_path();
         match (Pmull::of(f), Sha3::of(f)) {
-            (Some(_), Some(cpu)) if data.len() >= both::LONG => return both::long(cpu, crc, data),
-            (Some(cpu), new) if new.is_some() || data.len() >= both::MIN_A76 => return both::blocks(cpu, crc, data),
+            (Some(cpu), new) if new.is_some() || data.len() >= both::MIN_A76 => {
+                return both::blocks(cpu, crc, data, new.is_some());
+            }
             (None, _) if data.len() >= 1024 => return ahead(crc, data),
             _ => {}
         }
@@ -250,15 +251,17 @@ pub(super) fn crc_any(cpu: Crc, crc: u32, data: &[u8], f: Features) -> u32 {
 #[cfg(not(target_vendor = "apple"))]
 mod both {
     use super::*;
+    use crate::common::no_unrolling;
+    use crate::cpu::hidden;
     use crate::mem::{short_loop, through_memory};
 
     /// The shortest input for both: with fewer bytes, the chain alone is as fast on a Neoverse N2.
     pub(super) const MIN: usize = 225;
     /// The same for a Cortex-A76 and other cores without SHA-3, which start one PMULL per cycle and run at most four instructions
     pub(super) const MIN_A76: usize = 480;
-    /// From here on, rounds have 160 bytes, of which the CRC32 instructions take 96. That is best on a Neoverse V3, which starts
-    /// two PMULLs per cycle, and as fast as the others on an N2, but not for shorter inputs.
-    pub(super) const LONG: usize = 16 << 10;
+    /// With so many bytes behind the first block, rounds have 160 bytes, of which the CRC32 instructions take 96. That is best on a
+    /// Neoverse V3, which starts two PMULLs per cycle, and as fast as the others on an N2, but not for shorter inputs.
+    const LONG: usize = (16 << 10) - MIN;
 
     /// Continues the state `s` with a chain of CRC32X for eight bytes or more, two words at a time. The first bytes, up to a
     /// multiple of eight, go at the end of a word, with the state on its first four; what is left of the state if they are
@@ -288,8 +291,9 @@ mod both {
     }
 
     simd_fn! { Pmull = "neon,aes,crc";
-    /// Continues a CRC with rounds of 128 bytes, of which the last 64 are folded.
-    pub(super) fn blocks(crc: u32, data: &[u8]) -> u32 {
+    /// Continues a CRC with rounds of 128 bytes, of which the last 64 are folded. If the CPU is a `new` one, longer inputs begin with
+    /// rounds of 160 bytes.
+    pub(super) fn blocks(crc: u32, data: &[u8], new: bool) -> u32 {
         // Here, before the chain, the compiler loads them with one instruction and not into other registers first.
         let k = T.rounds[0].load();
         // The chain takes what is more than whole rounds, and overlaps with the first of them.
@@ -298,6 +302,24 @@ mod both {
         let Some((b, mut rest)) = more.split_first_chunk() else { return !s };
         let mut x = four(b);
         x[0] = veorq_u64(x[0], low(s));
+        if new && rest.len() >= LONG {
+            core::hint::cold_path();
+            let k = vreinterpretq_u64_u8(hidden(vreinterpretq_u8_u64(T.rounds[1].load())));
+            // Four of these rounds are as long as five of the others.
+            while let Some((group, more)) = rest.split_first_chunk::<640>() {
+                for round in group.as_chunks::<160>().0 {
+                    no_unrolling();
+                    let Some((words, b)) = round.split_last_chunk() else { break };
+                    let s = go_on(0, words);
+                    for (x, c) in x.iter_mut().zip(four(b)) {
+                        *x = onto(*x, k, c);
+                    }
+                    // A move between the registers takes a unit that a V3 needs for the others.
+                    x[0] = veorq_u64(x[0], vreinterpretq_u64_u32(through_memory(s)));
+                }
+                rest = more;
+            }
+        }
         while let Some((round, more)) = rest.split_first_chunk::<128>() {
             let Some((words, b)) = round.split_last_chunk::<64>() else { break };
             let s = go_on(0, words);
@@ -309,28 +331,6 @@ mod both {
             rest = more;
         }
         end(x)
-    } }
-
-    simd_fn! { Sha3 = "neon,aes,crc";
-    /// Continues a CRC with rounds of 160 bytes, of which the last 64 are folded.
-    pub(super) fn long(crc: u32, data: &[u8]) -> u32 {
-        let Some((b, mut rest)) = data.split_first_chunk() else { return crc };
-        let mut x = four(b);
-        x[0] = veorq_u64(x[0], low(!crc));
-        let k = T.rounds[1].load();
-        while let Some((round, more)) = rest.split_first_chunk::<160>() {
-            let Some((words, b)) = round.split_last_chunk() else { break };
-            let s = go_on(0, words);
-            for (x, c) in x.iter_mut().zip(four(b)) {
-                *x = onto(*x, k, c);
-            }
-            // A move between the registers takes a unit that the V3 needs for the others.
-            x[0] = veorq_u64(x[0], vreinterpretq_u64_u32(through_memory(s)));
-            rest = more;
-        }
-        // The chain takes the block that is left, too, which is less code than to fold it.
-        let s = x.iter().fold(0, |s, x| __crc32d(__crc32d(s, vgetq_lane_u64::<0>(*x)), vgetq_lane_u64::<1>(*x)));
-        crate::checksum::crc32(!s, rest)
     } }
 }
 
@@ -426,13 +426,13 @@ mod folding {
             blocks = rest;
         }
         // Each of the blocks that are left, up to seven, moves onto the last one at once, so that none waits for another.
+        // From the back, their keys always start at the same place.
         if let Some((last, others)) = blocks.split_last() {
-            let (k, keys) = T.blocks.get(T.blocks.len() - blocks.len()..)?.split_first()?;
             let mut sum = four(last);
-            for (b, k) in others.iter().zip(keys) {
+            for (b, k) in others.iter().rev().zip(T.blocks.iter().rev()) {
                 sum = all_onto(four(b), k.load(), sum);
             }
-            x = all_onto(x, k.load(), sum);
+            x = all_onto(x, T.blocks.get(T.blocks.len() - blocks.len())?.load(), sum);
         }
         Some(end(x))
     }

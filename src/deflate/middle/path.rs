@@ -66,9 +66,9 @@ simd! {
     pub(super) fn find(cpu, work: &mut Middle) {
         let Middle { path, found, longs, priced, prices, .. } = work;
         let Path { way, codes, gain, highest, literal, matches, front: fronts, long: new_long, numbers, .. } = path;
-        turn(cpu.into(), &found.chunk, turned(&priced.literal), literal);
-        turn(cpu.into(), &found.chunk, turned(&priced.matches), matches);
-        turn(cpu.into(), &found.chunk, turned(&found.front), fronts);
+        turn(cpu.into(), found.chunk.size, turned(&priced.literal), literal);
+        turn(cpu.into(), found.chunk.size, turned(&priced.matches), matches);
+        turn(cpu.into(), found.chunk.size, turned(&found.front), fronts);
         // Nobody knows how it goes on behind a segment. Bytes that a match already has are worth what they cost on average.
         for (i, row) in gain[ROWS..].iter_mut().enumerate() {
             no_unrolling();
@@ -79,7 +79,7 @@ simd! {
         let (more, nothing, low) = (cpu.table(&prices.more), cpu.all(NOTHING), cpu.all(15));
         let losses = prices.loss.as_chunks::<2>().0.first_chunk::<3>().unwrap().each_ref().map(|loss| cpu.table(loss.as_flattened().first_chunk().unwrap()));
         numbers[ROWS / TILE] = [[u16::MAX; 16]; LANES / 16];
-        for part in 0..found.chunk.parts(S::N) {
+        for part in 0..parts(found.chunk.size, S::N) {
             // The best match with 3 bytes or more: its gain, its step, and which bytes in front of it are the same, too
             let [mut most, mut old, mut front] = [none; 3];
             // The long match that is possible here: its gain, its length - 1, and in how many more rows it is
@@ -231,17 +231,17 @@ simd! {
     /// Mixing the two halves of 16 columns like cards makes rows out of them if it's done four times. A large register has the columns
     /// of two neighbouring tiles. With small ones, the half that a short chunk doesn't use is left out.
     #[inline(never)]
-    pub(super) fn turn(cpu, chunk: &Chunk, from: &Turned, to: &mut Turned) {
-        // Two of these times for four columns
-        let mixed = |[a, b, c, d]: [S::V; 4]| {
-            let ([a, c], [b, d]) = (cpu.mixed(a, c), cpu.mixed(b, d));
-            let ([a, b], [c, d]) = (cpu.mixed(a, b), cpu.mixed(c, d));
-            [a, b, c, d]
-        };
-        for both in 0..if S::N == LANES { LANES / 16 } else { chunk.parts(S::N) } * ROWS / S::N {
+    pub(super) fn turn(cpu, size: usize, from: &Turned, to: &mut Turned) {
+        for both in 0..if S::N == LANES { LANES / 16 } else { parts(size, S::N) } * ROWS / S::N {
             let (half, tile) = (both / (ROWS / S::N), both % (ROWS / S::N));
             let (from, to) = (&from[half], &mut to[half]);
             if S::N == LANES {
+                // Two of these times for four columns
+                let mixed = |[a, b, c, d]: [S::V; 4]| {
+                    let ([a, c], [b, d]) = (cpu.mixed(a, c), cpu.mixed(b, d));
+                    let ([a, b], [c, d]) = (cpu.mixed(a, b), cpu.mixed(c, d));
+                    [a, b, c, d]
+                };
                 // This CPU has only 16 registers. So first it takes four columns that are 4 from each other, and the results that
                 // belong together the second time get next to each other.
                 let from: &[[Column; 4]; 4] = from.as_chunks().0.first_chunk().unwrap();
@@ -262,10 +262,10 @@ simd! {
                 continue;
             }
             let mut x: [S::V; 16] = core::array::from_fn(|i| cpu.tiles(&from[i], tile));
-            for _ in 0..hidden(2) {
+            for _ in 0..hidden(4usize) {
                 let old = x;
-                for i in 0..4 {
-                    x.as_chunks_mut().0[i] = mixed([0, 4, 8, 12].map(|n| old[i + n]));
+                for i in 0..8 {
+                    x.as_chunks_mut().0[i] = cpu.mixed(old[i], old[i + 8]);
                 }
             }
             for (i, x) in x.into_iter().enumerate() {
@@ -372,7 +372,7 @@ impl Path {
     #[inline(always)]
     #[allow(unused_variables)] // If the target has no `Simd`, the compiler knows that `into` never returns.
     fn list<S: Simd>(&mut self, cpu: S, found: &Found, longs: &Longs, chunk: &Chunk, at: u32, lists: &mut Lists) {
-        turn(cpu.into(), chunk, &self.chosen, turned_mut(&mut self.steps));
+        turn(cpu.into(), chunk.size, &self.chosen, turned_mut(&mut self.steps));
         let more = places(cpu.into(), &self.steps, chunk.end(), 10, &mut self.places);
         let from = lists.count + 1;
         let [starts, ends, offsets] = lists.parts::<LIST>();

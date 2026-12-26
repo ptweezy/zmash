@@ -109,6 +109,21 @@ fn known_values() {
     });
 }
 
+/// A start that can't be an Adler-32 counts modulo 65521, with each set of CPU features, and even without data.
+#[test]
+fn impossible_starts() {
+    let data = [0xff; 300];
+    each_variant(|cpu| {
+        for start in [0xffff_ffff, 0xfff1_0000, 0x0000_fff1, 0xfff0_fff0] {
+            let possible = (start >> 16) % 65521 << 16 | (start & 0xffff) % 65521;
+            assert_eq!(adler32(start, &[]), possible, "{cpu:#x} {start:#x}");
+            for n in 0..=data.len() {
+                assert_eq!(adler32(start, &data[..n]), judge_adler(possible, &data[..n]), "{cpu:#x} {start:#x} {n}");
+            }
+        }
+    });
+}
+
 /// The first call of all has to find out what the CPU can do. This is the first one if the test has a process of its own.
 #[test]
 fn first_call() {

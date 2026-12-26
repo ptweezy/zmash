@@ -26,13 +26,14 @@ const BITS: u32 = 13;
 const LONG: usize = 16;
 
 zeroable! {
+    #[repr(C)]
     pub(crate) struct Repeats {
-        /// The last position with each hash value of 16 bytes, and with each one of 5 bytes, modulo 2^16
-        last: [[u16; 1 << BITS]; 2],
-        /// For each position, the one before with the same hash value of 16 bytes
-        before: [u16; WINDOW_SIZE],
         /// The matches of a piece. While it is being made, some of them end behind the start of the next one.
         found: Matches<[u32; 3 * LIST]>,
+        /// For each position, the one before with the same hash value of 16 bytes
+        before: [u16; WINDOW_SIZE],
+        /// The last position with each hash value of 16 bytes, and with each one of 5 bytes, modulo 2^16
+        last: [[u16; 1 << BITS]; 2],
     }
 }
 
