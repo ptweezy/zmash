@@ -27,8 +27,8 @@ impl Records<'_> {
     /// The parts of all of them
     #[inline(always)]
     pub(super) fn parts(&mut self) -> [&mut [u32]; PARTS] {
-        let mut parts = self.lane.as_chunks_mut::<STRIDE>().0.iter_mut();
-        core::array::from_fn(|_| &mut parts.next().unwrap()[self.from..self.to])
+        let mut parts = self.all[self.from..].chunks_mut(STRIDE);
+        core::array::from_fn(|_| &mut parts.next().unwrap()[..self.to - self.from])
     }
 }
 

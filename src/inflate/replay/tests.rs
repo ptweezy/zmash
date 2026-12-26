@@ -11,6 +11,8 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 type Replay = fn(&Large, Records, &mut Output) -> usize;
+/// No lane has a record in the last place that has all parts in the store.
+const LAST: usize = SIZE - (PARTS - 1) * STRIDE - 1;
 
 static ROWS: Rows = {
     let mut rows = [[0; 16]; size_of::<Rows>() / 16];
@@ -116,17 +118,19 @@ impl<'a> Block<'a> {
         let (mut store, mut window): (Box<Store>, _) = (zeroed().unwrap(), Vec::from([0; size_of::<Window>()]));
         let steps = Loop::new(cpu, &data, data.len() as u32 * 8 - 64, window.first_chunk_mut().unwrap()).unwrap();
         let mut state = State::NEW;
+        state.spread(STRIDE as u32);
         for pos in state.pos.iter_mut().take(LANES) {
             *pos = r.below(8000) as u32;
         }
+        state.step = state.begin;
         for _ in 0..3 {
             let (n, stuck) = take_steps(cpu, &steps, &tables, &mut state, &mut store, BATCH as u32);
             for k in (0..LANES).filter(|k| stuck >> k & 1 != 0) {
                 help(cpu, &mut store, &tables, &data, &mut state, k, n);
             }
         }
-        let steps = |k: usize| (0..state.step[k] as usize).map(move |i| (k, i));
-        let records = (0..LANES).flat_map(steps).map(|(k, i)| store.get(k, i)).collect();
+        let steps = |k: usize| state.begin[k] as usize..state.step[k] as usize;
+        let records = (0..LANES).flat_map(steps).map(|i| store.get(i)).collect();
         Some(Block { tables, records })
     }
 
@@ -189,22 +193,22 @@ impl<'a> Block<'a> {
     }
 }
 
-/// Records in the order of the output, as the last ones of a lane
+/// Records in the order of the output, as the last ones of the store
 struct List(Vec<u32>, usize);
 impl List {
     /// Behind these records, there can be some without any output, so that they are whole groups.
     fn new(records: &[[u32; 3]]) -> List {
-        let from = STRIDE - records.len().next_multiple_of(GROUP);
-        let mut lane = alloc::vec![0; PARTS * STRIDE];
+        let from = LAST - records.len().next_multiple_of(GROUP);
+        let mut all = alloc::vec![0; SIZE];
         for (i, record) in records.iter().enumerate() {
-            for (part, v) in lane.chunks_mut(STRIDE).zip(record) {
-                part[from + i] = *v;
+            for (part, v) in all[from + i..].iter_mut().step_by(STRIDE).zip(record) {
+                *part = *v;
             }
         }
-        List(lane, from)
+        List(all, from)
     }
     fn records(&mut self) -> Records<'_> {
-        Records { lane: self.0.first_chunk_mut().unwrap(), from: self.1, to: STRIDE }
+        Records { all: self.0.first_chunk_mut().unwrap(), from: self.1, to: LAST }
     }
 }
 

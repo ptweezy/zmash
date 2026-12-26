@@ -27,9 +27,9 @@ use super::lanes_x86::{Cpu, Loop, Window, take_steps};
 use super::replay::{self, replay};
 use super::single::{self, Output};
 use super::step_bits::STEP_MAX;
-use super::store::{BATCH, GROUP, STRIDE, Store, help, walk};
+use super::store::{BATCH, GROUP, PARTS, STRIDE, Store, help, walk};
 use super::tables::*;
-use crate::common::{PLAIN_32, part};
+use crate::common::{PLAIN_32, no_unrolling, part};
 use crate::cpu::hidden;
 use crate::mem::Reused;
 
@@ -93,10 +93,26 @@ pub(super) struct State {
     goal: PerLane,
     /// The segment that the lane works on, or has worked on last
     segment: PerLane,
+    /// Its records start with this one, and there is room for so many, and for [`GROUP`] more.
+    pub(super) begin: PerLane,
+    pub(super) room: u32,
 }
 
 impl State {
-    pub(super) const NEW: State = State { pos: [0; 16], step: [0; 16], goal: [0; 16], segment: [0; 16] };
+    pub(super) const NEW: State =
+        State { pos: [0; 16], step: [0; 16], goal: [0; 16], segment: [0; 16], begin: [0; 16], room: 0 };
+
+    /// Each lane gets room for at least `size` records. As many of them as possible share a bank.
+    #[inline(always)]
+    pub(super) fn spread(&mut self, size: u32) {
+        let num = (STRIDE as u32 / size).max(1);
+        let size = STRIDE as u32 / num;
+        self.room = size - GROUP as u32;
+        for k in 0..LANES {
+            no_unrolling();
+            self.begin[k] = k as u32 / num * (PARTS * STRIDE) as u32 + k as u32 % num * size;
+        }
+    }
 
     /// The one of these lanes that has most left until its goal, and how much that is
     #[inline(always)]
@@ -113,7 +129,7 @@ impl State {
 #[repr(align(32))]
 struct Segment {
     lane: u32,
-    /// Its records are those from number `step` to `last` of the lane. They go from bit `pos` to `end`. Once the segment in
+    /// Its records are those from number `step` to `last`. They go from bit `pos` to `end`. Once the segment in
     /// front has met this one, `step` and `pos` say where. There is always room for [`GROUP`] more records behind them.
     step: u32,
     last: u32,
@@ -128,7 +144,7 @@ impl Segment {
     #[inline(never)]
     fn met(&mut self, w: &Work, store: &Store, to: u32) -> bool {
         count!(meets, 1);
-        (self.step, self.pos) = walk(store, w.t, self.lane, self.step..self.last, self.pos, to);
+        (self.step, self.pos) = walk(store, w.t, self.step..self.last, self.pos, to);
         self.pos == to
     }
 }
@@ -278,15 +294,16 @@ lanes_fn! {
         loop {
             let (slowest, left) = r.lanes.slowest(r.busy);
             let Some(k) = idle.next() else { return left };
-            // Without work, it stays near the start, where it can read safely, and doesn't touch the records that it has written.
-            let step = r.of(k).last;
+            // Without work, it stays near the start, where it can read safely, and doesn't touch the records that it has written, or those of
+            // others if it hasn't had any work.
+            let step = r.of(k).last.max(r.lanes.begin[k]);
             (r.lanes.pos[k], r.lanes.step[k]) = (0, step);
             // It takes half of that. At the start, the first lane has everything, and then all get the same.
             let part = left / (LANES as u32 + 1).saturating_sub(r.num).max(2);
             let step = step + GROUP as u32;
             // There has to be enough room for its records.
             let last = step + w.steps_in(part) * 5 / 4 + 3 * BATCH as u32;
-            if part < SPLIT_MIN / 2 || r.num == NONE || last > STRIDE as u32 {
+            if part < SPLIT_MIN / 2 || r.num == NONE || last > r.lanes.begin[k] + r.lanes.room {
                 continue;
             }
             let (num, pos) = (r.num, r.lanes.goal[slowest] - left + part);
@@ -566,6 +583,8 @@ impl Parallel {
         };
 
         let mut r = Round::NEW;
+        // Even if every step is only one symbol, there is room for some local differences.
+        r.lanes.spread(w.steps_in(way) / (LANES as u32 * 4 / 5) + 4 * BATCH as u32);
         count!(rounds, 1);
         prof!(lanes, run(cpu, &mut r, &w, store, begin, end));
         self.helped = (r.helped << 12) / r.steps.max(1);
@@ -574,15 +593,15 @@ impl Parallel {
         let (mut g, mut useful, first) = (0, 0, out.at);
         let end = loop {
             let v = *r.at(g);
-            let records = store.records(v.lane as usize, v.step..v.last);
+            let records = store.records(v.step..v.last);
             let done = prof!(replay, replay(cpu, t, &t.small.codes.constants.rows, records, out)) as u32;
             useful += done;
             let i = v.step + done;
             if i < v.last {
                 // The end of the block belongs to it, but whatever else it was, somebody else has to look at. Nearly always, there
                 // is nothing behind it.
-                let is_end = store.is_end(v.lane as usize, i as usize);
-                s.pos = base + (v.end - walk(store, t, v.lane, i + is_end as u32..v.last, 0, u32::MAX).1) as u64;
+                let is_end = store.is_end(i as usize);
+                s.pos = base + (v.end - walk(store, t, i + is_end as u32..v.last, 0, u32::MAX).1) as u64;
                 break Some(is_end);
             }
             s.pos = base + v.end as u64;
@@ -613,6 +632,7 @@ impl Parallel {
 mod tests {
     use super::super::input::PAD;
     use super::super::input::peek;
+    use super::super::store::SIZE;
     use super::*;
     use crate::common::{EOB, WINDOW_SIZE};
     use crate::mem::zeroed;
@@ -699,10 +719,10 @@ mod tests {
     fn behind_a_segment() {
         let mut store: Box<Store> = zeroed().unwrap();
         for n in 1..=2 * GROUP {
-            (0..4 * GROUP).for_each(|i| store.set(3, i, [!0; 3]));
-            let replay::Records { from, to, .. } = store.records(3, 5..5 + n as u32);
+            (0..4 * GROUP).for_each(|i| store.set(i, [!0; 3]));
+            let replay::Records { from, to, .. } = store.records(5..5 + n as u32);
             assert_eq!((from, to), (5, 5 + n.next_multiple_of(GROUP)));
-            assert!((5 + n..to).all(|i| store.get(3, i) == [0; 3]));
+            assert!((5 + n..to).all(|i| store.get(i) == [0; 3]));
         }
     }
 
@@ -756,11 +776,13 @@ mod tests {
             let steps = Loop::new(cpu, &data, data.len() as u32 * 8 - 64, window).unwrap();
             let mut sizes: Vec<u32> = (1..batches).map(|_| 8 * (1 + rng.below(BATCH / 8)) as u32).collect();
             sizes.push(BATCH as u32);
-            // Every other time, the last records are at the end of the store.
-            let start = ((STRIDE - GROUP) as u32 - sizes.iter().sum::<u32>()) * (round % 2);
+            // All lanes share as few banks as possible, or have one each. Every other time, the last records are as far behind as they can be.
+            let room = sizes.iter().sum::<u32>();
             let mut lanes = State::NEW;
-            for (pos, step) in lanes.pos.iter_mut().zip(&mut lanes.step) {
-                (*pos, *step) = (rng.below(8000) as u32, start);
+            lanes.spread([room + GROUP as u32, STRIDE as u32][round / 2 % 2]);
+            for k in 0..LANES {
+                lanes.pos[k] = rng.below(8000) as u32;
+                lanes.step[k] = lanes.begin[k] + [0, lanes.room - room][round % 2];
             }
             for n in sizes {
                 let (mut pos, first) = (lanes.pos, lanes.step);
@@ -810,20 +832,36 @@ mod tests {
                             let max = out.len();
                             let mut o = Output { data: out, at: *at, max };
                             // A copy, because what is behind these records can change.
-                            one.set(0, 0, store.get(k, i as usize));
-                            let done = replay(cpu, &t, &t.small.codes.constants.rows, one.records(0, 0..1), &mut o);
+                            one.set(0, store.get(i as usize));
+                            let done = replay(cpu, &t, &t.small.codes.constants.rows, one.records(0..1), &mut o);
                             *at = o.at;
                             done > 0
                         });
                         assert_eq!(found, expected, "round {round}, lane {k}, step {i}");
                         end = i + 1 == last && is_valid && expected.is_none();
-                        assert!(!is_valid || end == store.is_end(k, i as usize));
-                        assert_eq!(walk(store, &t, k as u32, i..i + 1, 0, u32::MAX), (i + 1, bits));
+                        assert!(!is_valid || end == store.is_end(i as usize));
+                        assert_eq!(walk(store, &t, i..i + 1, 0, u32::MAX), (i + 1, bits));
                         pos[k] += bits;
                     }
                     assert_eq!((pos[k], end, is_one), (lanes.pos[k], at_end, stuck >> k & 1 != 0));
                 }
             }
+        }
+    }
+
+    /// However many records a round needs, no two lanes have places in common, and all of them are in the store.
+    #[test]
+    fn lanes_have_room() {
+        for size in 4 * BATCH..=STRIDE + 1 {
+            let mut lanes = State::NEW;
+            lanes.spread(size as u32);
+            let all = lanes.room as usize + GROUP;
+            assert!(all >= size.min(STRIDE));
+            let mut parts: Vec<_> =
+                (0..LANES * PARTS).map(|i| lanes.begin[i / PARTS] as usize + i % PARTS * STRIDE).collect();
+            parts.sort_unstable();
+            parts.push(SIZE);
+            assert!(parts.windows(2).all(|p| p[0] + all <= p[1]), "{size} records");
         }
     }
 
@@ -840,6 +878,7 @@ mod tests {
         let w = Work { t: &t, steps, density: 256, batch: 0 };
         for free in 1..LANES as u32 + 2 {
             let mut r = Round::NEW;
+            r.lanes.spread(STRIDE as u32);
             r.at(NONE).pos = ROUND_BITS;
             r.num = NONE - free;
             r.start(0, 0, 0, NONE);

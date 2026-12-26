@@ -20,7 +20,7 @@
 //! - a match has `SPECIAL | LONG`, the length - 3, and in bits 16–31 of `rest` the offset - 1.
 //! - the end of the block is the same as in the table, and no valid code [`UNKNOWN`]` | 1`.
 use super::single::Output;
-use super::store::{GROUP, PARTS, STRIDE, step_bits};
+use super::store::{GROUP, PARTS, SIZE, STRIDE, step_bits};
 use super::tables::*;
 use crate::common::*;
 
@@ -61,8 +61,8 @@ pub(super) type Window = [u8; 0];
 
 /// The records of steps that follow each other
 pub(super) struct Records<'a> {
-    /// All records of a lane, one part after the other
-    pub(super) lane: &'a mut [u32; PARTS * STRIDE],
+    /// All records of the round (see `Store`)
+    pub(super) all: &'a mut [u32; SIZE],
     /// Which ones it is about: a multiple of [`GROUP`]
     pub(super) from: usize,
     pub(super) to: usize,
@@ -73,7 +73,7 @@ impl Records<'_> {
     /// one address to find out.)
     #[inline(always)]
     pub(super) fn group(&mut self, from: usize) -> [&mut [u32; GROUP]; PARTS] {
-        let parts: &mut [u32; (PARTS - 1) * STRIDE + GROUP] = chunk_mut(self.lane, from);
+        let parts: &mut [u32; (PARTS - 1) * STRIDE + GROUP] = chunk_mut(self.all, from);
         let mut parts = parts.chunks_mut(STRIDE);
         core::array::from_fn(|_| parts.next().unwrap().first_chunk_mut().unwrap())
     }
