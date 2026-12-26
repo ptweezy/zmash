@@ -8,7 +8,7 @@ in an artifact `performance-*`.
 |---|---|---|---|
 | `compare-x86_64`, `compare-aarch64` | always | speed and output size, beside another version | something takes 3% more time (6% for a single file), or its output is 0.1% larger |
 | `compare-mac`, `compare-x86_64-2`, `-3` | nightly, release | the same. Each x86 machine can have another CPU | the same |
-| `compare-x86_64` | always | also the size of the code on several platforms, memory, small programs, time to build, instructions | the code is larger than its limit, or something needs 5% (and 1 KB) more memory |
+| `compare-x86_64` | always | also the size of the code on several platforms, memory, small programs, time to build, instructions | the code is larger than its limit, something asks for 5% (and 1 KB) more memory, or has 5% (and 16 KB) more in use |
 | `others-*`, `Table` | nightly, release | the newest versions of other libraries, on all kinds of machines | an output of zmash is wrong, it crashes, or one of the three most similar libraries can't be built |
 
 The other version is the one before the push, or the branch that a pull request goes to. Ten changes that each cost 1% are never

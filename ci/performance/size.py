@@ -15,6 +15,7 @@ sys.path.insert(0, f"{ROOT}/bench")
 import sizes
 
 MORE_MEMORY = 1.05  # how much more heap and stack is too much
+PAGES = 4 * 4096  # What is in use comes in whole pages, so a few more or less say nothing.
 CODE = re.compile(r"\.text|\.s?rodata|\.data\.rel\.ro|\.rdata|__text|__const|__literal|CODE|DATA")
 
 
@@ -47,17 +48,24 @@ def code(source, platform, to):
 
 
 def memory(versions, to):
-    """{(mode, level): {version: (heap, stack)}} for all that the new version has. If the old one hasn't got that, there is None for it."""
+    """{(mode, level): {version: (heap, stack, used)}} for all that the new version has. If the old one hasn't got that, there is None for it."""
     sh(["cc", "-O2", "-rdynamic", f"{ROOT}/bench/memory.c", "-o", f"{to}/memory", "-ldl", "-lpthread"])
     libraries = [compare.link(v, v, source, to, 0) for v, source in versions.items()]
     text = sh([f"{to}/memory", STREAMS, f"{DATA}/corpus/s1/mozilla", *libraries], stdout=subprocess.PIPE).stdout
     found = {v: {} for v in versions}
     for line in text.splitlines():
-        version, mode, level, heap, stack = line.split("\t")
-        found[version][mode, int(level)] = int(heap), int(stack)
+        version, mode, level, _, heap, stack, used, _ = line.split("\t")
+        found[version][mode, int(level)] = int(heap), int(stack), int(used)
     levels = {v: {level for mode, level in found[v] if mode[0] == "c"} for v in versions}
     same = {0: 0} | compare.same_levels(**levels)  # Decompression has level 0 here.
     return {(mode, level): {"new": new, "old": found["old"].get((mode, same.get(level)))} for (mode, level), new in found["new"].items()}
+
+
+def needs_more(new, old):
+    """Whether the new version asks for more memory, or has more in use"""
+    (heap, stack, used), (old_heap, old_stack, old_used) = new, old
+    more = lambda new, old, few: new > max(old * MORE_MEMORY, old + few)
+    return more(heap + stack, old_heap + old_stack, 1000) or more(used + stack, old_used + old_stack, PAGES)
 
 
 def programs(version, source, to):
@@ -116,13 +124,13 @@ def main():
 
     lines = []
     for (mode, level), v in memory(versions, to).items():
-        what = {"d": "Decompression", "ds": "Decompression in pieces", "c": f"Level {level}", "cs": f"Level {level} in pieces"}[mode]
+        what = {"d": "Decompression", "ds": "Decompression in pieces", "c": f"Level {level}", "cs": f"Level {level} in pieces", "cm": f"Level {level}, 100 messages of 100 bytes"}[mode]
         kb = lambda n: f"{n / 1024:.1f}"
         old = v["old"]
-        lines.append([what, *map(kb, v["new"]), *(map(kb, old) if old else ["", ""])])
-        if old and sum(v["new"]) > max(sum(old) * MORE_MEMORY, sum(old) + 1000):
-            worse.append(f"{what} needs {sum(v['new'])} bytes of heap and stack, and needed {sum(old)} before.")
-    text.append("### Memory for a file of 1 MB, in KB\n\n" + rows(["", "heap, new", "stack, new", "heap, old", "stack, old"], lines))
+        lines.append([what, *map(kb, v["new"]), *(map(kb, old) if old else [""] * 3)])
+        if old and needs_more(v["new"], old):
+            worse.append(f"{what}: heap, stack and what is in use take {', '.join(map(kb, v['new']))} KB, and took {', '.join(map(kb, old))} before.")
+    text.append("### Memory for a file of 1 MB, in KB\n\n" + rows(["", "heap, new", "stack, new", "in use, new", "heap, old", "stack, old", "in use, old"], lines))
 
     grown = {v: programs(v, source, to) for v, source in versions.items()}
     start = start_times(to)

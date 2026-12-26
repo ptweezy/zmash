@@ -7,6 +7,7 @@ How zmash does beside the fastest other libraries that compress and decompress D
 - [Direct Comparisons at Every Level](#direct-comparisons-at-every-level)
 - [Smallest output](#smallest-output)
 - [Decompression](#decompression)
+- [Memory](#memory)
 - [How to renew this page](#how-to-renew-this-page)
 
 ## What to improve next
@@ -83,6 +84,7 @@ Everything that is below [its goal](docs/design.md#where-it-stands) on any CPU: 
 | What | Now | Goal |
 |---|---|---|
 | Smallest output, files of 1 MB | in total, smaller than with any single setting of another library but ECT's slowest one, but not than the best of all their settings for [each file](#smallest-output) | smaller with every file |
+| Memory in use | less than others with output of the same size at levels 4 to 8 in one go, more in most [other tests](#memory) | at most as much everywhere |
 | Size of the library, x86-64 | 78 KB | not larger, with everything that is planned |
 | Size of the library, macOS | 62 KB | less than libdeflate, which has 52 KB |
 
@@ -487,6 +489,59 @@ Files of 1 MB, compressed by zlib -6:
 
 </details>
 
+## Memory
+
+How much memory a compressor or decompressor has in use while it works, beside the input and the room for the output. That is what it has written to, in whole pages of 4 KB, and the stack. Each number is the largest of the 12 files, or of so many bytes from the middle of each, on x86-64 with Linux. For zmash, the least that any setting of another library needs stands in brackets, of those whose output is as small, or at most 0.1% larger. **Bold** is where zmash needs more. libdeflate, ECT and Zopfli don't work in pieces.
+
+<!-- cpus.py memory -->
+| Compression, KB in use | 1 KB | 4 KB | 64 KB | 1 MB | 1 MB in pieces of 64 KB | 100 messages of 100 bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| **zmash -0** | 7 (19) | 7 (27) | 7 (27) | 7 (27) | **303** (67) | **155** (7) |
+| **zmash -1** | **211** (41) | **251** (53) | **491** (183) | **607** (271) | **843** (271) | **387** (119) |
+| **zmash -2** | **255** (95) | **295** (115) | **551** (271) | **607** (271) | **839** (271) | **251** (119) |
+| **zmash -3** | 207 (646) | **303** (115) | **555** (271) | **647** (271) | **855** (271) | **295** (119) |
+| **zmash -4** | 207 (646) | 215 (251) | 783 (1,995) | **931** (855) | 1,179 (-) | **295** (119) |
+| **zmash -5 to -6** | 207 (646) | 443 (575) | 911 (1,995) | 1,055 (7,443) | 1,307 (-) | **295** (119) |
+| **zmash -7** | 207 (646) | 443 (575) | 915 (1,995) | 1,047 (7,443) | 1,343 (-) | **295** (119) |
+| **zmash -8** | 207 (646) | 463 (575) | 1,039 (1,995) | 1,139 (7,443) | 1,467 (-) | **295** (119) |
+| **zmash -9** | 555 (646) | 1,103 (1,294) | **7,719** (2,091) | **14,979** (7,467) | 15,279 (-) | 7,659 (-) |
+| **zmash -10** | 687 (-) | 915 (1,294) | 6,811 (-) | 47,695 (-) | 13,507 (-) | 711 (-) |
+| libslz -1 | 67 | 67 | 67 | 67 | 67 | 7 |
+| ISA-L -0 | 19 | 27 | 27 | 27 | 87 | 39 |
+| ISA-L -1 | 41 | 53 | 173 | 297 | 361 | 57 |
+| ISA-L -2 | 41 | 57 | 217 | 345 | 409 | 105 |
+| ISA-L -3 | 45 | 77 | 233 | 361 | 425 | 109 |
+| libdeflate + PRs -1 | 67 | 67 | 183 | 183 | - | - |
+| libdeflate + PRs -2 | 215 | 227 | 363 | 651 | - | - |
+| libdeflate + PRs -3 | 215 | 227 | 363 | 619 | - | - |
+| libdeflate + PRs -4 | 215 | 227 | 363 | 635 | - | - |
+| libdeflate + PRs -5 to -9 | 223 | 251 | 551 | 855 | - | - |
+| libdeflate + PRs -10 | 483 | 575 | 1,995 | 7,443 | - | - |
+| libdeflate + PRs -11 | 483 | 575 | 2,091 | 8,227 | - | - |
+| libdeflate + PRs -12 | 483 | 575 | 2,111 | 7,467 | - | - |
+| zlib -1 to -9 | 95 | 115 | 271 | 271 | 271 | 119 |
+| miniz_oxide -1 to -9 | 324 | 324 | 324 | 324 | 324 | 324 |
+| zlib-ng -1 to -6 | 219 | 235 | 331 | 331 | 331 | 227 |
+| zlib-ng -9 | 219 | 231 | 331 | 331 | 331 | 227 |
+| zlib-rs -1 | 319 | 323 | 379 | 379 | 379 | 319 |
+| zlib-rs -6 to -9 | 320 | 324 | 344 | 352 | 352 | 320 |
+| ECT -9 | 646 | 1,294 | 2,497 | 26,453 | - | - |
+| Zopfli -15 | 1,258 | 1,554 | 6,638 | 67,034 | - | - |
+
+| Decompression, KB in use | 1 KB | 4 KB | 64 KB | 1 MB | 1 MB in pieces of 64 KB |
+|---|---:|---:|---:|---:|---:|
+| **zmash** | **27** (7) | **303** (7) | **343** (7) | **219** (7) | **411** (47) |
+| libslz | 7 | 7 | 7 | 7 | - |
+| libdeflate + PRs | 27 | 27 | 27 | 27 | - |
+| zlib | 15 | 15 | 15 | 15 | 47 |
+| zlib-ng | 19 | 23 | 23 | 23 | 51 |
+| zlib-rs | 55 | 55 | 55 | 55 | 55 |
+| ISA-L | 34 | 34 | 34 | 34 | 94 |
+| miniz_oxide | 19 | 19 | 19 | 19 | 108 |
+<!-- end -->
+
+When a compressor or decompressor of zmash is gone, its memory waits for the next one, because many programs make a new one for every message (see [the design](docs/design.md#compression-in-pieces)). `free_unused_memory` gives it back to the system.
+
 ## The CPUs
 
 <!-- cpus.py machines -->
@@ -520,5 +575,7 @@ bench/cpus.sh >raw.tsv               # on each machine, about ten minutes
 bench/cpus.py add zen5 raw.tsv       # its name, from the list in cpus.py
 bench/cpus.sh files >files.tsv       # on any machine, about ten minutes: the smallest output of each file
 bench/cpus.py add files files.tsv
+bench/cpus.sh memory >memory.tsv      # with Linux on x86-64, about two minutes
+bench/cpus.py add memory memory.tsv
 bench/cpus.py                        # writes this page, the tables in docs/design.md, and the pictures
 ```

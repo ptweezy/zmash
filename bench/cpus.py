@@ -4,6 +4,7 @@
   cpus.py add NAME RAW...   adds up what cpus.sh printed on a machine, and keeps it in bench/cpus/NAME.tsv, and the compression of each file of 1 MB
                             in bench/cpus/files/NAME.tsv. NAME is one of CPUS below
   cpus.py add files RAW...  keeps what "cpus.sh files" printed, the size of the output for each file, in bench/smallest.tsv
+  cpus.py add memory RAW... keeps what "cpus.sh memory" printed in bench/memory.tsv, for each test the largest number of all files
   cpus.py                   writes RESULTS.md, the marked parts of README.md and docs/design.md, and the pictures docs/cpus*.svg and docs/levels*.svg
 
 For a new version: run cpus.sh on every machine, add its numbers, run this again. "What to improve next" then has a new order.
@@ -131,6 +132,27 @@ def add_files(files):
                 sizes.setdefault((file, int(size), lib, int(level)), int(packed))
     lines = ["file\tbytes\tlibrary\tlevel\tcompressed"] + ["\t".join(map(str, (*key, sizes[key]))) for key in sorted(sizes, key=lambda key: (key[0][:3] != "s1/", key))]
     kept.write_text("\n".join(lines) + "\n")
+
+
+def add_memory(files):
+    """Keeps the largest numbers of all files, and the size of their output together"""
+    most, count = defaultdict(lambda: [0, 0, 0, 0]), defaultdict(int)
+    for raw in files:
+        for line in open(raw, errors="replace"):
+            r = line.rstrip("\n").split("\t")
+            if r[0] == "m" and len(r) == 9:
+                name, mode, level, size, *numbers, output = r[1:]
+                key = mode, int(size), name, int(level)
+                most[key] = [*(max(a, int(b)) for a, b in zip(most[key], numbers)), most[key][3] + int(output)]
+                count[key] += 1
+            elif "FAILED" in line:
+                sys.exit(f"cpus.py: {line}")
+    if not most:
+        sys.exit("cpus.py: no numbers in " + " ".join(files))
+    if len({n for n in count.values()}) != 1:
+        sys.exit("cpus.py: some of the files are missing for " + ", ".join(map(str, [k for k, n in count.items() if n != max(count.values())][:5])))
+    lines = ["mode\tsize\tlibrary\tlevel\theap\tstack\tused\toutput"] + ["\t".join(map(str, (*key, *most[key]))) for key in sorted(most)]
+    (ROOT / "bench/memory.tsv").write_text("\n".join(lines) + "\n")
 
 
 def load(name):
@@ -367,6 +389,45 @@ def decoding(data, size):
     return table(["MB/s"] + [CPUS[c][0] for c in data], rows)
 
 
+MEMORY = [("c", 1024, "1 KB"), ("c", 4096, "4 KB"), ("c", 65536, "64 KB"), ("c", 1048576, "1 MB"), ("cs", 1048576, "1 MB in pieces of 64 KB"), ("cm", 10000, "100 messages of 100 bytes")]
+
+
+def memory():
+    """KB in use, of each library and level, and beside our levels the least of all others whose output is as small"""
+    tests = defaultdict(dict)
+    for mode, size, lib, level, _, stack, used, output in (line.split("\t") for line in (ROOT / "bench/memory.tsv").read_text().splitlines()[1:]):
+        tests[mode, int(size)][lib, int(level)] = (int(used) + int(stack)) / 1024, int(output)
+    parts = []
+    for kind, columns in ("Compression", MEMORY), ("Decompression", [("d" + mode[1:], size, name) for mode, size, name in MEMORY if mode != "cm"]):
+        rows = []
+        keys = {key for mode, size, _ in columns for key in tests[mode, size]}
+        largest = {key: max(tests[mode, size][key][0] for mode, size, _ in columns if key in tests[mode, size]) for key in keys}
+        for lib, level in sorted(keys, key=lambda key: (key[0] != US, key[1] if key[0] == US else 0, min(v for k, v in largest.items() if k[0] == key[0]), key)):
+            cells = []
+            for mode, size, _ in columns:
+                them = tests[mode, size]
+                if (lib, level) not in them:
+                    cells.append("-")
+                    continue
+                kb, output = them[lib, level]
+                least = min((v[0] for (who, _), v in them.items() if who != US and v[1] <= output * SAME), default=None) if lib == US else None
+                cells.append(f"{kb:,.0f}" if lib != US else f"{kb:,.0f} (-)" if least is None else f"**{kb:,.0f}** ({least:,.0f})" if kb > least * WIN else f"{kb:,.0f} ({least:,.0f})")
+            rows.append(((lib, [level]), cells))
+        # Levels of a library that need the same get one row.
+        short = []
+        for (lib, levels), cells in rows:
+            if short and short[-1][0][0] == lib and short[-1][1] == cells:
+                short[-1][0][1].append(levels[0])
+            else:
+                short.append(((lib, levels), cells))
+        lines = []
+        for (lib, levels), cells in short:
+            name = called(lib) if kind == "Decompression" else called(lib, levels[0]) + (f" to -{levels[-1]}" if len(levels) > 1 else "")
+            lines.append([f"**{name}**" if lib == US else name] + cells)
+        parts.append(table([f"{kind}, KB in use"] + [name for _, _, name in columns], lines))
+    return "\n\n".join(parts)
+
+
 def machines(data):
     return table(["CPU", "Design", "Kind", "SIMD"], [list(CPUS[c]) for c in data], 4)
 
@@ -541,8 +602,8 @@ def fill(path, parts):
 
 
 def main():
-    if sys.argv[1:3] == ["add", "files"] and len(sys.argv) > 3:
-        return add_files(sys.argv[3:])
+    if sys.argv[1:2] == ["add"] and len(sys.argv) > 3 and sys.argv[2] in ("files", "memory"):
+        return (add_files if sys.argv[2] == "files" else add_memory)(sys.argv[3:])
     if sys.argv[1:2] == ["add"] and len(sys.argv) > 3 and sys.argv[2] in CPUS:
         return add(sys.argv[2], sys.argv[3:])
     if sys.argv[1:]:
@@ -566,7 +627,7 @@ def main():
     fill(ROOT / "docs/design.md", parts)
     parts = {
         "improve": improve(data), "cpus": grids("docs/"), "factors": "\n\n".join(factors(those) for _, _, those in both(data)), "levels": picture("levels", lines_words, "docs/") + "\n\n" + picture("levels-more", lines_words, "docs/"),
-        "level table": all_levels(data), "files": files_alone(data), "smallest": smallest(), "decoding table": decoding(data, 0), "small decoding table": "\n\n".join(f"{SIZES[s]}:\n\n{decoding(data, s)}" for s in (64, 1024, 4096)), "machines": machines(data),
+        "level table": all_levels(data), "files": files_alone(data), "smallest": smallest(), "memory": memory(), "decoding table": decoding(data, 0), "small decoding table": "\n\n".join(f"{SIZES[s]}:\n\n{decoding(data, s)}" for s in (64, 1024, 4096)), "machines": machines(data),
     }  # fmt: skip
     fill(ROOT / "RESULTS.md", parts)
     # crates.io shows the README, too, and there, the address of a picture for dark mode has to be complete.

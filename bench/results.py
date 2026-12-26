@@ -537,7 +537,7 @@ def memory(folder, us):
     lines, names = [], defaultdict(lambda: defaultdict(list))
     for path in sorted(glob.glob(f"{folder}/*/memory.1.tsv"), reverse=True)[:1]:  # it is about the same everywhere
         with open(path, newline="") as f:
-            for lib, mode, level, heap, stack in csv.reader(f, delimiter="\t"):
+            for lib, mode, level, _, heap, stack, _, _ in csv.reader(f, delimiter="\t"):
                 names[lib][mode].append((int(level), int(heap) + int(stack)))
     for lib, needs in names.items():
         lines.append((needs["d"] or [(0, float("inf"))], [f"**{lib}**" if lib == us else lib, *(by_level(needs[mode]) for mode in ("d", "ds", "c", "cs"))]))

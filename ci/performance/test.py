@@ -168,11 +168,12 @@ class Compare(Folder):
 
 
 class Size(Folder):
-    def size(self, bytes, heap, meant):
-        """The exit code of size.py: `bytes` of code, where 100 are allowed, a `heap` that had 9000 bytes, and whether that is on purpose"""
+    def size(self, bytes, heap, meant, used=90000):
+        """The exit code of size.py: `bytes` of code, where 100 are allowed, a `heap` that had 9000 bytes, whether that is on purpose, and what is
+        in `used`, which was 90000 bytes"""
         fakes = {
             "limits": lambda: {"cpu": 100}, "code": lambda *args: bytes, "programs": lambda *args: (1, 2, 3), "start_times": lambda to: (1, 2),
-            "memory": lambda versions, to: {("d", 0): {"new": (heap, 0), "old": (9000, 0)}},
+            "memory": lambda versions, to: {("d", 0): {"new": (heap, 0, used), "old": (9000, 0, 90000)}},
         }  # fmt: skip
         tools = {"check_data": lambda: None, "prepare": lambda old: old, "build": lambda *args: 1, "on_purpose": lambda versions: meant}
         with mock.patch.multiple(size, **fakes), mock.patch.multiple(compare, **tools):
@@ -183,6 +184,7 @@ class Size(Folder):
 
     def test_fails(self):
         self.assertEqual([self.size(100, 9000, False), self.size(101, 9000, False), self.size(100, 11000, False)], [0, 1, 1])
+        self.assertEqual([self.size(100, 9000, False, used) for used in (98192, 110000)], [0, 1])
 
     def test_on_purpose(self):
         """More memory can be on purpose. A limit that is too low can't, because the nights would fail then."""

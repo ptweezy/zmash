@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# cpus.sh [compress|decompress|pieces|checksums|smallest|files] - times this library beside the fastest others on this machine, in the tests that
+# cpus.sh [compress|decompress|pieces|checksums|smallest|files|memory] - times this library beside the fastest others on this machine, in the tests that
 # the tables of docs/design.md and RESULTS.md are made from, and prints one line per measurement. Takes about ten minutes, or with a word,
 # only this part of them. "smallest" are the other libraries that make the smallest output, whatever it takes: one round of about a minute, or
 # five on the slowest CPUs. "files" is only done when asked for: the table of the smallest output, file by file, is the same for all CPUs.
-# It takes about ten minutes on four cores, and cpus.py adds it as "files".
+# It takes about ten minutes on four cores, and cpus.py adds it as "files". "memory" is how much memory each library has in use, only when
+# asked for, too, and only on Linux. It takes about two minutes, and cpus.py adds it as "memory".
 # The other libraries and the test data come from 'TAGS="gccn clangn" setup.sh ~/bench-data all' (or the folder that BENCH_DATA names).
 # It names those that are missing, and does without them.
 #   BUILT=1  uses what was built last time.  BUILD_ONLY=1  stops after building.  CPU=N  runs on this one (Linux, default 2)
@@ -11,7 +12,7 @@
 # Example: bench/cpus.sh >raw.tsv; bench/cpus.py add zen5 raw.tsv; bench/cpus.py
 set -eu
 cd "$(dirname "$0")/.."; R=$PWD; PATH=$HOME/.cargo/bin:$PATH; what=${1:-all}
-case $what in all | compress | decompress | pieces | checksums | smallest | files) ;; *) echo "cpus.sh: there is no part called $what" >&2; exit 2;; esac
+case $what in all | compress | decompress | pieces | checksums | smallest | files | memory) ;; *) echo "cpus.sh: there is no part called $what" >&2; exit 2;; esac
 B=${BENCH_DATA:-~/bench-data}; to=$R/target/cpus; mkdir -p "$to"
 if [ "$(uname)" = Darwin ]; then X=dylib PIN= LINK="-dynamiclib -Wl,-exported_symbol,_library_get -Wl,-dead_strip"
 	cpu=$(sysctl -n machdep.cpu.brand_string)
@@ -41,7 +42,7 @@ t() {
 		grep -E 'FAILED|skipped' "$to/err" >&2 || true
 	done
 }
-wants() { [ "$what" = all ] && [ "$1" != files ] || [ "$what" = "$1" ]; }
+wants() { [ "$what" = all ] && [ "$1" != files ] && [ "$1" != memory ] || [ "$what" = "$1" ]; }
 if wants compress; then
 	libs=$to/zmash.$X; levels=(-L zmash=1,2,3,4,5,6,7,8,9,10)
 	add libdeflate-prs libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12; add libdeflate libdeflate=1; add isal isa-l=0,1,2,3
@@ -77,4 +78,12 @@ if wants files; then
 		(cd "$B/corpus/$d" && ls | xargs -P "$(getconf _NPROCESSORS_ONLN)" -I{} "$to/bench" -R "$libs" -m c -r 1 "${levels[@]}" -- {} 2>"$to/err" | sed "s/^/f$d	/")
 		grep -E 'FAILED|skipped' "$to/err" >&2 || true
 	done
+fi
+if wants memory; then
+	# This counts pages, which doesn't depend on what else the machine does, so all cores work at once. Each writes whole lines.
+	cc -std=gnu11 -O2 -rdynamic bench/memory.c -ldl -lpthread -o "$to/memory"
+	libs=$to/zmash.$X; m() { local f; f=$(find_it "$1"); [ -z "$f" ] || libs="$libs $f${2:+=$2}"; }
+	m libdeflate-prs 1,2,3,4,5,6,7,8,9,10,11,12; m isal; m zlib 1,6,9; m zlib-ng 1,6,9; m zlib-rs 1,6,9; m miniz_oxide 1,6,9; m libslz 1; m ect 9; m zopfli 15
+	for f in "$B"/corpus/s1/*; do for l in $libs; do echo "$f $l"; done; done | xargs -P "$(getconf _NPROCESSORS_ONLN)" -L 1 \
+		sh -c '"$0" -s 1024,4096,65536,0 "$1:6" "$2" "$3" 2>&1 | sed -u "s/^/m	/"' "$to/memory" "$(find_it zlib)"
 fi

@@ -30,7 +30,7 @@ Where others use the same machine, or where the tests should run on other ones, 
 | `sizes.py SRC OUT [NAMES]` | measures what each library adds to a program in C or Rust |
 | `size.sh` | fails if the C library has grown past its limit. The tests on GitHub run it |
 | `symbols.py NEW.so [OLD.so]` | says where the bytes of this library are, and what has grown |
-| `memory.c` | measures how much memory a library needs |
+| `memory.c` | measures how much memory a library asks for, and how much of it is really in use |
 | `unsafe.py FOLDER...` | counts the unsafe code of Rust crates |
 | `results.py` | writes the page of the full benchmark, with pictures that `chart.py` draws |
 | `cpus.sh` | times this library beside the fastest others in the tests that compare CPUs, in about five minutes |
