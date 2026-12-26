@@ -74,12 +74,15 @@ cfg_select! {
     _ => {}
 }
 
+/// What calloc() promises: a place for each basic type. On many 32-bit CPUs, some of these need more than an address does.
+const ALIGN: usize = if align_of::<u64>() > align_of::<usize>() { align_of::<u64>() } else { align_of::<usize>() };
+
 /// Nearly all memory has to be zeros, and when it comes from the system, calloc() knows that it is.
 struct Calloc;
 unsafe impl GlobalAlloc for Calloc {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
-        // That's what calloc() does for everybody, and nothing here asks for more.
-        if l.align() <= align_of::<usize>() { unsafe { calloc(l.size(), 1) }.cast() } else { ptr::null_mut() }
+        // Nothing here asks for more.
+        if l.align() <= ALIGN { unsafe { calloc(l.size(), 1) }.cast() } else { ptr::null_mut() }
     }
     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
         unsafe { self.alloc(l) }
@@ -129,7 +132,7 @@ unsafe fn tell<T>(to: *mut T, value: T) {
 
 /// Makes this in memory of its own, for [`Box::from_raw`]. `Box::new` would end the program if there is none left.
 fn to_heap<T>(make: impl FnOnce() -> T) -> *mut T {
-    const { assert!(size_of::<T>() > 0) }
+    const { assert!(size_of::<T>() > 0 && align_of::<T>() <= ALIGN) }
     // SAFETY: the size isn't 0.
     let p = unsafe { alloc::alloc::alloc(Layout::new::<T>()) }.cast::<T>();
     if !p.is_null() {
