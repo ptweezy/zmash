@@ -135,7 +135,8 @@ impl Best {
             let mut to = at + (1 << (9 + 2 * pass - 2 * alone));
             if first {
                 way = self.count;
-                to = way * len / (len / 1024).clamp(4, 32);
+                // Numbers of 64 bits would take more code to divide.
+                to = ((way * len) as u32 / (len as u32 / 1024).clamp(4, 32)) as usize;
                 if alone > 0 {
                     (at, to) = (0, len);
                 }
@@ -154,16 +155,15 @@ impl Best {
                 to = from + more;
             }
             self.ends[self.count % BLOCKS] = at as u32;
-            let done = at == len && (self.count >= WAYS || !first);
             if last {
                 self.improve(stream, self.count, 16);
                 let Best { count, sizes, way: Way { found, .. }, .. } = self;
                 (found.base, found.count) = (base, matches);
                 stream.block(base + at, found, *sizes)?;
-                // There may be any number of blocks now, and each of them gets the place of the first one.
+                // There may be any number of blocks, and each of them gets the place of the first one.
                 *count = 0;
             }
-            if done {
+            if at == len && (!first || self.count >= WAYS) {
                 return Ok(());
             }
         }

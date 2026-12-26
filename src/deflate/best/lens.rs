@@ -65,8 +65,6 @@ impl Lens {
     #[inline(always)]
     fn find(&mut self, counts: &Counts, prices: [u64; 2], stream: &Stream) {
         let Lens { rows, model, .. } = self;
-        // The compiler shouldn't write down all rounds.
-        let lens = core::hint::black_box(16usize);
         for i in 0..LENS {
             no_unrolling();
             let symbol = symbol(i);
@@ -74,7 +72,7 @@ impl Lens {
             let [row, next] = &mut rows[i..][..2] else { unreachable!() };
             let least = row[16] >> COST << COST;
             let mut best = !0;
-            for len in 0..lens {
+            for (len, to) in next[..16].iter_mut().enumerate() {
                 no_unrolling();
                 let before = (len as u64).wrapping_sub(1);
                 // Repeated lengths have symbols of their own, above all unused ones: 3 / 16 bits, or 12 / 16 for all others.
@@ -82,8 +80,8 @@ impl Lens {
                 let new = least + stream.len_cost(len) * (BIT << COST) + NEW;
                 // Without a codeword, a symbol would take more than everything else.
                 let takes = count * (before % (1 << 20) + 1) + (price >> (before % 64) << COST);
-                next[len % 16] = same.min(new) + takes + len as u64;
-                best = best.min(next[len % 16]);
+                *to = same.min(new) + takes + len as u64;
+                best = best.min(*to);
             }
             next[16] = best;
         }
