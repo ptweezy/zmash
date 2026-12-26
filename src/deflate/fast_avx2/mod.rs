@@ -20,6 +20,7 @@ use super::batches::{self, Batch, Found, POSITION_BITS, ROOM, ROUND, Space, Tabl
 use super::block::{Segment, Stream};
 use crate::common::*;
 use crate::cpu::Avx2;
+use crate::mem::Index;
 
 mod avx2;
 #[cfg(test)]
@@ -96,8 +97,8 @@ zeroable! {
         offset: List<u16>,
         /// What gets into the table for some slots
         new: [[u32; 8]; SLOTS / 8],
-        /// The hash of the same slots, and then what was in the table
-        old: [[u32; 8]; SLOTS / 8],
+        /// Where in the table each of them gets
+        index: [[Index<TABLE_BITS>; 8]; SLOTS / 8],
         /// Which bytes are the same, for each hit
         equal: List<u32>,
         /// Two numbers with 8 bits for each hit. The first one, `near`, is how many of the 7 bytes before the hit aren't in its

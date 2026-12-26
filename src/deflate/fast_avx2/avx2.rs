@@ -1,6 +1,6 @@
 //! The passes with AVX2. See `plain.rs` for what they do.
 use super::*;
-use crate::mem::{self, load128, load256, store128, store256};
+use crate::mem::{self, Index, load128, load256, store128, store256};
 use core::arch::x86_64::*;
 
 simd_fn! { Avx2 = "avx2,bmi1,bmi2,lzcnt,popcnt";
@@ -55,12 +55,12 @@ fn all32(v: u32) -> __m256i {
     _mm256_set1_epi32(v as i32)
 }
 
-/// Does what `plain::find` does, with three loops for so many slots at a time. One loop for everything is much slower: in this
+/// Does what `plain::find` does, with two loops for so many slots at a time. One loop for everything is much slower: in this
 /// way, the places in the table are known long before they are needed.
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt,popcnt")]
 #[cfg_attr(feature = "prof", inline(never))]
 pub(super) fn find(step: usize, b: &Batch, base: u32, to: usize, table: &mut Table, lists: &mut Lists) -> usize {
-    let Lists { start, offset, new, old, .. } = lists;
+    let Lists { start, offset, new, index, .. } = lists;
     let orders = &b.constants.orders;
     let steps = all16(step as u16);
     // Where 4 slots have the 4 bytes of up to 3 positions. If there are fewer, the last one is there again.
@@ -80,7 +80,7 @@ pub(super) fn find(step: usize, b: &Batch, base: u32, to: usize, table: &mut Tab
     let (mut at, mut hits) = (b.from, 0);
     loop {
         // Pick one position of each slot, and find out where it is in the table, and what gets there.
-        for (new, hash) in new.iter_mut().zip(&mut *old) {
+        for (new, index) in new.iter_mut().zip(&mut *index) {
             let load = |at: usize| load128(b.window[at as u16 as usize..].first_chunk::<16>().unwrap());
             let v = _mm256_set_m128i(load(at + 4 * step), load(at));
             let [x, y, z] = [x, y, z].map(|places| _mm256_shuffle_epi8(v, places));
@@ -89,29 +89,26 @@ pub(super) fn find(step: usize, b: &Batch, base: u32, to: usize, table: &mut Tab
             let (x, y) = (_mm256_cmpeq_epi32(bytes, x), _mm256_cmpeq_epi32(bytes, y));
             let place = _mm256_add_epi32(third, _mm256_add_epi32(_mm256_or_si256(x, y), x));
             store256(new, _mm256_add_epi32(_mm256_slli_epi32::<{ POSITION_BITS as i32 }>(bytes), place));
-            store256(hash, _mm256_and_si256(_mm256_mullo_epi32(bytes, all32(FACTOR)), all32(b.hash)));
+            Index::highest(index, _mm256_and_si256(_mm256_mullo_epi32(bytes, all32(FACTOR)), all32(b.hash)));
             third = _mm256_add_epi32(third, all32(8 * step as u32));
             at += 8 * step;
         }
 
-        // Exchange the entries for those that are in the table, one after the other. What gets there minus what was there is then
-        // the offset, or 0 or more than 32768.
-        let news = new.as_flattened().as_chunks::<4>().0;
-        for (new, old) in news.iter().zip(old.as_flattened_mut().as_chunks_mut::<4>().0) {
+        for (new, index) in new.iter().zip(&*index) {
             no_unrolling();
-            let mut one =
-                |i: usize| core::mem::replace(&mut table[(old[i] >> (32 - TABLE_BITS)) as usize], new[i]) as i32;
-            let all = _mm_cvtsi32_si128(one(0));
-            let all = _mm_insert_epi32::<1>(all, one(1));
-            let all = _mm_insert_epi32::<2>(all, one(2));
-            store128(old, _mm_insert_epi32::<3>(all, one(3)));
-        }
+            // Exchange the entries for those that are in the table, one after the other. What gets there minus what was there is then
+            // the offset, or 0 or more than 32768.
+            let [low, high] = [0, 4].map(|first| {
+                let mut one = |i: usize| core::mem::replace(index[first + i].of(table), new[first + i]) as i32;
+                let old = _mm_cvtsi32_si128(one(0));
+                let old = _mm_insert_epi32::<1>(old, one(1));
+                let old = _mm_insert_epi32::<2>(old, one(2));
+                let old = _mm_insert_epi32::<3>(old, one(3));
+                _mm_sub_epi32(load128(&new.as_chunks::<4>().0[first / 4]), old)
+            });
 
-        // Make the list of hits. With 16 bits, 0 minus an offset has the highest bit only if it is one of 1 to 32768.
-        for (new, old) in new.iter().zip(&*old) {
-            no_unrolling();
-            let back = _mm256_sub_epi32(load256(new), load256(old));
-            let back = _mm_packus_epi32(_mm256_castsi256_si128(back), _mm256_extracti128_si256::<1>(back));
+            // Make the list of hits. With 16 bits, 0 minus an offset has the highest bit only if it is one of 1 to 32768.
+            let back = _mm_packus_epi32(low, high);
             let same = _mm_cmpeq_epi16(back, _mm_alignr_epi8::<14>(back, before));
             let good = _mm_andnot_si128(same, _mm_sub_epi16(_mm_setzero_si128(), back));
             let set = _mm_movemask_epi8(_mm_packs_epi16(good, good)) as u8;

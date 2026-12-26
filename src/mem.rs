@@ -695,6 +695,38 @@ mod vectors {
     vectors! { "avx": load256 store256 __m256i; }
     vectors! { "avx512f": load512 store512 __m512i; }
 
+    /// A number below 2 to the power of `BITS`, so a place in a table with that many entries, which doesn't have to be checked again
+    #[derive(Clone, Copy)]
+    pub(crate) struct Index<const BITS: u32>(u32);
+    // SAFETY: zero is a valid value, and a copy is as good as the original.
+    unsafe impl<const BITS: u32> super::Zeroable for Index<BITS> {
+        #[cfg(test)]
+        fn spoil(all: &mut [Self], junk: &mut super::Junk) {
+            for index in all {
+                super::spoil(&mut index.0, junk);
+                index.0 >>= 32 - BITS;
+            }
+        }
+    }
+    impl<const BITS: u32> Index<BITS> {
+        /// The highest bits of 8 numbers
+        #[target_feature(enable = "avx2")]
+        #[inline]
+        pub(crate) fn highest(to: &mut [Self; 8], numbers: __m256i) {
+            const { assert!(size_of::<[Self; 8]>() == size_of::<__m256i>()) };
+            let numbers = _mm256_srl_epi32(numbers, _mm_cvtsi32_si128(32 - BITS as i32));
+            // SAFETY: the size is right, and after the shift, each number is below 2 to the power of `BITS`.
+            unsafe { core::ptr::from_mut(to).cast::<__m256i>().write_unaligned(numbers) }
+        }
+        /// The entry there
+        #[inline(always)]
+        pub(crate) fn of<T, const N: usize>(self, table: &mut [T; N]) -> &mut T {
+            const { assert!(1 << BITS <= N) };
+            // SAFETY: only zero and what `highest` makes can be in here, and all of that is below the length.
+            unsafe { table.get_unchecked_mut(self.0 as usize) }
+        }
+    }
+
     /// Asks for the cache line 4 KB after `a`, if the data `more` that follows `a` goes at least 1 KB further. By themselves, many CPUs
     /// only fetch data ahead up to the end of a page of 4 KB. One line of 128 bytes is enough, as they fetch lines in pairs. If the data
     /// ends earlier, this wouldn't pay: the requests would only hold up those for the first bytes. `HINT` says into which cache.
