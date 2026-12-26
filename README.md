@@ -10,7 +10,7 @@ A DEFLATE, zlib and gzip library in Rust.
 - Memory-safe
 - As portable as possible, with all solutions applying as widely as possible on all CPUs
 
-## Every level
+## Direct Comparisons at Every Level
 
 Speed and output size of every level with files of 1 MB. Higher is faster, further to the right is smaller, and the scale for the speed is logarithmic.
 
@@ -20,7 +20,7 @@ Speed and output size of every level with files of 1 MB. Higher is faster, furth
 
 "libdeflate + PRs" is libdeflate with all open pull requests that make it faster, which no release has.
 
-See [the results](RESULTS.md#every-level) for ten more CPUs, decompression, small inputs and checksums, and what is still slower than in other libraries. [The design](docs/design.md) explains how it works.
+See [the results](RESULTS.md#direct-comparisons-at-every-level) for ten more CPUs, decompression, small inputs and checksums, and what is still slower than in other libraries. [The design](docs/design.md) explains how it works.
 
 ## Using it
 

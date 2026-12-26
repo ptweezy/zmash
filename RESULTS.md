@@ -4,7 +4,7 @@ How zmash does beside the fastest other libraries that compress and decompress D
 
 - [What to improve next](#what-to-improve-next)
 - [All CPUs](#all-cpus)
-- [Every level](#every-level)
+- [Direct Comparisons at Every Level](#direct-comparisons-at-every-level)
 - [Smallest output](#smallest-output)
 - [Decompression](#decompression)
 - [How to renew this page](#how-to-renew-this-page)
@@ -202,7 +202,7 @@ Everything that is below [its goal](docs/design.md#where-it-stands) on any CPU: 
 
 A win at a level doesn't mean that nothing is faster: with small inputs, and on some CPUs with files of 1 MB, some other libraries are faster with larger output. The first part of the list above has those cases, too.
 
-## Every level
+## Direct Comparisons at Every Level
 
 <!-- cpus.py levels -->
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/levels-dark.svg"><img alt="Speed and ratio of every level of zmash and other libraries, with a chart for each CPU" src="docs/levels.svg"></picture>
