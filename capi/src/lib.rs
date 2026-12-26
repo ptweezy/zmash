@@ -74,32 +74,18 @@ cfg_select! {
     _ => {}
 }
 
-/// calloc() with any alignment: if it's more than that of a pointer, the block's real start is stored right in front of it. Nearly
-/// all memory has to be zeros, and when it comes from the system, calloc() knows that it is.
+/// Nearly all memory has to be zeros, and when it comes from the system, calloc() knows that it is.
 struct Calloc;
-const WORD: usize = size_of::<*mut c_void>();
 unsafe impl GlobalAlloc for Calloc {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
-        let align = l.align();
-        if align <= WORD {
-            return unsafe { calloc(1, l.size()) }.cast();
-        }
-        unsafe {
-            let p = calloc(1, l.size() + align + WORD).cast::<u8>();
-            if p.is_null() {
-                return p;
-            }
-            // Unlike `align_offset`, this doesn't check that it's a power of two, which it always is.
-            let q = p.map_addr(|p| (p + WORD + align - 1) & !(align - 1));
-            q.cast::<*mut u8>().sub(1).write(p);
-            q
-        }
+        // That's what calloc() does for everybody, and nothing here asks for more.
+        if l.align() <= align_of::<usize>() { unsafe { calloc(1, l.size()) }.cast() } else { ptr::null_mut() }
     }
     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
         unsafe { self.alloc(l) }
     }
-    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
-        unsafe { free(if l.align() <= WORD { p.cast() } else { p.cast::<*mut c_void>().sub(1).read() }) }
+    unsafe fn dealloc(&self, p: *mut u8, _: Layout) {
+        unsafe { free(p.cast()) }
     }
 }
 #[global_allocator]

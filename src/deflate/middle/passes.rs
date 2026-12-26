@@ -14,10 +14,9 @@ use crate::cpu::hidden;
 use crate::deflate::batches::equal;
 use crate::deflate::best::slot;
 use crate::deflate::tokens::{LENGTHS, OFFSETS};
-use crate::mem::zeroed;
+use crate::mem::Heap;
 #[cfg(test)]
 use crate::mem::{Junk, spoil};
-use alloc::boxed::Box;
 
 /// How often it looks for the cheapest way
 const PASSES: usize = 2;
@@ -130,8 +129,8 @@ simd! {
 }
 
 impl Passes {
-    pub(crate) fn new() -> Option<Box<Passes>> {
-        zeroed()
+    pub(crate) fn new() -> Option<Heap<Passes>> {
+        Heap::new()
     }
 
     /// Puts junk into all that an earlier stream may have changed.

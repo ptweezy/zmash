@@ -50,11 +50,10 @@ use crate::common::*;
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 use crate::cpu::Avx2;
 use crate::cpu::hidden;
+use crate::mem::{Heap, Own, Reused, own};
 #[cfg(test)]
 use crate::mem::{Junk, Zeroable, spoil};
-use crate::mem::{Own, Reused, own};
 use CompressError::NoMemory;
-use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 use best::Best;
@@ -158,8 +157,8 @@ pub struct Compressor {
     /// Match finders for small inputs, for long matches, and for everything else, and what the block encoder needs
     parts: Parts,
     /// Those of the best level and of the one below it. They are too large to wait for the next compressor.
-    best: Option<Box<Best>>,
-    passes: Option<Box<middle::Passes>>,
+    best: Option<Heap<Best>>,
+    passes: Option<Heap<middle::Passes>>,
     /// Whether the finder for long matches goes on with the next segment
     long: bool,
     /// Where it takes over at level 1, see [`LEAST`]

@@ -19,8 +19,7 @@ use super::counts::{Counts, size_with, sum};
 use super::tables::*;
 use super::tokens::{LENGTHS, OFFSETS};
 use crate::common::*;
-use crate::mem::zeroed;
-use alloc::boxed::Box;
+use crate::mem::Heap;
 use lens::Lens;
 use trees::Trees;
 use way::{WAYS, Way};
@@ -61,8 +60,8 @@ zeroable! {
 }
 
 impl Best {
-    pub(crate) fn new() -> Option<Box<Best>> {
-        zeroed()
+    pub(crate) fn new() -> Option<Heap<Best>> {
+        Heap::new()
     }
 
     /// Compresses a segment with all passes, or with one out of so many.

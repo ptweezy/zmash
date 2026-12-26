@@ -41,8 +41,11 @@ unsafe impl GlobalAlloc for Memory {
         if allowed(l.size()) { unsafe { System.alloc(l) } } else { std::ptr::null_mut() }
     }
     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+        // If blocks had to be at multiples of a larger number, the system's allocator would write all the zeros itself. The library asks
+        // for much more than it uses, so it mustn't want that.
+        let easy = l.align() <= 8;
         // SAFETY: see above
-        if allowed(l.size()) { unsafe { System.alloc_zeroed(l) } } else { std::ptr::null_mut() }
+        if easy && allowed(l.size()) { unsafe { System.alloc_zeroed(l) } } else { std::ptr::null_mut() }
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
         IN_USE.set(IN_USE.get() - 1);

@@ -3,14 +3,16 @@
 //! user when nobody needs them any more, and tables that are made once for the whole program.
 #![allow(dead_code)]
 use crate::common::no_unrolling;
+use crate::cpu::hidden;
 use crate::deflate::{Buffers, EngineParts, SPARES};
 use crate::inflate::{Decompressor, Few, Lanes};
 use alloc::alloc::{Layout, alloc_zeroed, dealloc};
+#[cfg(test)]
 use alloc::boxed::Box;
 use core::marker::PhantomData;
 use core::mem::ManuallyDrop;
 use core::ops::{Deref, DerefMut};
-use core::ptr::null_mut;
+use core::ptr::{NonNull, null_mut};
 
 /// Types for which any bytes are a valid value, and which have no padding
 ///
@@ -131,12 +133,49 @@ macro_rules! zeroable {
     };
 }
 
-/// A structure of zeros, made right on the heap, or `None` if memory runs out
+/// A box for a structure that begins as zeros, at a multiple of [`LINE`] bytes
+#[repr(transparent)]
+pub(crate) struct Heap<T>(NonNull<T>);
+// SAFETY: nobody else has a pointer to the value, like with other boxes.
+unsafe impl<T: Send> Send for Heap<T> {}
+// SAFETY: the same
+unsafe impl<T: Sync> Sync for Heap<T> {}
+impl<T: Zeroable> Heap<T> {
+    /// `None` if memory runs out
+    pub(crate) fn new() -> Option<Heap<T>> {
+        // SAFETY: this is memory for a T, which allows zeros.
+        NonNull::new(unsafe { zeros(const { block::<T>() }) }.cast()).map(Heap)
+    }
+}
+impl<T> Drop for Heap<T> {
+    #[inline(always)]
+    fn drop(&mut self) {
+        // SAFETY: nobody uses it after this, and `zeros` has made it.
+        unsafe { free(self.0.as_ptr().cast(), const { block::<T>() }) }
+    }
+}
+impl<T> Deref for Heap<T> {
+    type Target = T;
+    #[inline(always)]
+    fn deref(&self) -> &T {
+        // SAFETY: there is a value, and it only changes through this box.
+        unsafe { self.0.as_ref() }
+    }
+}
+impl<T> DerefMut for Heap<T> {
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut T {
+        // SAFETY: there is a value, and it only changes through this box.
+        unsafe { self.0.as_mut() }
+    }
+}
+/// A structure of zeros, made right on the heap
+#[cfg(test)]
 pub(crate) fn zeroed<T: Zeroable>() -> Option<Box<T>> {
     const { assert!(size_of::<T>() != 0) };
     // SAFETY: the memory has the size and alignment of T, and T allows zeros.
     unsafe {
-        let p = zeros(Layout::new::<T>()).cast::<T>();
+        let p = alloc_zeroed(Layout::new::<T>()).cast::<T>();
         if p.is_null() { None } else { Some(Box::from_raw(p)) }
     }
 }
@@ -149,14 +188,50 @@ pub(crate) fn keep(data: &mut [u8], end: &mut usize, n: usize) {
     data.copy_within(to.saturating_sub(n)..to, 0);
     *end = n;
 }
-/// The part of both that is always the same
+/// How many bytes a line of the cache has. Vectors that lie in two of them take longer. In a large block from glibc, that would be every
+/// second one with 32 bytes, because such blocks begin 16 bytes behind the start of a page.
+const LINE: usize = 64;
+/// How many bytes the allocator gives for a structure. If it had to align them like that, Rust's own one would write all the zeros itself,
+/// although new memory from the system has them already, and is only in use where somebody writes to it. So it gives one line more, and
+/// [`zeros`] looks for the place.
+const fn block<T>() -> usize {
+    assert!(size_of::<T>() != 0 && align_of::<T>() <= LINE);
+    let size = size_of::<T>() + LINE;
+    assert!(Layout::from_size_align(size, align_of::<usize>()).is_ok());
+    size
+}
+/// # Safety
+/// The size comes from [`block`].
+unsafe fn layout(size: usize) -> Layout {
+    // SAFETY: `block` has made sure of that.
+    unsafe { Layout::from_size_align_unchecked(size, align_of::<usize>()) }
+}
+/// Memory for a structure, or null if that runs out. The byte in front of it says how far behind the start of the block it is.
 ///
 /// # Safety
-/// The size isn't 0.
+/// The size comes from [`block`].
 #[inline(never)]
-unsafe fn zeros(layout: Layout) -> *mut u8 {
+unsafe fn zeros(size: usize) -> *mut u8 {
+    // SAFETY: what the caller promises, and 1 to 64 bytes in front of the structure still leave enough for it.
+    unsafe {
+        let block = alloc_zeroed(layout(size));
+        if block.is_null() {
+            return block;
+        }
+        let skip = LINE - block.addr() % LINE;
+        let p = block.add(skip);
+        p.sub(1).write(skip as u8);
+        p
+    }
+}
+/// Gives it back to the allocator.
+///
+/// # Safety
+/// It comes from [`zeros`] with the same size, and nobody uses it any more.
+#[inline(never)]
+unsafe fn free(p: *mut u8, size: usize) {
     // SAFETY: what the caller promises
-    unsafe { alloc_zeroed(layout) }
+    unsafe { dealloc(p.sub(p.sub(1).read() as usize), layout(size)) }
 }
 
 /// Types whose memory waits for the next one of them when it isn't needed any more. The macro `reused!` implements it.
@@ -165,7 +240,7 @@ unsafe fn zeros(layout: Layout) -> *mut u8 {
 /// and what the last one has left there is as good as zeros.
 ///
 /// # Safety
-/// The place with this number in [`SPARES`] is only for this type, and has its layout.
+/// The place with this number in [`SPARES`] is only for this type, and has its size.
 pub(crate) unsafe trait Reusable: Zeroable + Send + 'static {
     const NUMBER: usize;
 }
@@ -224,27 +299,23 @@ macro_rules! reused {
 /// A place where memory for one value can wait
 pub(crate) struct Spare {
     place: Place,
-    layout: Layout,
+    size: usize,
 }
 impl Spare {
     pub(crate) const fn new<T>() -> Spare {
-        const { assert!(size_of::<T>() != 0) };
-        Spare { place: Place::new(null_mut()), layout: Layout::new::<T>() }
+        Spare { place: Place::new(null_mut()), size: const { block::<T>() } }
     }
 }
 
 /// A box for one of these types
 #[repr(transparent)]
-pub(crate) struct Reused<T: Reusable>(ManuallyDrop<Box<T>>);
+pub(crate) struct Reused<T: Reusable>(ManuallyDrop<Heap<T>>);
 impl<T: Reusable> Reused<T> {
     /// It has zeros in it, or whatever its last user has left. `None` if memory runs out
     #[inline(always)]
     pub(crate) fn new() -> Option<Reused<T>> {
-        // SAFETY: this is memory for a T, which allows zeros, and only `drop` lets others wait there.
-        unsafe {
-            let p = take(T::NUMBER).cast::<T>();
-            if p.is_null() { None } else { Some(Reused(ManuallyDrop::new(Box::from_raw(p)))) }
-        }
+        // This is memory for a T, which allows zeros, and only `drop` lets others wait there.
+        NonNull::new(take(T::NUMBER).cast()).map(|p| Reused(ManuallyDrop::new(Heap(p))))
     }
     /// What is there already, or else a new one
     #[inline(always)]
@@ -265,7 +336,7 @@ impl<T: Reusable> Drop for Reused<T> {
     #[inline(always)]
     fn drop(&mut self) {
         // SAFETY: nobody uses it after this, and it is memory for a T.
-        unsafe { put(&SPARES[T::NUMBER], Box::into_raw(ManuallyDrop::take(&mut self.0)).cast()) }
+        unsafe { put(&SPARES[T::NUMBER], self.0.0.as_ptr().cast()) }
     }
 }
 impl<T: Reusable> Deref for Reused<T> {
@@ -306,10 +377,10 @@ impl<T: Reusable> AnyPart for Reused<T> {
 /// The memory that waits in the place with this number, or else new memory, or null if that runs out
 #[inline(never)]
 fn take(number: usize) -> *mut u8 {
-    let Some(Spare { place, layout }) = SPARES.get(number) else { return null_mut() };
+    let Some(Spare { place, size }) = SPARES.get(number) else { return null_mut() };
     let p = exchange(place, null_mut());
-    // SAFETY: the size isn't 0.
-    if p.is_null() { unsafe { zeros(*layout) } } else { p }
+    // SAFETY: the size is right.
+    if p.is_null() { unsafe { zeros(*size) } } else { p }
 }
 /// What is in this field of a struct with reused memory. If that is nothing, it gets what [`take`] finds first.
 #[inline(never)]
@@ -324,11 +395,11 @@ pub(crate) type Part<T> = ManuallyDrop<Option<Reused<T>>>;
 /// Lets each of these parts wait in its place.
 ///
 /// # Safety
-/// There are as many as places, nobody uses them any more, and each is null or has the layout of its place.
+/// There are as many as places, nobody uses them any more, and each is null or has the size of its place.
 #[inline(never)]
 pub(crate) unsafe fn give_back(places: &[Spare], parts: *const *mut u8) {
-    for (i, spare) in places.iter().enumerate() {
-        no_unrolling();
+    let mut i = 0;
+    while let Some(spare) = places.get(i) {
         // SAFETY: what the caller promises
         unsafe {
             let part = *parts.add(i);
@@ -336,6 +407,8 @@ pub(crate) unsafe fn give_back(places: &[Spare], parts: *const *mut u8) {
                 put(spare, part);
             }
         }
+        // The compiler would write down all rounds if it knew how many there are.
+        i = hidden(i + 1);
     }
 }
 /// The parts of a decompressor are in two structs, one behind the other, and so are their places. So one call gives back all of them.
@@ -362,13 +435,13 @@ pub(crate) fn free_unused() {
 /// Replaces what is in a place by this memory, or by nothing if it is null. What was there goes back to the system.
 ///
 /// # Safety
-/// Nobody uses the memory any more, and it has the layout of that place.
+/// Nobody uses the memory any more, and it has the size of that place.
 #[inline(always)]
-unsafe fn put(Spare { place, layout }: &Spare, p: *mut u8) {
+unsafe fn put(Spare { place, size }: &Spare, p: *mut u8) {
     let last = exchange(place, p);
     if !last.is_null() {
-        // SAFETY: whatever was in this place has its layout, and nobody else has it now.
-        unsafe { dealloc(last, *layout) }
+        // SAFETY: whatever was in this place has its size, and nobody else has it now.
+        unsafe { free(last, *size) }
     }
 }
 
@@ -421,12 +494,12 @@ mod once {
         #[cold]
         #[inline(never)]
         fn first(&'static self) -> Option<&'static T> {
-            let mut value = zeroed::<T>()?;
+            let mut value = Heap::<T>::new()?;
             value.make();
-            let value = Box::into_raw(value);
-            if !self.store(value) {
-                // SAFETY: nobody else has seen it.
-                drop(unsafe { Box::from_raw(value) });
+            let value = ManuallyDrop::new(value).0;
+            if !self.store(value.as_ptr()) {
+                // Nobody else has seen it.
+                drop(Heap(value));
             }
             self.ready()
         }
@@ -491,7 +564,7 @@ mod once {
     use super::*;
 
     pub(crate) struct Once<T>(PhantomData<T>);
-    pub(crate) type Own<T> = Option<Box<T>>;
+    pub(crate) type Own<T> = Option<Heap<T>>;
     pub(crate) const fn own<T>() -> Own<T> {
         None
     }
@@ -502,7 +575,7 @@ mod once {
         }
         pub(crate) fn get<'a>(&'static self, own: &'a mut Own<T>) -> Option<&'a T> {
             if own.is_none() {
-                let mut value = zeroed::<T>()?;
+                let mut value = Heap::<T>::new()?;
                 value.make();
                 *own = Some(value);
             }
@@ -829,6 +902,17 @@ pub(crate) mod tests {
         assert!((1..=8).contains(&made));
         check();
         assert_eq!(MADE.load(Relaxed), made);
+    }
+
+    /// Small and large structures begin as zeros, at a multiple of 64 bytes.
+    #[test]
+    fn heap() {
+        const LARGE: usize = if cfg!(miri) { 1 << 10 } else { 1 << 17 };
+        let (small, large) = (Heap::<[u64; 3]>::new().unwrap(), Heap::<[u64; LARGE]>::new().unwrap());
+        for all in [&small[..], &large[..]] {
+            assert_eq!(all.as_ptr().addr() % 64, 0);
+            assert!(all.iter().all(|&x| x == 0));
+        }
     }
 
     zeroable! { pub(crate) struct Numbers { all: [u64; 100], } }
