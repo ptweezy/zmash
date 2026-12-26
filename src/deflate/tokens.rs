@@ -201,10 +201,11 @@ struct Words<'a> {
 }
 
 impl Words<'_> {
-    /// What the next words overwrite
+    /// What the next words overwrite. In small functions like this one, `chunk_mut` would take 14 bytes more on x86-64: it makes a
+    /// number out of its two checks, and then looks at that.
     #[inline(always)]
     fn next<const N: usize>(&mut self) -> &mut [[u8; 4]; N] {
-        chunk_mut(self.list, self.at)
+        there(part_mut(self.list, self.at..).first_chunk_mut())
     }
     #[inline(never)]
     fn view(&mut self) -> &mut View {
@@ -226,7 +227,7 @@ impl Words<'_> {
     }
     #[inline(never)]
     fn few_literals(&mut self, from: usize, count: usize) {
-        let (to, from) = (part_mut(self.list, self.at..), part(self.input, from..from + count));
+        let (to, from) = (part_mut(self.list, self.at..), part(part(self.input, from..), ..count));
         for (to, &byte) in to.iter_mut().zip(from) {
             no_unrolling();
             *to = ((byte as u32) << ENTRY).to_le_bytes();
@@ -239,7 +240,7 @@ impl Words<'_> {
     fn close(&mut self, from: usize, literals: usize) {
         let high = (from as u64 >> 32 << 16) as usize;
         let head = [self.at - self.part - HEAD | high, from, literals].map(|n| (n as u32).to_le_bytes());
-        *chunk_mut(self.list, self.part) = head;
+        *there(part_mut(self.list, self.part..).first_chunk_mut()) = head;
         (self.part, self.direct) = (self.at, self.direct + literals);
         self.at += HEAD;
     }
@@ -274,7 +275,7 @@ impl Words<'_> {
 fn batch_of(matches: &Matches, list: usize, from: usize) -> &[u32; BATCH + 1] {
     let lists = &matches.lists;
     // This fails if there is no room behind the matches.
-    chunk(lists, list * (lists.len() / 3) + from)
+    there(part(lists, list * (lists.len() / 3) + from..).first_chunk())
 }
 
 /// Makes the tokens of the next matches and of the literals after each of them.
