@@ -16,6 +16,16 @@ type Group = (List<G>, [u32; 2]);
 const fn place(k: usize) -> usize {
     (2 * k + k / 8) % G
 }
+/// The places of every `step`-th record as hexadecimal digits. The first record has the last digit, so a loop over them only has to shift
+/// one number.
+const fn places(step: usize) -> u64 {
+    let (mut all, mut k) = (0, G);
+    while k != 0 {
+        k -= step;
+        all = all << 4 | place(k) as u64;
+    }
+    all
+}
 
 features! {
     #[inline]
@@ -158,18 +168,23 @@ features! {
     /// Writes the output of a group, and copies SIZE bytes for every record. Returns how many records are done.
     #[inline]
     fn write<const SIZE: usize>(w: &mut Window, l: &List<G>) -> Option<usize> {
-        for round in 0..4 {
+        let mut left = const { places(4) };
+        while left != 0 {
             no_unrolling();
-            let first = place(4 * round);
+            // Four records that follow each other, beginning at place 0, 8, 1 or 9. (With parts of the lists, the compiler has only this
+            // one number to work with.)
+            let first = left as usize & 9;
+            let [start, to, from]: [&[u16; 7]; 3] = [&l.start, &l.to, &l.from].map(|list| chunk(list, first));
+            let text: &[u32; 7] = chunk(&l.text, first);
             macro_rules! write {
-                ($($k:literal)*) => {$(
-                    let i = first + 2 * $k;
-                    *room(w, l.start[i] as usize)? = l.text[i].to_le_bytes();
-                    let bytes = read::<SIZE>(w, l.from[i] as usize)?;
-                    *room(w, l.to[i] as usize)? = bytes;
+                ($($i:literal)*) => {$(
+                    *room(w, start[$i] as usize)? = text[$i].to_le_bytes();
+                    let bytes = read::<SIZE>(w, from[$i] as usize)?;
+                    *room(w, to[$i] as usize)? = bytes;
                 )*};
             }
-            write!(0 1 2 3);
+            write!(0 2 4 6);
+            left >>= 4;
         }
         Some(G)
     }
@@ -177,15 +192,17 @@ features! {
     /// The same with 64 bytes for every record
     #[inline]
     fn write_more(w: &mut Window, l: &List<G>) -> Option<usize> {
-        for k in 0..G {
+        let mut left = const { places(1) };
+        while left != 0 {
             no_unrolling();
-            let i = place(k);
+            let i = left as usize % G;
             *room(w, l.start[i] as usize)? = l.text[i].to_le_bytes();
             let (to, from) = (l.to[i] as usize, l.from[i] as usize);
             for part in [0, 32] {
                 let bytes = read::<32>(w, from + part)?;
                 *room(w, to + part)? = bytes;
             }
+            left >>= 4;
         }
         Some(G)
     }
@@ -200,10 +217,17 @@ features! {
         one_by_one(rows, w, l, place, count, _mm256_testz_si256(longer, longer) != 0).unwrap_or(0)
     }
 
-    /// See [`drive`]. The records of a group get copies of 16 bytes if no match among them is longer, or of 32, or else of 64.
-    fn work(t: &Large, rows: &Rows, w: &mut Window, limit: usize, records: &mut Records, at: &mut usize) -> bool {
-        // (Clearing them together takes less code.)
-        let lists = &mut [const { (List::NEW, [0; 2]) }; 2];
+    /// See [`drive`]. The records of a group get copies of 16 bytes if no match among them is longer, or of 32, or else of 64. It doesn't
+    /// matter what is in `lists`.
+    fn work(
+        t: &Large,
+        rows: &Rows,
+        lists: &mut [Group; 2],
+        w: &mut Window,
+        limit: usize,
+        records: &mut Records,
+        at: &mut usize,
+    ) -> bool {
         let [mut now, mut next] = lists.each_mut();
         let (first, mut i, mut end) = (records.from, records.from, *at);
         loop {
@@ -250,5 +274,7 @@ features! {
 }
 
 simd_fn! { Avx2 = "avx2,bmi1,bmi2,lzcnt,popcnt"; pub(super) fn replay(t: &Large, rows: &Rows, records: Records, out: &mut Output) -> usize {
-    drive(records, out, |w, limit, records, at| work(t, rows, w, limit, records, at))
+    // (Clearing them only once, and both together, takes less code.)
+    let lists = &mut [const { (List::NEW, [0; 2]) }; 2];
+    drive(records, out, |w, limit, records, at| work(t, rows, lists, w, limit, records, at))
 } }
