@@ -37,20 +37,20 @@ type Record = [u32; 3];
 fn finish(store: &mut Store, t: &Tables, data: &[u8], lanes: &mut State, k: usize, end: u32) -> bool {
     loop {
         let s = t.symbol(peek(data, lanes.pos[k] as u64));
-        let (mut e, mut offset, mut bits) = (s.entry, DUMMY_OFFSET, s.bits);
+        let (mut e, mut offset, mut bits) = (s.entry, DUMMY_OFFSET as u32, s.bits);
         if s.len != 0 {
-            (e, offset) = (SPECIAL | ((s.len - MIN_MATCH) as u32) << 24, s.offset);
+            (e, offset) = (SPECIAL | (s.len - MIN_MATCH as u32) << 24, s.offset);
             if offset == 0 {
-                (e, offset, bits) = (UNKNOWN, DUMMY_OFFSET, 1);
+                (e, offset, bits) = (UNKNOWN, DUMMY_OFFSET as u32, 1);
             }
         }
         let is_literal = e & SPECIAL != SPECIAL;
         let record = if HAS_X {
-            [e, 0, offset_x(offset as u32, bits, 0)]
+            [e, 0, offset_x(offset, bits, 0)]
         } else {
             // With an empty row, the number of bits in the entry counts.
             let row = if e & END_OF_BLOCK == END_OF_BLOCK { e & NO_OFFSET } else { LONG };
-            [e & !ROW | row | bits, (offset as u32 - 1) << 16, 0]
+            [e & !ROW | row | bits, (offset - 1) << 16, 0]
         };
         store.set(k, lanes.step[k] as usize, record);
         lanes.pos[k] += bits;

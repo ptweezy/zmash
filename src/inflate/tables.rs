@@ -317,9 +317,9 @@ pub(super) struct Symbol {
     /// Its litlen entry. A literal is in bits 16–23.
     pub(super) entry: u32,
     /// 0 if this is no match
-    pub(super) len: usize,
+    pub(super) len: u32,
     /// 0 in a match if its code is invalid
-    pub(super) offset: usize,
+    pub(super) offset: u32,
     /// The bits that it uses, with those of the offset
     pub(super) bits: u32,
 }
@@ -336,12 +336,12 @@ impl View<'_> {
         };
         let (e, more) = codes.litlen().find(e, b);
         // If it stays that way, an invalid code has a length, but no offset.
-        let mut s = Symbol { entry: e, len: (e & LONG) as usize, offset: 0, bits: e & 63 };
+        let mut s = Symbol { entry: e, len: e & LONG, offset: 0, bits: e & 63 };
         if e & NO_OFFSET == 0 {
-            s.len = ((e >> 24) + (e >> 6 & 3) + more) as usize;
+            s.len = (e >> 24) + (e >> 6 & 3) + more;
             let b = b >> s.bits;
             let (o, more) = codes.offset().find(offset[b as u8 as usize], b);
-            s.offset = ((o >> 16) + more) as usize;
+            s.offset = (o >> 16) + more;
             s.bits += o & 63;
         }
         s
@@ -364,7 +364,7 @@ pub(super) struct Step {
 impl From<Symbol> for Step {
     fn from(s: Symbol) -> Step {
         let Symbol { entry, len, offset, bits } = s;
-        Step { entry, num_literals: (entry >> 6 & 3 == 1) as usize, len, offset, bits }
+        Step { entry, num_literals: (entry >> 6 & 3 == 1) as usize, len: len as usize, offset: offset as usize, bits }
     }
 }
 #[cfg(test)]

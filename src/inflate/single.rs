@@ -14,7 +14,6 @@ use crate::cpu::Avx2;
 #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
 use crate::cpu::Neon;
 use core::hint::cold_path;
-use core::mem::replace;
 
 /// Where the output goes
 pub(super) struct Output<'a> {
@@ -67,34 +66,35 @@ pub(super) fn decode(t: &Small, large: Option<&Large>, s: &mut Input, out: &mut 
 #[inline(never)]
 pub(super) fn careful(t: &View, s: &mut Input, out: &mut Output) -> Result<bool, DecompressError> {
     let b = s.peek();
-    let (bits, end) = step(t, b, s.end - s.pos, out.data, out.at, out.max)?;
+    let (bits, bytes) = step(t, b, s.end - s.pos, out.data, out.at, out.max)?;
     s.pos += bits as u64;
-    Ok(replace(&mut out.at, end) == end)
+    out.at += bytes as usize;
+    Ok(bytes == 0)
 }
 
-/// Decodes the symbol at the lowest bit of `b`, which has `left` bits. Returns how many of them that has used, and where the output
-/// ends then. If the block ends there, this is still `at`.
+/// Decodes the symbol at the lowest bit of `b`, which has `left` bits. Returns how many of them that has used, and the number of bytes of
+/// output, which is 0 if the block ends there.
 #[cold]
 #[inline(never)]
-fn step(t: &View, b: u64, left: u64, out: &mut [u8], at: usize, max: usize) -> Result<(u32, usize), DecompressError> {
+fn step(t: &View, b: u64, left: u64, out: &mut [u8], at: usize, max: usize) -> Result<(u32, u32), DecompressError> {
     let x = t.symbol(b);
     let is_literal = x.entry >> 6 & 3 == 1;
     let to = at + is_literal as usize;
-    let end = to + x.len;
+    let bytes = is_literal as u32 + x.len;
     if x.bits as u64 > left {
         return Err(Truncated);
     }
-    if x.len != 0 && x.offset.wrapping_sub(1) >= to {
+    if x.len != 0 && (x.offset as usize).wrapping_sub(1) >= to {
         return Err(BadData);
     }
-    if end > max {
+    if at + bytes as usize > max {
         return Err(NoSpace);
     }
     if is_literal {
         *part_mut(out, at) = (x.entry >> 16) as u8;
     }
-    copy_plain(out, to, x.offset, x.len);
-    Ok((x.bits, end))
+    copy_plain(out, to, x.offset as usize, x.len as usize);
+    Ok((x.bits, bytes))
 }
 
 /// In a position in the input: the block has ended there.
@@ -404,11 +404,8 @@ fn fast_loop<C: Cpu>(cpu: C, t: &View, s: &mut Input, out: &mut Output) -> (u64,
         // A literal, a match and an index can take 7 + 48 + 12 bits, more than there are. If there may not be enough for the index, the
         // symbol is left to `careful`.
         let most = (left & 63) as u64 - LITLEN_BITS as u64;
-        let Ok((bits, end)) = step(t, buf, most, out, at, out.len()) else { break false };
-        if end == at {
-            break false;
-        }
-        (buf, left, at) = (buf >> (bits & 63), left.wrapping_sub(bits), end);
+        let Ok((bits, bytes @ 1..)) = step(t, buf, most, out, at, out.len()) else { break false };
+        (buf, left, at) = (buf >> (bits & 63), left.wrapping_sub(bits), at + bytes as usize);
     };
     (position(next, left) | (ended as u64) << 63, at)
 }
