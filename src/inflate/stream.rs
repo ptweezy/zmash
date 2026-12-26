@@ -68,8 +68,9 @@ use crate::mem::keep;
 /// ```
 ///
 /// A new one is small and costs next to nothing. It gets its memory when it first needs it, and keeps it for the next streams: 22 KB for
-/// nearly all of up to 1 KB with up to 3 KB of output, if nothing else follows in the same piece, and up to 0.4 MB for others (0.6 MB on
-/// 64-bit ARM). When it is gone, that memory waits for the next one, until [`free_unused_memory`](crate::free_unused_memory) gives it back.
+/// nearly all of up to 1 KB with up to 3 KB of output, if nothing else follows in the same piece, and up to 0.4 MB for others (0.5 MB on
+/// 64-bit ARM, or 0.6 MB on Apple's systems). When it is gone, that memory waits for the next one, until
+/// [`free_unused_memory`](crate::free_unused_memory) gives it back.
 pub struct StreamDecompressor {
     memory: Decompressor,
     place: Place,

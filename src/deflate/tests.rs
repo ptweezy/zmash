@@ -232,6 +232,7 @@ impl Case {
         let (mut out, mut from) = (BitWriter::new(out), 0usize);
         let mut stream = Stream::new(&self.input, &mut out, scratch);
         (stream.price, stream.learns) = (self.price, self.learns);
+        stream.forget();
         for (end, matches) in &self.pieces {
             let base = from.saturating_sub(4096);
             let list: Vec<_> = matches.iter().map(|m| [m[0] - base, m[1] - base, m[2]]).collect();

@@ -342,9 +342,9 @@ impl<'a, 'o> Stream<'a, 'o> {
         }
     }
 
-    /// Goes on with the next piece, which is everything up to `end`. Pieces of 16 KB are best. [`BLOCK_MAX`] is the most, of
-    /// which up to 190,000 bytes may be literals: their counts have 16 bits. The last one ends where the input does: with it,
-    /// everything gets written.
+    /// Goes on with the next piece, which is everything up to `end`. Pieces of 16 KB are best. [`BLOCK_MAX`] is the most, and
+    /// a block of it has to have less than 2 MB, because [`estimate`] counts in 256ths of a bit. The last one ends where the input does:
+    /// with it, everything gets written.
     ///
     /// The output never gets larger than if the whole segment were stored, however the pieces are cut.
     pub(crate) fn add(&mut self, matches: &Matches, end: usize) -> Result<(), NoSpace> {

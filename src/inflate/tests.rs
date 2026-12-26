@@ -64,7 +64,12 @@ fn memory() {
     let lanes = if lanes::are_for(&[0; 1 << 16]) { size_of::<Lanes>() } else { 0 };
     let all = small + size_of::<Many>() + size_of::<Large>() + lanes;
     std::println!("{small} and {all} bytes");
-    assert!(small <= 22_000 && all <= if cfg!(target_arch = "aarch64") { 590_000 } else { 420_000 });
+    let most = match (cfg!(target_arch = "aarch64"), cfg!(target_vendor = "apple")) {
+        (true, true) => 590_000,
+        (true, false) => 470_000,
+        _ => 420_000,
+    };
+    assert!(small <= 22_000 && all <= most);
 }
 
 /// What a decompressor has done before doesn't change what it does next, whether the stream is right or wrong, and neither does what

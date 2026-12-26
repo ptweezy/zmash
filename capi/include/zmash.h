@@ -58,8 +58,8 @@ typedef struct zmash_compressor zmash_compressor;
 /* Returns NULL if the level doesn't exist or memory runs out. A new one is
  * small and costs next to nothing. It gets its memory when it first needs it,
  * and keeps it for the next buffers: up to 1 MB at levels 1 to 3, and 1.4 MB
- * at levels 4 to 8. Level 9 asks for 12 MB at once, but only uses 0.3 MB of them
- * and 40 to 100 bytes for each one of the input, up to 5.6 MB. Level 10 asks for
+ * at levels 4 to 8. Level 9 asks for 12 MB at once, but only uses 0.2 MB of them
+ * and 40 to 110 bytes for each one of the input, up to 5.4 MB. Level 10 asks for
  * 56 MB, and uses 0.5 MB and 20 to 100 bytes for each one of the input. After
  * zmash_compressor_free(), all but these 12 or 56 MB wait for the next one.
  *
@@ -69,12 +69,12 @@ typedef struct zmash_compressor zmash_compressor;
  * less than half as long as level 2, and its output is about 20% larger. Levels
  * 4 to 9 make smaller output, which is the same in every 64-bit program on a CPU
  * with AVX2 or NEON. That of level 9 is about 1.5% smaller than that of level 8,
- * and takes 5 to 8 times as long. The output of level 10 is nearly always the
- * smallest of all levels, and the same on every CPU. It takes 30 to 90 times as
- * long as level 8 for large inputs, depending on the CPU, and for small ones,
- * from about 0.2 milliseconds with 64 bytes to about 2 with 4 KB on a fast CPU.
- * Without AVX2 or NEON, level 9 works like level 10, but only takes half as
- * long. */
+ * and takes about 4 times as long for large inputs. The output of level 10 is
+ * nearly always the smallest of all levels, and the same on every CPU. It takes
+ * 30 to 90 times as long as level 8 for large inputs, depending on the CPU, and
+ * for small ones, from about 0.2 milliseconds with 64 bytes to about 2 with 4 KB
+ * on a fast CPU. Without AVX2 or NEON, level 9 works like level 10, but only
+ * takes half as long. */
 ZMASH_API zmash_compressor *zmash_compressor_new(int level);
 ZMASH_API void zmash_compressor_free(zmash_compressor *c);
 
@@ -82,10 +82,10 @@ ZMASH_API void zmash_compressor_free(zmash_compressor *c);
  * never more than a single one needs: at most 1 MB after levels 1 to 3, 1.4 MB
  * after levels 4 to 8, and 0.5 MB after levels 9 and 10. If a program uses all
  * levels, it's 2 MB, as they share some of it. Streams have 0.2 MB more.
- * Decompressors leave up to 0.4 MB, or 0.6 MB on 64-bit ARM. The next ones have to
- * get new memory after this. It is for programs that need none of them any more or
- * have little memory, and for those that are about to unload the library. Any thread
- * can call it at any time.
+ * Decompressors leave up to 0.4 MB, 0.5 MB on 64-bit ARM, or 0.6 MB on Apple's
+ * systems. The next ones have to get new memory after this. It is for programs that
+ * need none of them any more or have little memory, and for those that are about to
+ * unload the library. Any thread can call it at any time.
  *
  * Two tables with 44 KB in all, which everything here shares, stay until the program
  * ends, even if the library is unloaded, and if it is loaded again, it makes new ones.
@@ -187,9 +187,9 @@ typedef struct zmash_decompressor zmash_decompressor;
 
 /* Returns NULL if memory runs out. A new one is small and costs next to nothing.
  * It gets its memory when it first needs it, and keeps it for the next buffers:
- * up to 22 KB for inputs below 1 KB, and up to 0.4 MB for others (0.6 MB on
- * 64-bit ARM). After zmash_decompressor_free(), that memory waits for the next
- * one. */
+ * up to 22 KB for inputs below 1 KB, and up to 0.4 MB for others (0.5 MB on
+ * 64-bit ARM, or 0.6 MB on Apple's systems). After zmash_decompressor_free(),
+ * that memory waits for the next one. */
 ZMASH_API zmash_decompressor *zmash_decompressor_new(void);
 ZMASH_API void zmash_decompressor_free(zmash_decompressor *d);
 
@@ -215,8 +215,9 @@ typedef struct zmash_stream_decompressor zmash_stream_decompressor;
 /* Returns NULL if memory runs out. A new one is small and costs next to nothing.
  * It gets its memory when it first needs it, and keeps it for the next streams:
  * 22 KB for nearly all of up to 1 KB with up to 3 KB of output, if nothing else
- * follows in the same piece, and up to 0.4 MB for others (0.6 MB on 64-bit ARM).
- * After zmash_stream_decompressor_free(), that memory waits for the next one. */
+ * follows in the same piece, and up to 0.4 MB for others (0.5 MB on 64-bit ARM,
+ * or 0.6 MB on Apple's systems). After zmash_stream_decompressor_free(), that
+ * memory waits for the next one. */
 ZMASH_API zmash_stream_decompressor *zmash_stream_decompressor_new(zmash_format format);
 ZMASH_API void zmash_stream_decompressor_free(zmash_stream_decompressor *d);
 
