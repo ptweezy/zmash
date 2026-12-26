@@ -95,7 +95,7 @@ macro_rules! lanes {
                     "push rcx",
                     "push rdi",
                     $(enter!($k $p $p32),)*
-                    ".p2align 6",
+                    ".p2align 4",
                     "2:",
                     $(step!($k $p $p32),)*
                     "add rdx, 4",
