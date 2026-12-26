@@ -8,7 +8,8 @@ use crate::common::*;
 /// Tokens and literals get counted in groups of this size, of which a sample has whole ones. All of them count in the same table: with
 /// several, a token doesn't have to wait for the same one before it, but adding them up takes as long.
 const TOGETHER: usize = 3;
-/// A sample has one group out of so many tokens. That's a prime number, so in data with records, all their bytes are in it equally often.
+/// A sample has one group out of so many tokens, or two more: which of the two changes after each 512 of them. Both are prime numbers, so
+/// in data with records, all their bytes are in it about equally often.
 const STEP: usize = 17;
 /// Each symbol in a sample counts as so many. That's a bit too much, so what hardly shrinks seems to get larger.
 const WEIGHT: u32 = 6;
@@ -51,7 +52,7 @@ impl Counter {
                     && let Some(group) = tokens.get(next[0]..next[0].wrapping_add(TOGETHER))
                 {
                     group.iter().for_each(|token| entries[index(token)] += weight);
-                    next[0] += step;
+                    next[0] += step + (next[0] >> 8 & 2 * sample as usize);
                 }
             }
             while let Some(token) = tokens.get(next[0]) {
@@ -65,7 +66,7 @@ impl Counter {
                     && let Some(group) = literals.get(next[1]..next[1].wrapping_add(TOGETHER))
                 {
                     group.iter().for_each(|&byte| entries[byte as usize] += weight);
-                    next[1] += step;
+                    next[1] += step + (next[1] >> 8 & 2 * sample as usize);
                 }
             }
             next[1] = next[1].saturating_sub(literals.len());
