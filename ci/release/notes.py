@@ -49,6 +49,7 @@ COMMON = [
     ("No operating system", "RISC-V", "riscv32imac-unknown-none-elf"),
     ("Source", "", "source"),
 ]
+UNTESTED = "source", "crate"  # what no test names, because all of them are about it
 REAL, EMULATED, CODE, BUILT = "on a real CPU", "in an emulator", "only its code", "only built"
 ELSEWHERE = "in a program for "  # another system: "in a program for Linux, AMD EPYC 7763"
 
@@ -149,7 +150,7 @@ def write(out, folders, before=None):
     by_target = {p["target"]: p for p in packages}
     platforms = [p for p in packages if files.is_platform(p["target"])]
     for p in packages:
-        if p["target"] != "source":
+        if p["target"] not in UNTESTED:
             p["tested"] = best(tests.get(p["target"], []))
     (out / "packages.json").write_text(json.dumps(packages, indent=1) + "\n", "utf-8")
     counts = {how: sum(p["tested"] == how for p in platforms) for how in (REAL, EMULATED, CODE, BUILT)}
@@ -161,7 +162,7 @@ def write(out, folders, before=None):
         [p["target"], clean(p.get("about") or ""), size(p["bytes"]), code_size(p), p["tested"], in_words(tests.get(p["target"], []))] for p in some
     ]
     titles = ["Platform", "", "Package", "Code", "Tested", "What was tested, and where"]
-    bundles = [p for p in packages if p["target"] != "source" and p not in platforms]
+    bundles = [p for p in packages if p["target"] not in UNTESTED and p not in platforms]
     compilers = sorted({clean(p["rustc"]) for p in packages if p.get("rustc")})
     (out / "PLATFORMS.md").write_text(
         f"# Platforms of {NAME} {version}\n\n{in_all} They were built with {' and '.join(compilers)}.\n\n"
@@ -184,15 +185,15 @@ def write(out, folders, before=None):
     if old := versions.before(version):
         new += f"\n\n[All changes since {old}](https://github.com/{REPOSITORY}/compare/v{old}...v{version})"
     use = ["- **C and C++:** each package has a header, a static library and mostly a shared one, and files for pkg-config and CMake."]
-    use.append(f"- **Rust:** `cargo add {NAME} --git https://github.com/{REPOSITORY} --tag v{version}`")
     for target, words in (
+        ("crate", "**Rust:** `cargo add {name}@{version}`. The crate on [crates.io](https://crates.io/crates/{name}/{version}) is the same file as [{archive}]({url})."),
         ("xcframework", '**Swift:** `.binaryTarget(name: "{name}", url: "{url}", checksum: "{sha256}")` in `Package.swift`'),
         ("android", '**Android:** [{archive}]({url}) is a Prefab package. In Gradle, `implementation(files("{archive}"))` adds it, with '
          "`buildFeatures {{ prefab = true }}`. Then CMake finds it with `find_package({name} REQUIRED CONFIG)`."),
         ("wasm", "**JavaScript:** `npm install {url}`"),
     ):
         if p := by_target.get(target):
-            use.append("- " + words.format(name=NAME, url=f"{base}/{p['archive']}", archive=p["archive"], sha256=p["sha256"]))
+            use.append("- " + words.format(name=NAME, version=version, url=f"{base}/{p['archive']}", archive=p["archive"], sha256=p["sha256"]))
     missing = [f"- {t['what']} ({target}): {t['where'] or 'no reason given'}" for target in sorted(tests) for t in tests[target] if t["how"] == "untested"]
     example = common[0][2][1:].split("]")[0] if common else f"{NAME}-{version}-x86_64-unknown-linux-gnu.tar.gz"
     parts = [

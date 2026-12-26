@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests the scripts that make a release, with a made-up one for 320 platforms and a made-up GitHub.
 
-test.py [NAME...]    takes half a minute, and needs Python, bash, git and GitHub's tool gh. Nothing leaves this computer.
+test.py [NAME...]    takes half a minute, and needs Python, bash, git, jq and GitHub's tool gh. Nothing leaves this computer.
 """
 import contextlib, datetime, http.server, io, json, os, re, shutil, stat, subprocess, sys, tarfile, tempfile, threading, unittest, zipfile
 from hashlib import sha256
@@ -265,9 +265,11 @@ class Release(Folder):
             make_package(cls.built / f"packages-{i // 30}", target)
         source = cls.built / "source"
         source.mkdir()
-        with tarfile.open(source / f"{NAME}-{VERSION}.tar.gz", "w:gz") as t:
+        with tarfile.open(source / f"{NAME}-{VERSION}.tar.gz", "w:gz") as t, tarfile.open(source / f"{NAME}-{VERSION}.crate", "w:gz") as crate:
+            crate.add(versions.ROOT / "Cargo.toml", f"{NAME}-{VERSION}/Cargo.toml")
             t.add(versions.ROOT / "README.md", f"{NAME}-{VERSION}/README.md")
-        (source / "source.json").write_text(json.dumps({"target": "source", "version": VERSION, "archive": f"{NAME}-{VERSION}.tar.gz"}))
+        for target, end in ("source", "tar.gz"), ("crate", "crate"):
+            (source / f"{target}.json").write_text(json.dumps({"target": target, "version": VERSION, "archive": f"{NAME}-{VERSION}.{end}"}))
 
     @classmethod
     def tearDownClass(cls):
@@ -299,7 +301,7 @@ class Release(Folder):
 
     def test_all_is_well(self):
         self.assertIsNone(self.collect())
-        self.assertEqual(len(list(self.files.iterdir())), 320 + 1 + 2)
+        self.assertEqual(len(list(self.files.iterdir())), 320 + 2 + 2)
         self.assertIsNone(stop(files.check, self.files, files.seal(self.files)))
         subprocess.run(["sha256sum", "-c", "--quiet", "SHA256SUMS"], cwd=self.files, check=True)
 
@@ -441,7 +443,8 @@ class Release(Folder):
         self.assertEqual(platforms.count("\n| "), 320 + 1)
         self.assertIn("They were built with rustc 1.100.0.", platforms)
         self.assertNotIn("All changes since", text)
-        self.assertIn(f"`cargo add {NAME} --git https://github.com/{notes.REPOSITORY} --tag v{VERSION}`", text)
+        self.assertIn(f"`cargo add {NAME}@{VERSION}`. The crate on [crates.io](https://crates.io/crates/{NAME}/{VERSION}) is the same file as "
+                      f"[{NAME}-{VERSION}.crate](https://github.com/{notes.REPOSITORY}/releases/download/v{VERSION}/{NAME}-{VERSION}.crate).", text)
         self.assertNotIn("npm install", text)  # There is no such bundle this time.
         self.assertLess(len(text), 20_000)
         self.assertIn("  PLATFORMS.md\n", (self.files / "SHA256SUMS").read_text())
@@ -473,7 +476,7 @@ class Release(Folder):
         (self.results / "performance.md").write_text(evil + "\n<script>\n[a]: https://evil.example\n")
         _, text, platforms = self.write_notes()
         for page in text, platforms:
-            page = page.replace(f"https://github.com/{notes.REPOSITORY}", "").replace("https://cli.github.com", "")
+            page = page.replace(f"https://github.com/{notes.REPOSITORY}", "").replace("https://cli.github.com", "").replace("https://crates.io/", "")
             page = page.replace("```sh\nsha256sum", "").replace(f"/tags/v{VERSION}\n```\n", "")  # the commands for checking a download
             for bad in "://", "<img", "<script", "](http", "![", "[package.zip]", "\n# Title", "@somebody", "@evil", " www.", "```":
                 self.assertNotIn(bad, page)
@@ -515,8 +518,8 @@ class Release(Folder):
         self.tested({"target": linux, "how": "native", "what": "package", "where": ""}, {"target": mac, "how": "emulated", "what": "package", "where": ""})
         self.write_notes()
         now = json.loads((self.files / "packages.json").read_text())
-        self.assertEqual({p["target"]: p.get("tested") for p in now if p["target"] in (mac, linux, windows, "source")},
-                         {mac: "in an emulator", linux: "on a real CPU", windows: "only built", "source": None})
+        self.assertEqual({p["target"]: p.get("tested") for p in now if p["target"] in (mac, linux, windows, "source", "crate")},
+                         {mac: "in an emulator", linux: "on a real CPU", windows: "only built", "source": None, "crate": None})
         old = self.at / "before.json"
         for more, says in (
             ({}, "nothing is missing."),
@@ -557,14 +560,14 @@ class Release(Folder):
         self.assertEqual(release["body"], (self.files / "NOTES.md").read_text())
         wanted = {p.name: "sha256:" + files.digest(p) for p in self.files.iterdir() if p.name != "NOTES.md"}
         self.assertEqual({a["name"]: a["digest"] for a in release["assets"]}, wanted)
-        self.assertEqual(len(wanted), 320 + 1 + 3)
+        self.assertEqual(len(wanted), 320 + 2 + 3)
 
     def test_publish(self):
         self.write_notes()
         github = GitHub()
         code, said = self.publish("-n", github=github)
         self.assertEqual((code, github.calls), (0, []), said)
-        self.assertIn("324 files", said)
+        self.assertIn("325 files", said)
         github = GitHub(releases=[{"id": 1, "tag_name": f"v{versions.NEVER}", "draft": False, "html_url": "", "assets": []}])  # another one
         code, said = self.publish(github=github)
         self.assertEqual(code, 0, said)
@@ -636,6 +639,85 @@ class Release(Folder):
         code, said = self.publish(github=github)
         self.assertEqual(code, 1)
         self.assertIn("> extra.zip", said)
+
+
+class Upload(Folder):
+    """upload.sh, with made-up programs in the place of gh, cargo and curl, and of the script that makes the crate"""
+
+    TAG, CRATE = f"v{VERSION}", f"{NAME}-{VERSION}.crate"
+    GH = """import os, shutil, sys
+assert sys.argv[1:7] == ["release", "download", os.environ["TAG"], "-R", "o/r", "-p"] and sys.argv[8] == "-D", sys.argv
+if not os.path.exists(os.environ["AT"] + "/released"): sys.exit("release not found")
+shutil.copy(os.environ["AT"] + "/released", sys.argv[9] + "/" + sys.argv[7])
+"""
+    CARGO = """import hashlib, json, os, sys
+at = os.environ["AT"]
+open(at + "/uploads", "a").write(" ".join(sys.argv[1:]) + " with " + os.environ["CARGO_REGISTRY_TOKEN"] + "\\n")
+if not os.environ.get("SLOW"):
+    open(at + "/index", "a").write(json.dumps({"vers": os.environ["TAG"][1:], "cksum": hashlib.sha256(open(at + "/ours", "rb").read()).hexdigest()}) + "\\n")
+"""
+    CURL = """import os, sys
+assert sys.argv[-1] == "https://index.crates.io/" + os.environ["PLACE"], sys.argv
+print(open(os.environ["AT"] + "/index").read() + os.environ.get("STATUS", "200"), end="")
+"""
+
+    def setUp(self):
+        super().setUp()
+        for f in "Cargo.toml", "Cargo.lock", "capi/Cargo.toml", HEADER, "fuzz/Cargo.toml", "fuzz/Cargo.lock", "ci/release/version.py", "ci/release/upload.sh":
+            (self.at / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(versions.ROOT / f, self.at / f)
+        (self.at / "bin").mkdir()
+        for path, text in ("bin/cargo", f"#!{sys.executable}\n" + self.CARGO), ("bin/curl", f"#!{sys.executable}\n" + self.CURL), \
+                          ("bin/rustc", "#!/bin/sh\necho rustc 1.2.3\n"), ("ci/release/crate.sh", f'#!/bin/sh\nmkdir "$1" && cp "$AT/ours" "$1/{self.CRATE}"\n'):
+            (self.at / path).write_text(text)
+            (self.at / path).chmod(0o755)
+        for f in "ours", "released":
+            (self.at / f).write_bytes(b"the crate")
+        self.index({"0.0.0": "another"})
+
+    def index(self, versions):
+        (self.at / "index").write_text("".join(json.dumps({"vers": v, "cksum": sum}) + "\n" for v, sum in versions.items()))
+
+    def upload(self, *args, **env):
+        """(exit code, what it says, the uploads that it has made)"""
+        place = f"{NAME[:2]}/{NAME[2:4]}/{NAME}"
+        code, said, _ = self.run_with(self.GH, [self.at / "ci/release/upload.sh", *(args or [self.TAG])], CARGO_REGISTRY_TOKEN="key", PAUSE="0", TAG=self.TAG, PLACE=place, **env)
+        uploads = self.at / "uploads"
+        return code, said, uploads.read_text().splitlines() if uploads.exists() else []
+
+    def test_upload(self):
+        code, said, uploads = self.upload("-n", self.TAG)
+        self.assertEqual((code, uploads), (0, []), said)
+        self.assertIn("crates.io doesn't have this version yet", said)
+        for _ in range(2):  # The second time, it's there already.
+            code, said, uploads = self.upload()
+            self.assertEqual((code, uploads), (0, [f"publish -p {NAME} --no-verify with key"]), said)
+            self.assertIn(f"crates.io has [{NAME} {VERSION}](https://crates.io/crates/{NAME}/{VERSION}), and it is the same file as in the release.", said)
+
+    def test_the_first_upload(self):
+        (self.at / "index").write_text("not found\n")
+        code, said, uploads = self.upload("-n", self.TAG, STATUS="404")
+        self.assertEqual((code, uploads), (0, []), said)
+
+    def test_upload_refuses(self):
+        self.assertIn("instead of the list of versions", self.refused(STATUS="503"))
+        self.assertIn(f"the tag is v9.9.9, but this is version {VERSION}", self.refused("v9.9.9"))
+        self.index({VERSION: "0" * 64})
+        self.assertIn(f"crates.io has another {self.CRATE}", self.refused())
+        (self.at / "released").write_bytes(b"another crate")
+        self.assertIn("rustc 1.2.3 don't make the crate that the release has", self.refused())
+        (self.at / "released").unlink()
+        self.assertIn(f"has no {self.CRATE}, or isn't published", self.refused())
+
+    def refused(self, *args, **env):
+        code, said, uploads = self.upload(*args, **env)
+        self.assertEqual((code, uploads), (1, []), said)
+        return said
+
+    def test_a_slow_list(self):
+        code, said, uploads = self.upload(SLOW="1")
+        self.assertEqual((code, len(uploads)), (1, 1), said)
+        self.assertIn("doesn't list it yet", said)
 
 
 class Night(Folder):

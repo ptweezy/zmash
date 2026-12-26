@@ -1,8 +1,9 @@
 # How to make a release
 
 You choose a version, write down what is new, and push a tag. GitHub's machines then build the packages for all platforms, test
-them, and make a draft of the release. You look at the draft, and publish it. Nobody else sees the draft before that, but the runs
-on GitHub, their logs and the packages in them are public all the time, as for every push.
+them, and make a draft of the release. You look at the draft, and publish it. Then the crate goes to crates.io by itself, so every
+version is in both places, with the same bytes. Nobody else sees the draft before you publish it, but the runs on GitHub, their logs
+and the packages in them are public all the time, as for every push.
 
 Everything that a release does also happens in a rehearsal, and in every night in which something is new, except for what
 `ci/nights.py` leaves out then. So when the last night
@@ -10,10 +11,14 @@ was green, a release is mostly waiting.
 
 ## Once, before the first release
 
-These settings make a release safer. Only an owner of the repository can change them, and nothing here needs them to work.
+crates.io has to know which workflow may upload the crate. That is the first line, and without it, a version only gets to GitHub. The
+other settings make a release safer, and nothing here needs them to work. Only an owner of the crate or the repository can change them.
 
 | Where | What | Why |
 |---|---|---|
+| [crates.io, settings of the crate](https://crates.io/crates/zmash/settings), Trusted Publishing, Add, GitHub | Owner `ptweezy`, repository `zmash`, workflow `crate.yml`, environment `release` | Then crates.io gives this workflow a key for the upload, for 30 minutes. There is no other key that somebody could steal. |
+| the same page, once that has worked | Only allow trusted publishing | Nobody can upload a version from anywhere else, also not with a token of the owner. So there is none without a release here. |
+| Settings, Environments, `release` | Deployment branches and tags: only the tags `v*` | Then no branch can use that key. GitHub makes this environment when `crate.yml` runs for the first time, or you do it before. |
 | Settings, General, Releases | Enable release immutability | Nobody can change the files of a published release or move its tag, also not somebody who has stolen a password. The text can still be changed. It only counts for releases that are made afterward. |
 | Settings, Rules, Rulesets, a new one for tags | `v*`: restrict updates and deletions | The same for the time before it is published. You then have to switch it off to delete the tag of a release that went wrong. |
 | Settings, Actions, General | Require actions to be pinned to a full-length commit SHA | They are, and this way it stays so. |
@@ -71,13 +76,13 @@ These settings make a release safer. Only an owner of the repository can change 
    already, such as `0.2.0` when you repair `0.1.3`, first remove the tick at "Set as the latest release". From then on,
    everybody can see it, and its files stay as they are.
 
-8. **Check it like a user**: download one file and `SHA256SUMS`, and try the commands in "Checking a download".
+8. **Look at the run of [Crate](https://github.com/ptweezy/zmash/actions/workflows/crate.yml).** It starts by itself, and takes about two
+   minutes. It makes the crate again from the commit of the tag, compares it with the one in the release, and uploads it to
+   [crates.io](https://crates.io/crates/zmash). What is there stays there: nobody can exchange it, and `cargo yank` only keeps new projects
+   from using it.
 
-9. **Upload the crate** to crates.io, from the commit of the tag and with no changes in the checkout. No workflow has a key for that, so
-   it happens on your computer. `cargo login` asks for one: make it at <https://crates.io/settings/tokens>, so that it is only good for
-   this crate. What has been uploaded stays there. Nobody can exchange it, and `cargo yank` only keeps new projects from using it.
-
-       ci/release/crate.sh && cargo publish
+9. **Check it like a user**: download one file and `SHA256SUMS`, and try the commands in "Checking a download". In a new project, try
+   `cargo add zmash`.
 
 The packages for C and JavaScript don't go to any registry.
 
@@ -98,6 +103,10 @@ that, delete the tag, and go back to step 3. As long as nothing is published, a 
   branch, with a test, delete the tag, and go back to step 3 with the same version. If it can't be repeated, find out why before you
   release anything: a mistake that only happens sometimes is still one.
 - *The last job*: "Re-run failed jobs". It continues where it stopped, and in the end it compares the checksum of every file.
+- *The upload to crates.io*, after the release is published: its log says what is missing. If crates.io doesn't know the workflow yet, add it
+  there (see above). Then press "Re-run failed jobs", or start it by hand. It does nothing if the crate is there already.
+
+      gh workflow run crate.yml --ref v0.2.0
 
 **The run fails, but none of its jobs did.** Then one workflow doesn't fit to another that it calls, for example because an input
 has the wrong type. Only the page of the run says so, under "Annotations", and neither `gh` nor a log does.
@@ -149,8 +158,8 @@ people who read the change can.
 and publish have `cache-mode: none`, so GitHub doesn't let them read or write any. *What isn't covered:* tests use caches. With a
 poisoned one, a test could say that all is well when it isn't. It can't change a package.
 
-**Something of somebody else.** Our workflows only use actions of GitHub itself (`actions/...`), each pinned to a commit, so that nobody
-can exchange it afterward. But many tests run things that come from elsewhere: images of other systems, compilers, engines for
+**Something of somebody else.** Our workflows only use actions of GitHub itself (`actions/...`), and one of the Rust project for the upload
+to crates.io, each pinned to a commit, so that nobody can exchange it afterward. But many tests run things that come from elsewhere: images of other systems, compilers, engines for
 JavaScript. So they only start after the checksums of all packages are written down. Before that, nothing runs but our own code and
 what comes from Rust and Ubuntu.
 
@@ -165,6 +174,11 @@ commit and compiler make the same bytes, so anybody can build a package again (`
 "same" of `bundles.yml` for all of its files. If it is the machine that makes the draft, it could publish something else, because
 this job may write. It is short, only runs for tags, runs nothing but GitHub's own actions, `gh`, and three scripts of ours, and
 doesn't build anything.
+
+**A crate that isn't the one of the release.** crates.io only takes it from `crate.yml`, which only runs for tags, and compares the
+crate with the one in the release before it uploads anything. In the end, it compares the checksum that crates.io shows. Besides GitHub's
+own actions, it uses one of the Rust project, which gets the key. *What isn't covered:* until only trusted publishing is allowed, an owner
+of the crate can upload anything from their own computer.
 
 **A branch, tag or file with a clever name.** Names never become part of a script: workflows pass them on as environment variables,
 and `ci/lint.sh` finds places where they don't. Only a tag can make a draft, only people who can write to the repository can push

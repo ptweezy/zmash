@@ -17,6 +17,7 @@ Everything here runs on GitHub's machines, and most of it also on your own.
 | `everything.yml` | nightly, release | calls all of the above, and puts together the files and the text of a release |
 | `nightly.yml` | every night in which something is new, and on Sundays | `everything.yml`, with more work |
 | `release.yml` | a tag `v1.2.3`, or by hand as a rehearsal | `everything.yml`, then a draft of the release |
+| `crate.yml` | a release that is published | uploads the crate to crates.io, if it is the same as the one in the release |
 | `repeat.yml` | after a run that failed | starts jobs again that never got a machine, and no others |
 | `benchmark.yml`, `run.yml` | by hand | the speed of two versions on several machines, or any command: see [bench/README.md](../bench/README.md) |
 
@@ -77,6 +78,7 @@ can still be tested in a program for another one. Then the place of the test sta
 | `release/source.sh`, `release/crate.sh` | pack up the source, and the crate as crates.io would get it |
 | `release/notes.py` | writes the text of a release and `PLATFORMS.md` |
 | `release/publish.sh` | makes the draft |
+| `release/upload.sh` | uploads the crate to crates.io, and makes sure that it is the one of the release |
 | `release/night.py` | decides whether there is something to do in this night |
 | `nights.py` | what the nights leave out for now, and why |
 | `release/repeat.py` | says whether a run only failed because there was no machine for it |

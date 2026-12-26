@@ -90,6 +90,7 @@ jobs:
           rust=$(find built -name '*.json' -exec jq -r '.rustc // empty' {} + | cut -d' ' -f2 | sort -V | tail -1)
           rustup toolchain install "$rust" --profile minimal && rustup default "$rust"
       - run: ci/release/source.sh built/source
+      - run: ci/release/crate.sh built/crate
       - run: ci/release/files.py collect files ${ALL:+--all} built
         env:
           ALL: ${{ inputs.only == '' && 'yes' || '' }}

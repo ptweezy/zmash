@@ -34,7 +34,7 @@ def fail_if_wrong():
 
 
 def is_platform(target):
-    """Whether this is one of Rust's platforms. Bundles (xcframework, android, wasm) and the source have no "-" in their name."""
+    """Whether this is one of Rust's platforms. Bundles (xcframework, android, wasm), the source and the crate have no "-" in their name."""
     return "-" in target
 
 
@@ -87,7 +87,7 @@ def collect(out, folders, all_of_them):
         name, target = package["archive"], package["target"]
         archive = info.with_name(name)
         described |= {info, archive}
-        if not re.fullmatch(rf"{NAME}-{re.escape(version)}(-[A-Za-z0-9._-]+)?\.(tar\.gz|zip|aar|tgz)", name):
+        if not re.fullmatch(rf"{NAME}-{re.escape(version)}(-[A-Za-z0-9._-]+)?\.(tar\.gz|zip|aar|tgz|crate)", name):
             problems.append(f"{info} describes {name!r}, which isn't a name for something of version {version}")
         elif not archive.is_file():
             problems.append(f"{info} describes {name}, but that isn't there")
