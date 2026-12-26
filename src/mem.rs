@@ -159,7 +159,7 @@ macro_rules! zeroable {
     };
 }
 
-/// A box for a structure that begins as zeros, at a multiple of [`LINE`] bytes
+/// A box for a structure that begins as zeros, at a multiple of [`LINE`] bytes, or of 4096 if it is [`LARGE`]
 #[repr(transparent)]
 pub(crate) struct Heap<T>(NonNull<T>);
 // SAFETY: nobody else has a pointer to the value, like with other boxes.
@@ -223,12 +223,20 @@ pub(crate) fn keep(data: &mut [u8], end: &mut usize, n: usize) {
 /// How many bytes a line of the cache has. Vectors that lie in two of them take longer. In a large block from glibc, that would be every
 /// second one with 32 bytes, because such blocks begin 16 bytes behind the start of a page.
 const LINE: usize = 64;
+/// A structure with so many bytes begins where a page of memory does, so that its parts can do that, too.
+const LARGE: usize = 1 << 22;
+/// A structure of this size, or in a block of this size, begins at a multiple of so many bytes.
+const fn line(size: usize) -> usize {
+    if size >= LARGE { 4096 } else { LINE }
+}
 /// How many bytes the allocator gives for a structure. If it had to align them like that, Rust's own one would write all the zeros itself,
 /// although new memory from the system has them already, and is only in use where somebody writes to it. So it gives one line more, and
 /// [`zeros`] looks for the place.
 const fn block<T>() -> usize {
     assert!(size_of::<T>() != 0 && align_of::<T>() <= LINE);
-    let size = size_of::<T>() + LINE;
+    let size = size_of::<T>() + line(size_of::<T>());
+    // All others only know the size of the block.
+    assert!(line(size) == line(size_of::<T>()));
     assert!(Layout::from_size_align(size, align_of::<usize>()).is_ok());
     size
 }
@@ -238,21 +246,23 @@ unsafe fn layout(size: usize) -> Layout {
     // SAFETY: `block` has made sure of that.
     unsafe { Layout::from_size_align_unchecked(size, align_of::<usize>()) }
 }
-/// Memory for a structure, or null if that runs out. The byte in front of it says how far behind the start of the block it is.
+/// Memory for a structure, or null if that runs out. The two bytes in front of it say how far behind the start of the block it is.
 ///
 /// # Safety
 /// The size comes from [`block`].
 #[inline(never)]
 unsafe fn zeros(size: usize) -> *mut u8 {
-    // SAFETY: what the caller promises, and 1 to 64 bytes in front of the structure still leave enough for it.
+    // SAFETY: what the caller promises. In front of the structure, there is at most the line that `block` has added, and at least as
+    // much as what the block itself is aligned to, so there is room for the two bytes.
     unsafe {
         let block = alloc_zeroed(layout(size));
         if block.is_null() {
             return block;
         }
-        let skip = LINE - block.addr() % LINE;
+        let line = line(size);
+        let skip = line - (block.addr() & (line - 1));
         let p = block.add(skip);
-        p.sub(1).write(skip as u8);
+        p.sub(2).cast::<u16>().write(skip as u16);
         p
     }
 }
@@ -263,7 +273,7 @@ unsafe fn zeros(size: usize) -> *mut u8 {
 #[inline(never)]
 unsafe fn free(p: *mut u8, size: usize) {
     // SAFETY: what the caller promises
-    unsafe { dealloc(p.sub(p.sub(1).read() as usize), layout(size)) }
+    unsafe { dealloc(p.sub(p.sub(2).cast::<u16>().read() as usize), layout(size)) }
 }
 
 /// Types whose memory waits for the next one of them when it isn't needed any more. The macro `reused!` implements it.
@@ -936,15 +946,19 @@ pub(crate) mod tests {
         assert_eq!(MADE.load(Relaxed), made);
     }
 
-    /// Small and large structures begin as zeros, at a multiple of 64 bytes.
+    /// Small and large structures begin as zeros, at a multiple of 64 bytes, or where a page does.
     #[test]
     fn heap() {
-        const LARGE: usize = if cfg!(miri) { 1 << 10 } else { 1 << 17 };
-        let (small, large) = (Heap::<[u64; 3]>::new().unwrap(), Heap::<[u64; LARGE]>::new().unwrap());
+        const MANY: usize = if cfg!(miri) { 1 << 10 } else { 1 << 17 };
+        let (small, large) = (Heap::<[u64; 3]>::new().unwrap(), Heap::<[u64; MANY]>::new().unwrap());
         for all in [&small[..], &large[..]] {
             assert_eq!(all.as_ptr().addr() % 64, 0);
             assert!(all.iter().all(|&x| x == 0));
         }
+        let mut page = Heap::<[u64; LARGE / 8]>::new().unwrap();
+        assert_eq!(page.as_ptr().addr() % 4096, 0);
+        assert!(page.iter().step_by(511).all(|&x| x == 0));
+        page[LARGE / 8 - 1] = 1;
     }
 
     zeroable! { pub(crate) struct Numbers { all: [u64; 100], } }

@@ -15,7 +15,7 @@ use crate::deflate::tokens::{LENGTHS, OFFSETS};
 pub(super) const GROUP: usize = 4096;
 /// The costs behind a region are all the same.
 pub(super) const BEHIND: usize = MAX_MATCH + 64;
-pub(super) const PLACES: usize = 1 << 18;
+pub(super) const PLACES: usize = 2 * REGION;
 
 /// Costs are in bits here, and the lowest 4 bits say which step it is: 0 for a match with [`LONGEST`] bytes, 1 for one byte less,
 /// and so on. After the shortest one come those that are longer, and literals.
@@ -52,32 +52,34 @@ simd! {
                     *x = cpu.sub_16(cpu.row_16(near[2..].first_chunk().unwrap(), half), cpu.all_16(base));
                 }
             }
-            let mut all = cpu.prices(offsets, rows.symbols_at(i));
+            let symbols = rows.symbols_at(i);
+            let mut all = cpu.prices(offsets, symbols);
             for ((x, &len), &rest) in all.iter_mut().zip(&lens).zip(&rest) {
                 *x = cpu.plus_16(cpu.add_16(*x, len), rest);
             }
             let mut cost = (next + prices[rows.bytes[FRONT + i] as usize] as u32 * 16).min(cpu.least_16(all) as u32);
-            let (most, mut longer) = (rows.long[i] as usize, 1);
+            let (most, mut best) = (rows.long[i] as usize, 0);
             if most > LONGEST {
                 // It may also end earlier. Of all these places, only one is kept: another one when it comes into reach, if it's better than
-                // the last one then.
+                // the last one then. As far as the nearest match goes, that's the cheapest.
                 let mut least = 1 << 20;
+
                 for (k, end) in [cut, i + LONGEST + 1, i + most].into_iter().enumerate() {
                     no_unrolling();
                     let len = end.wrapping_sub(i);
                     let price = prices[SYMBOLS + len.wrapping_sub(MIN_MATCH) % 256] as u32 * 16;
                     let cost = costs[end % PLACES].wrapping_sub(base) as u32 + price;
                     if len <= most && cost <= least {
-                        (least, longer) = (cost, len);
+                        (least, best) = (cost, end);
                     }
                     if k == 1 {
-                        cut = i + longer;
+                        cut = best;
                     }
                 }
-                cost = cost.min(least + offsets[rows.symbols_at(i)[COLUMNS - 1] as usize % 32] as u32 * 16 - (LITERAL - LONG) as u32);
+                cost = cost.min(least + offsets[symbols[COLUMNS - 1] as usize % 32] as u32 * 16 - (LITERAL - LONG) as u32);
             }
             let step = LONGEST - cost as usize % 16;
-            steps[i] = if step == 2 { longer } else { step } as u16;
+            steps[i % GROUP] = if step == 2 { best.wrapping_sub(i) } else { step } as u16;
             rest = cpu.pushed_16(rest, cpu.one_16(behind as u16));
             (behind, next) = (next, cost | LITERAL as u32);
             costs[i] = (next as u16).wrapping_add(base);

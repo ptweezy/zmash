@@ -130,11 +130,18 @@ fn set_tiles(to: &mut Column, part: usize, v: V) { store128(&mut to[part % 16], 
 fn mixed(x: V, y: V) -> [V; 2] { zipped(x, y) }
 fn row_16(from: &[u16; 16], part: usize) -> V { load128(&from.as_chunks::<8>().0[part % 2]) }
 fn plus_16(x: V, y: V) -> V { u16x8_add_sat(x, y) }
-fn push(set: &mut [u32; 4], new: u32) -> u16 {
-    let (old, new) = (load128(set), u32x4_splat(new));
-    store128(set, u32x4_shuffle::<0, 4, 5, 6>(new, old));
-    let by = u32x4_min(u32x4_add(new, v128_not(old)), u32x4_splat(0xffff));
-    least(u16x8_narrow_i32x4(by, by))
+fn push(table: &mut Table, down: u32, hash: &[u32; 4], first: u32) -> [u16; 4] {
+    let mut by = [0; 4];
+    for (k, by) in by.iter_mut().enumerate() {
+        let set = set_of(table, down, hash[k]);
+        let (old, new) = (load128(set), u32x4_splat((hash[k] << PLACE).wrapping_add(first).wrapping_add(k as u32)));
+        store128(set, u32x4_shuffle::<0, 4, 5, 6>(new, old));
+        let all = u32x4_sub(new, old);
+        let all = u32x4_min(all, u32x4_shuffle::<2, 3, 0, 1>(all, all));
+        let least = u32x4_extract_lane::<0>(u32x4_min(all, u32x4_shuffle::<1, 0, 3, 2>(all, all)));
+        *by = least.wrapping_sub(1).min(0xffff) as u16;
+    }
+    by
 }
 fn prices(table: &[u8; 32], x: &[u8; 16]) -> [V; 2] {
     let x = Neon::get().look_up_32(table, load128(x));

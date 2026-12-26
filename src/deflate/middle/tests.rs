@@ -211,6 +211,66 @@ fn matches_end_with_a_region() {
     }
 }
 
+/// A stream of the level above these gets larger tables once it has enough bytes. Then everything before has to get into them, so what
+/// comes again behind this place only needs a few matches.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn tables_get_larger() {
+    let mut r = Random::new(5);
+    let noise: Vec<u8> = (0..200_000).map(|_| r.next() as u8).collect();
+    let mut used = StreamCompressor::new(ALONE + PASSES, Format::Raw).unwrap();
+    for n in 0..60 {
+        let dictionary = [0, 1, 300, 10_000, 40_000][n % 5];
+        let first = [1, LARGE - 5000, LARGE - 1, LARGE][n % 4] + n / 4 % 2;
+        let second = [1, 5000, if n < 6 { 140_000 } else { 30_000 }][n % 3];
+        let flush = [Flush::None, Flush::Sync, Flush::Full][n / 3 % 3];
+        let new = dictionary + first + second;
+        let again = new.min(20_000);
+        let mut input = noise[..new].to_vec();
+        input.extend_from_within(new - again..);
+        let pack = |c: &mut StreamCompressor| {
+            c.reset_with_dictionary(Format::Raw, &input[..dictionary]);
+            let (mut out, mut from) = (vec![], dictionary);
+            for (end, flush) in [(dictionary + first, flush), (new, flush), (input.len(), Flush::Finish)] {
+                let mut piece = &input[from..end];
+                while let Some(chunk) = c.next_chunk(&mut piece, flush).unwrap() {
+                    out.extend_from_slice(chunk);
+                }
+                from = end;
+            }
+            out
+        };
+        let packed = pack(&mut used);
+        assert!(packed == pack(&mut StreamCompressor::new(ALONE + PASSES, Format::Raw).unwrap()), "stream {n}");
+        if flush != Flush::Full {
+            assert!(packed.len() < first + second + 500, "stream {n}: {} bytes for {first} + {second}", packed.len());
+        }
+        // For the decoder, the dictionary is a stored block in front.
+        let len = dictionary as u16;
+        let mut all = [&[0][..], &len.to_le_bytes(), &(!len).to_le_bytes(), &input[..dictionary]].concat();
+        all.extend(&packed);
+        let mut back = vec![0; input.len()];
+        let done = Decompressor::new().decompress(Format::Raw, &all, &mut back).unwrap();
+        assert_eq!((done.read, done.written), (all.len(), input.len()), "stream {n}");
+        assert!(back == input, "stream {n}");
+    }
+}
+
+/// Matches with all 258 bytes get short codes, also if the last group of a region has only one or two of them: the first pass has to see
+/// them, too.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn runs_of_one_byte() {
+    let mut c = Compressor::new(ALONE + PASSES).unwrap();
+    for groups in [0, 1, 2, 5, 12] {
+        for rest in (260..520).step_by(11) {
+            let n = groups * ways::GROUP + rest;
+            let packed = c.compress_to_vec(Format::Raw, &vec![7; n]).len();
+            assert!(packed < 25 + n / 1000, "{packed} bytes for {n}");
+        }
+    }
+}
+
 /// A match goes back to the beginning of the stream at most, even if the window still has the same bytes in front of that, from
 /// another stream. Steps for them would be missing for other matches of the chunk.
 #[test]
@@ -522,29 +582,31 @@ fn operations<S: Simd>(cpu: S, r: &mut Random) -> Vec<u8> {
         out.extend(same.to_le_bytes());
         out.extend(cpu.same_32(b[i..].first_chunk().unwrap(), b[2 * i..].first_chunk().unwrap()).to_le_bytes());
     }
-    // Rows of 16 numbers with 16 bits, and sets of four with 32
+    // Rows of 16 numbers with 16 bits
     let lanes = |x: [S::V; 2]| -> [u16; 16] {
         core::array::from_fn(|k| {
             let others = core::array::from_fn(|i| if i == k { 0 } else { u16::MAX });
             cpu.least_16([0, 1].map(|half| cpu.plus_16(x[half], cpu.row_16(&others, half))))
         })
     };
-    let (mut row, mut set) = ([cpu.all(0); 2], [0u32; 4]);
+    let mut row = [cpu.all(0); 2];
     for i in 0..64 {
         let part = |list: &[u16; CHUNK + 64], half| cpu.row_16(list[i..].first_chunk().unwrap(), half);
         row = cpu.pushed_16(row, cpu.one_16(numbers[i]));
         let new = [0, 1].map(|half| cpu.plus_16(part(&numbers, half), part(&others, half)));
         let prices = cpu.prices(&table, small[i..].first_chunk().unwrap());
         out.extend([row, new, prices].into_iter().flat_map(lanes).flat_map(|x| x.to_le_bytes()));
-        // Some new numbers are above the last ones by a little, and others by a lot. Some are the same, or at the border.
-        let new = match i % 8 {
-            0 => set[i / 8 % 4],
-            1 => set[0].wrapping_add((1 << 15) + i as u32 % 3 - 1),
-            _ => set[1].wrapping_add((numbers[i] as u32) << (i % 3 * 8)),
-        };
-        out.extend(cpu.push(&mut set, new).to_le_bytes());
-        out.extend(set.iter().flat_map(|x| x.to_le_bytes()));
     }
+    // Three sets with a few different strings. Neighbours share them, and some entries come a second time. The others are near the last
+    // ones, or as far away as 16 bits allow, or farther.
+    let (mut sets, mut first) = (zeroed::<rows::Table>().unwrap(), u32::MAX - (1 << 16));
+    for i in 0..400 {
+        let at = i - (i % 8 == 7) as usize;
+        let hash = core::array::from_fn(|k| (numbers[at + k] as u32 % 3) << 17 | (numbers[at + k] as u32 / 3 % 3));
+        first = first.wrapping_add([4, 4, 1 << 15, 4, 65_535, 3, 1 << 20, 0][i % 8]);
+        out.extend(cpu.push(&mut sets, 17, &hash, first).iter().flat_map(|x| x.to_le_bytes()));
+    }
+    out.extend(sets[..3].iter().flatten().flat_map(|x| x.to_le_bytes()));
     let table: [[u8; 16]; 8] = core::array::from_fn(|i| core::array::from_fn(|j| (i * 77 + j * 11) as u8));
     for at in (0..320).step_by(S::N) {
         cpu.store(&mut to, at, cpu.look_up(table.each_ref().map(|part| cpu.table(part)), cpu.load(&a, at)));

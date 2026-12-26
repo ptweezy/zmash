@@ -141,9 +141,9 @@ impl From<NoSpace> for CompressError {
 /// Compresses any number of buffers with one level.
 ///
 /// It gets its memory when it first needs it, and keeps it for the next buffers. That is up to 1.1 MB at levels 1 to 3, and 1.4 MB at
-/// levels 4 to 8. If no input has more than 512 bytes (128 at level 1), it's 0.2 MB. Level 9 asks the system for 21 MB at once, but only
-/// uses 0.4 MB of them and 110 to 160 bytes for each one of the input, up to 15 MB. Level 10 asks for 56 MB, and uses 0.5 MB and 20 to 100
-/// bytes for each one of the input. All but these 21 or 56 MB wait for the next compressor when this one is gone, until
+/// levels 4 to 8. If no input has more than 512 bytes (128 at level 1), it's 0.2 MB. Level 9 asks the system for 12 MB at once, but only
+/// uses 0.3 MB of them and 40 to 100 bytes for each one of the input, up to 5.6 MB. Level 10 asks for 56 MB, and uses 0.5 MB and 20 to 100
+/// bytes for each one of the input. All but these 12 or 56 MB wait for the next compressor when this one is gone, until
 /// [`free_unused_memory`] gives them back. So up to level 8, a new one for each buffer is as fast as one for all of them. At level 10, it
 /// takes about 0.05 ms more.
 #[repr(C)] // What comes first needs less code.
@@ -498,6 +498,12 @@ impl Compressor {
             self.ready *= 2;
         }
         debug_assert!(!(small & self.long), "It has to give the stream back first.");
+        // The tables of level 9 get larger once, and then they have to see everything again.
+        let level = if cfg!(test) { self.level % ALONE } else { self.level };
+        let before = base.wrapping_sub(self.start).wrapping_add(from);
+        if level == PASSES && (middle::LARGE - 1).wrapping_sub(before) < new {
+            seen = GONE;
+        }
         loop {
             let from = segment.from;
             if from != 0 && (matches!(seen, GONE | NOBODY) || small != (seen == SMALL)) {

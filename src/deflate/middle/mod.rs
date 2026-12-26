@@ -40,7 +40,7 @@ use super::tables::*;
 use crate::common::*;
 use find::Found;
 use long::Longs;
-pub(crate) use passes::{Passes, compress as passes};
+pub(crate) use passes::{LARGE, Passes, compress as passes};
 use path::Path;
 use price::Prices;
 pub(crate) use simd::Cpu;

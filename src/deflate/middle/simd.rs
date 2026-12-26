@@ -3,6 +3,7 @@
 //! So each step of the middle levels is written only once, and doesn't depend on what the compiler makes of its loops.
 use super::find::{Bytes, Fours, List, PIECE};
 use super::path::{Column, Turned};
+use super::rows::{PLACE, SETS, Table};
 use super::{CHUNK, LANES, Row};
 #[allow(unused_imports)]
 use super::{no_unrolling, offset_symbol};
@@ -253,9 +254,11 @@ pub(super) trait Simd: Copy + Into<Cpu> {
     /// `a + b`, but at most 65535
     fn plus_16(self, a: Self::V, b: Self::V) -> Self::V;
 
-    /// Puts a number in front of the first three of a set, and the last one gets lost. Returns the least of the differences to all four
-    /// that were there - 1, or 65535 for more.
-    fn push(self, set: &mut [u32; 4], new: u32) -> u16;
+    /// Puts the entries of four neighbours into their sets, one after the other: each in front of the first three, and the last one gets
+    /// lost. Returns the least of the differences to all four that were there - 1, or 65535 for more, or if the same entry was there.
+    /// Without its upper [`PLACE`] bits, a hash value is an entry, with the position added. The upper bits, moved down so far, say which
+    /// set it is.
+    fn push(self, table: &mut Table, down: u32, hash: &[u32; 4], first: u32) -> [u16; 4];
     /// Prices from a table for 16 numbers below 32, times 16. There are 16 numbers of 16 bits in one register, or in two.
     fn prices(self, table: &[u8; 32], x: &[u8; 16]) -> [Self::V; 2];
     /// One number of 16 bits. The others are 0 or the same.
@@ -288,6 +291,14 @@ fn bytes_part<const M: usize>(bytes: &Bytes, at: usize) -> &[u8; M] {
 fn bytes_part_mut<const M: usize>(bytes: &mut Bytes, at: usize) -> &mut [u8; M] {
     const { assert!(M <= 32) };
     bytes[at % (2 * PIECE)..].first_chunk_mut().unwrap()
+}
+
+/// Where a string with a hash value belongs
+#[inline(always)]
+pub(super) fn set_of(table: &mut Table, down: u32, hash: u32) -> &mut [u32; 4] {
+    // Without `hidden`, the compiler would calculate this for four of them in a vector, and then get them out one by one, which takes
+    // Intel's CPUs longer.
+    &mut table[(crate::cpu::hidden(hash) >> down) as usize % (64 << SETS)]
 }
 
 /// Implements [`Simd`] with functions for the CPUs that a type stands for.
@@ -327,12 +338,11 @@ mod avx2 {
     fn both(x: [i8; 16]) -> V {
         two(&x, &x)
     }
-    /// How much more the new number is than each of the old ones, minus 1, or 65535 for more
+    /// The lesser one of the numbers 0 and 2 of each, and then of the numbers 1 and 3
     #[inline]
     #[target_feature(enable = "avx2")]
-    fn distances(old: __m128i, new: __m128i) -> __m128i {
-        let all = _mm_sub_epi32(_mm_add_epi32(new, _mm_set1_epi32(-1)), old);
-        _mm_min_epu32(all, _mm_set1_epi32(0xffff))
+    fn lesser(a: __m128i, b: __m128i) -> __m128i {
+        _mm_min_epu32(_mm_unpacklo_epi32(a, b), _mm_unpackhi_epi32(a, b))
     }
 
     // Most instructions work on each half of a register alone. So numbers that are far apart come together in the right order,
@@ -457,11 +467,26 @@ mod avx2 {
     fn mixed(a: V, b: V) -> [V; 2] { [_mm256_unpacklo_epi8(a, b), _mm256_unpackhi_epi8(a, b)] }
     fn row_16(from: &[u16; 16], _part: usize) -> V { load256(from) }
     fn plus_16(a: V, b: V) -> V { _mm256_adds_epu16(a, b) }
-    fn push(set: &mut [u32; 4], new: u32) -> u16 {
-        let (old, new) = (load128(set), _mm_cvtsi32_si128(new as i32));
-        store128(set, _mm_or_si128(_mm_slli_si128::<4>(old), new));
-        let by = distances(old, _mm_shuffle_epi32::<0>(new));
-        _mm_cvtsi128_si32(_mm_minpos_epu16(_mm_packus_epi32(by, by))) as u16
+    fn push(table: &mut Table, down: u32, hash: &[u32; 4], first: u32) -> [u16; 4] {
+        let places = _mm_add_epi32(_mm_set1_epi32(first as i32), _mm_setr_epi32(0, 1, 2, 3));
+        let new = _mm_add_epi32(_mm_slli_epi32::<{ PLACE as i32 }>(load128(hash)), places);
+        let new = [
+            _mm_shuffle_epi32::<0>(new),
+            _mm_shuffle_epi32::<0x55>(new),
+            _mm_shuffle_epi32::<0xaa>(new),
+            _mm_shuffle_epi32::<0xff>(new),
+        ];
+        let mut by = new;
+        for k in 0..4 {
+            let set = set_of(table, down, hash[k]);
+            let old = load128(set);
+            store128(set, _mm_alignr_epi8::<12>(old, new[k]));
+            by[k] = _mm_sub_epi32(new[k], old);
+        }
+        let (a, b) = (lesser(by[0], by[1]), lesser(by[2], by[3]));
+        let least = _mm_add_epi32(_mm_min_epu32(_mm_unpacklo_epi64(a, b), _mm_unpackhi_epi64(a, b)), _mm_set1_epi32(-1));
+        let least = _mm_cvtsi128_si64(_mm_packus_epi32(_mm_min_epu32(least, _mm_set1_epi32(0xffff)), least));
+        core::array::from_fn(|k| (least >> (16 * k)) as u16)
     }
     fn prices(table: &[u8; 32], x: &[u8; 16]) -> [V; 2] {
         let (table, x) = (table.as_chunks::<16>().0, load128(x));
@@ -509,13 +534,6 @@ mod neon {
     fn weights() -> uint8x16_t {
         vreinterpretq_u8_u64(vdupq_n_u64(0x8040_2010_0804_0201))
     }
-    /// How much more the new number is than each of the old ones, minus 1, or 65535 for more
-    #[inline]
-    #[target_feature(enable = "neon")]
-    fn distances(old: uint32x4_t, new: uint32x4_t) -> uint16x4_t {
-        vqmovn_u32(vaddq_u32(new, vmvnq_u32(old)))
-    }
-
     implement! { Neon = "neon", 16, V;
     fn load(from: &List<u8>, at: usize) -> V { load128::<[u8; 16]>(part(from, at)) }
     fn store(to: &mut List<u8>, at: usize, v: V) { store128::<[u8; 16]>(part_mut(to, at), v) }
@@ -613,10 +631,21 @@ mod neon {
     fn mixed(x: V, y: V) -> [V; 2] { [vzip1q_u8(x, y), vzip2q_u8(x, y)] }
     fn row_16(from: &[u16; 16], part: usize) -> V { load128(&from.as_chunks::<8>().0[part % 2]) }
     fn plus_16(x: V, y: V) -> V { self::b(vqaddq_u16(u(x), u(y))) }
-    fn push(set: &mut [u32; 4], new: u32) -> u16 {
-        let (old, new) = (load128_32(set), vdupq_n_u32(new));
-        store128_32(set, vextq_u32::<3>(new, old));
-        vminv_u16(distances(old, new))
+    fn push(table: &mut Table, down: u32, hash: &[u32; 4], first: u32) -> [u16; 4] {
+        let places = vaddq_u32(vdupq_n_u32(first), load128_32(&[0, 1, 2, 3]));
+        let new = vaddq_u32(vshlq_n_u32::<{ PLACE as i32 }>(load128_32(hash)), places);
+        let new = [vdupq_laneq_u32::<0>(new), vdupq_laneq_u32::<1>(new), vdupq_laneq_u32::<2>(new), vdupq_laneq_u32::<3>(new)];
+        let mut by = new;
+        for k in 0..4 {
+            let set = set_of(table, down, hash[k]);
+            let old = load128_32(set);
+            store128_32(set, vextq_u32::<3>(new[k], old));
+            by[k] = vsubq_u32(new[k], old);
+        }
+        let mut least = [0; 4];
+        let all = vpminq_u32(vpminq_u32(by[0], by[1]), vpminq_u32(by[2], by[3]));
+        store64_16(&mut least, vqmovn_u32(vsubq_u32(all, vdupq_n_u32(1))));
+        least
     }
     fn prices(table: &[u8; 32], x: &[u8; 16]) -> [V; 2] {
         let x = vqtbl2q_u8(load256(table), load128(x));
@@ -843,11 +872,15 @@ pub(super) mod loops {
         fn plus_16(self, a: V, b: V) -> V {
             each_16(|i| get(&a, i).saturating_add(get(&b, i)))
         }
-        fn push(self, set: &mut [u32; 4], new: u32) -> u16 {
-            let [a, b, c, d] = *set;
-            let by = [a, b, c, d].map(|old| new.wrapping_sub(old).wrapping_sub(1).min(0xffff) as u16);
-            *set = [new, a, b, c];
-            by.into_iter().min().unwrap()
+        fn push(self, table: &mut Table, down: u32, hash: &[u32; 4], first: u32) -> [u16; 4] {
+            core::array::from_fn(|k| {
+                let new = (hash[k] << PLACE).wrapping_add(first).wrapping_add(k as u32);
+                let set = set_of(table, down, hash[k]);
+                let [a, b, c, d] = *set;
+                *set = [new, a, b, c];
+                let least = [a, b, c, d].map(|old| new.wrapping_sub(old)).into_iter().min().unwrap();
+                least.wrapping_sub(1).min(0xffff) as u16
+            })
         }
         fn prices(self, table: &[u8; 32], x: &[u8; 16]) -> [V; 2] {
             pair(|i| table[x[i] as usize % 32] as u16 * 16)

@@ -6,7 +6,7 @@
 //!    through half of each, to see which symbols come. The last pass goes forwards. Its prices come from the symbols of the groups around,
 //!    above all of the next few, and it knows what it costs to go on behind each group.
 //! 3. The last pass gives its matches to the stream, which makes blocks of them.
-use super::rows::{FRONT, LONGEST, REGION, Rows, SETS};
+use super::rows::{FRONT, LONGEST, REGION, Rows};
 use super::simd::*;
 use super::ways::{self, BEHIND, GROUP, LITERAL, PLACES};
 use super::*;
@@ -17,13 +17,16 @@ use crate::deflate::tokens::{LENGTHS, OFFSETS};
 use crate::mem::Heap;
 #[cfg(test)]
 use crate::mem::{Junk, spoil};
+use core::mem::offset_of;
 
 /// How often it looks for the cheapest way
 const PASSES: usize = 2;
 const GROUPS: usize = REGION / GROUP;
+/// With so many bytes, a stream gets large tables.
+pub(crate) const LARGE: usize = 1 << 14;
 /// Messages with fewer bytes than this get the prices of the static codes, because nearly all of them become blocks with these.
 const SHORT: usize = 128;
-/// What each symbol adds to its count. It is much more than what [`guess`](Passes::guess) says, so that this doesn't matter for long.
+/// What each symbol adds to its count. With each group, a count gets smaller by an eighth, so it needs some bits for fractions.
 const ONE: u32 = 256;
 type Counts = [u32; 512];
 /// A group has at most a third as many matches.
@@ -43,10 +46,12 @@ zeroable! {
         passes: usize,
         /// The number of the first position in [`Rows::bytes`], which are [`FRONT`] more than those of the region. It may go around.
         first: u32,
+        /// The smallest tables have 64 * 2^bits sets.
+        bits: u32,
         /// The matches of a group
         matches: Matches<[u32; 3 * LIST]>,
-        /// How many bytes the first step from each position has, or 1 for a literal
-        pub(super) steps: [u16; REGION],
+        /// How many bytes the step from each position of a group has, or 1 for a literal
+        pub(super) steps: [u16; GROUP],
         /// What it costs from there on up to the end of the region, with a [`LITERAL`]
         pub(super) costs: [u16; PLACES],
         pub(super) rows: Rows,
@@ -55,27 +60,36 @@ zeroable! {
     }
 }
 
+// On the heap, a structure of this size begins where a page of memory does. So in 64-bit programs, these lists do that, too.
+const _: () =
+    assert!(size_of::<usize>() < 8 || offset_of!(Passes, steps) % 4096 == 0 && offset_of!(Passes, rows) % 4096 == 0);
+
 simd! {
     pub(crate) fn compress(cpu, work: &mut Passes, stream: &mut Stream) -> Result<(), NoSpace> {
         let Segment { input, mut from, closed, known, .. } = stream.segment;
         // The finder for long matches never takes over: it would give text back, and the next region would begin there.
         (stream.price, stream.least) = (300, u32::MAX);
-        let mut bits = SETS;
         if from == 0 {
             work.guess(input);
             work.first = WINDOW_SIZE as u32 + 1;
-            if closed && input.len() <= 1 << 16 {
-                // Smaller tables save more time than what they miss is worth. With 64 KB, it's half of all sets.
-                bits = ((input.len() - (input.len() >> 16)) as u32 | 128).ilog2() - 1;
-            }
+            // Smaller tables save more time and memory than what they miss is worth. With 64 KB, it's half of all sets. A stream begins with
+            // the ones for 4 KB, until there is so much that all of it gets into larger ones.
+            let len = if closed {
+                input.len()
+            } else if known || input.len() >= LARGE {
+                1 << 17
+            } else {
+                4096
+            };
+            work.bits = ((len - (len >> 16)) as u32 | 512).ilog2().min(16) - 9;
         }
         loop {
-            let size = prof!(search, work.rows.find(&mut work.first, bits, cpu, input, from, known));
+            let size = prof!(search, work.rows.find(&mut work.first, work.bits, cpu, input, from, known));
             if !known {
                 work.matches.base = from;
-                work.costs[..size + BEHIND].fill(ways::FAR);
-                work.costs[size] = LITERAL;
-                let table = (from > 0 && size < SHORT).then_some(&stream.constants.table);
+                // What isn't known yet costs as much as the end, which is nothing. So the first pass lets matches go on there.
+                work.costs[..size + 1].fill(LITERAL);
+                work.costs[size + 1..][..BEHIND].fill(ways::FAR);
                 work.passes = PASSES;
                 while work.passes > 0 {
                     let mut i = 0;
@@ -86,7 +100,8 @@ simd! {
                         let last = hidden(work.passes) == 1;
                         let group = (if last { i } else { size.saturating_sub(1) / GROUP - i }) % GROUPS;
                         let start = group * GROUP;
-                        let mut end = size.min(start + GROUP);
+                        // The first pass is only there for the prices, so half of each group is enough. That's all of a shorter one.
+                        let end = size.min(start + if last { GROUP } else { GROUP / 2 });
                         let behind = &mut work.behind[group];
                         let counts = if last {
                             for (behind, counts) in behind.as_chunks_mut::<8>().0.iter_mut().zip(work.counts.as_chunks::<8>().0) {
@@ -95,12 +110,10 @@ simd! {
                             }
                             behind
                         } else {
-                            // The first pass is only there for the prices, so half of each group is enough. Nothing is known yet about
-                            // the positions behind it, so no match goes on there.
-                            end = (start + end).div_ceil(2);
-                            work.costs[end] = LITERAL;
+
                             &work.counts
                         };
+                        let table = (end < SHORT).then_some(&stream.constants.table);
                         prof!(price, ways::set(&mut work.prices, counts, table));
                         prof!(find, ways::find(cpu.into(), work, start, end));
                         at = prof!(walk, work.walk(input, at.max(start), end));
@@ -139,24 +152,18 @@ impl Passes {
         self.rows.after_junk();
     }
 
-    /// Whoever begins with many matches keeps them, even if literals are cheaper. So the first prices come from the number of different
-    /// bytes, and a bit from how often each one comes.
+    /// Guesses how often each symbol comes: of the literals, mostly those that are among the first bytes. If all of them cost the same,
+    /// noise with few symbols would become matches, and its literals would look expensive from then on.
     #[inline(always)]
     fn guess(&mut self, input: &[u8]) {
-        for count in &mut self.counts {
+        let (literals, others) = self.counts.split_at_mut(256);
+        for (literal, other) in literals.iter_mut().zip(others) {
             no_unrolling();
-            *count = 1;
+            (*literal, *other) = (1, 40);
         }
-        let mut some = 0;
-        for &byte in input[..input.len().min(GROUP)].iter().step_by(4) {
+        for &byte in input.iter().take(1024) {
             no_unrolling();
-            let count = &mut self.counts[byte as usize];
-            some += (*count == 1) as u32 * 8;
-            *count = (*count).max(513) + 2;
-        }
-        for count in &mut self.counts[EOB..] {
-            no_unrolling();
-            *count = some;
+            literals[byte as usize] = ONE;
         }
     }
 
@@ -165,33 +172,30 @@ impl Passes {
     #[inline(always)]
     fn walk(&mut self, input: &[u8], mut at: usize, to: usize) -> usize {
         let Passes { rows, steps, counts, matches, .. } = self;
-        // An input begins with prices that are a guess. Its first region forgets faster what comes from them.
-        let shift = if matches.base == 0 { 2 } else { 3 };
         for count in counts.iter_mut() {
             no_unrolling();
-            *count -= *count >> shift;
+            *count -= *count >> 3;
         }
         matches.count = 0;
         while at < to {
             no_unrolling();
             let (here, place) = (matches.base + at, at % REGION);
-            let (mut symbol, mut len) = (rows.bytes[FRONT + place] as usize, steps[place] as usize);
+            let (mut symbol, mut len) = (rows.bytes[FRONT + place] as usize, steps[at % GROUP] as usize);
             if len > 1 {
                 // All longer ones have the same row.
                 let row = (len - 1).min(LONGEST);
                 let by = rows.near[row][WINDOW_SIZE + place] as usize + 1;
-                let offset = &mut rows.symbols_at(place)[row.wrapping_sub(2) % 16];
+                let offset = rows.symbols_at(place)[row.wrapping_sub(2) % 16];
                 // Now and then, two strings have the same hash value, or one has that of an empty entry. One that is too far away never
                 // comes here, because of its price, but this doesn't have to rely on that.
                 if by <= here && by <= WINDOW_SIZE && equal(input, here + len, here, by) == len {
                     symbol = LENGTHS + slot(len.wrapping_sub(MIN_MATCH)).0;
-                    counts[(OFFSETS + *offset as usize) % 512] += ONE;
+                    counts[(OFFSETS + offset as usize) % 512] += ONE;
                     matches.count += 1;
                     let i = matches.count % LIST;
                     let [starts, ends, offsets] = matches.parts::<LIST>();
                     (starts[i], ends[i], offsets[i]) = (at as u32, (at + len) as u32, by as u32);
                 } else {
-                    *offset = 31;
                     len = 1;
                 }
             }
