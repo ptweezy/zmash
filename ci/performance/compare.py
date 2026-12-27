@@ -24,6 +24,7 @@ FIRST_LOOK, SECOND_LOOK, LEAST = range(1, 9), range(9, 21), 4
 # How much more time is too much, for all files of a case together and for one of them, in the first look and in the second.
 SEEMS_SLOWER, SLOWER = (0.02, 0.05), (0.03, 0.06)
 SURE = 3  # In the second look, it also has to be so many times its standard error.
+MOMENT = 0.4  # ns for each message: less than that is about one cycle, and never too much.
 SAME_SIZE = 0.001  # so much more output still counts as the same size, like in bench/results.py
 # For ci/referee.py, the same limits also say what is faster, and so much more or less time counts if it is the average of so many cases.
 # Otherwise, one gain could hide a small loss everywhere else.
@@ -332,10 +333,15 @@ class Result:
     def files(self):
         return {file: Time(p[file].longer for p in self.processes) for file in self.processes[0]}
 
+    def moment(self, time):
+        """How many ns more the new version takes for each message. Without end for whole files."""
+        size, files = re.search(r"-s ([1-9]\d*)", self.run.options), self.processes[0].values()
+        return time.more * sum(f.best["old"] for f in files) / sum(f.bytes for f in files) * int(size[1]) if size else math.copysign(math.inf, time.more)
+
     def slower(self, limits, sure=0, sign=1):
         """What takes too much time: [(text, Time, limit)], with everything together, or if that is fine, with single files. With the sign -1,
         what takes so much less"""
-        too_much = lambda time, limit: sign * time.more > max(limit, sure * time.error)
+        too_much = lambda time, limit: sign * time.more > max(limit, sure * time.error) and sign * self.moment(time) > MOMENT
         if too_much(time := self.time(), limits[0]):
             return [("", time, limits[0])]
         return [(f", {file}", time, limits[1]) for file, time in self.files().items() if too_much(time, limits[1])]

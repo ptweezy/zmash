@@ -53,6 +53,8 @@ changed, it says so and is done.
 - **What seems slower is measured again**, with 12 new processes and orders: everything over 2%, and every file over 5%. The job
   only fails if the second look, taken alone, has more than 3% (6% for a file), and that is also more than three times its
   standard error.
+- **One cycle doesn't count.** Level 0 takes about 15 cycles for 64 bytes, so a single one is already 7%. What is less than 0.4 ns
+  for each message never fails.
 
 ## What it can see, and what it can't
 

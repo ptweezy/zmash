@@ -21,10 +21,10 @@ class Folder(unittest.TestCase):
         self.at = Path(temporary.name)
 
 
-def timed(longer=lambda case, file, process: 1, sizes=(1000, 1000), code=("a", "b")):
+def timed(longer=lambda case, file, process: 1, sizes=(1000, 1000), code=("a", "b"), ns=1):
     """What compare.py starts, with made-up results. `longer` says how many times as long the new version takes, and every process adds its
     own noise to that. `sizes` are those of the output, or a function that says them for a case and a file, and `code` is the machine code,
-    of the new version and the old one."""
+    of the new version and the old one. The old one takes `ns` for each byte."""
     chance = random.Random(1)
 
     def bench(run, seconds, process, to):
@@ -33,7 +33,7 @@ def timed(longer=lambda case, file, process: 1, sizes=(1000, 1000), code=("a", "
             every = chance.gauss(0, 0.005)
             times = {f: math.log(longer(case, f, process)) + every + chance.gauss(0, 0.005) for f in "abcd"}
             made = lambda f: dict(zip(("new", "old"), sizes(case, f) if callable(sizes) else sizes))
-            out[case] = {f: compare.File(t, 10**6, {"new": math.exp(t) * 1e6, "old": 1e6}, made(f)) for f, t in times.items()}
+            out[case] = {f: compare.File(t, 10**6, {"new": math.exp(t) * ns * 1e6, "old": ns * 1e6}, made(f)) for f, t in times.items()}
         return out
 
     return {
@@ -96,6 +96,12 @@ class Compare(Folder):
 
     def test_a_little(self):
         self.assertEqual(self.compare(lambda *_: 1.015)[0], 0)
+
+    def test_one_cycle(self):
+        # 8% are 0.26 ns with 64 bytes, and 4 ns with 1 KB.
+        for case, worse in (("Level 1, 64 bytes", 0), ("Level 1, 1 KB", 1)):
+            code, text = self.compare(lambda name, file, process: 1.08 if name == case else 1, ns=0.05)
+            self.assertEqual((code, text.count("**slower**")), (worse, worse), text)
 
     def test_faster(self):
         code, text = self.compare(lambda *_: 0.9)
