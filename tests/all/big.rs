@@ -265,10 +265,12 @@ fn fill_pages(r: &mut Rng, s: &mut Stream, c: &Codes) {
         (c.litlen.len[m.len_sym] + c.offset.len[m.offset_sym] + extra) as usize
     };
     let missing = PAGE - s.out.len() % PAGE;
-    for pages in 0.. {
+    // The rest of this page can be too small, but not a whole one more.
+    for pages in 0..2 {
         let missing_bits = (pages + 1) * 8 * PAGE - s.pos() as usize % (8 * PAGE);
-        // This many long matches, one of any length, and literals of 9 and of 8 bits
-        for k in 0..300 {
+        // This many long matches, one of any length, and literals of 9 and of 8 bits. With only 300 long ones, one in 276 pairs of sizes
+        // has no end.
+        for k in 0..600 {
             for len in 3..=258 {
                 let m = Match::new(len, 1);
                 let Some(rest) = missing_bits.checked_sub(k * bits(long) + bits(m)) else { continue };
@@ -284,6 +286,7 @@ fn fill_pages(r: &mut Rng, s: &mut Stream, c: &Codes) {
             }
         }
     }
+    panic!("no end for {missing} bytes, position {}", s.pos());
 }
 
 /// A unit that becomes much smaller, so that the output of 4 GB fits into the memory of small computers. Most of it are long
