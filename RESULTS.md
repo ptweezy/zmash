@@ -570,7 +570,7 @@ Speeding up DNA research is why this library exists. These tests have 4 MiB of e
 
 BAM files, and some FASTQ files, such as those from bgzip, consist of blocks with up to 64 KB of data, each compressed on its own. Here, each block has 65,280 bytes, the most that samtools and bgzip put into one. Other FASTQ files are compressed in one piece. All of them also have checksums, which aren't part of these tests.
 
-Each cell has the speed of zmash on one core, in MB of uncompressed data per second, and in brackets how many times as fast that is as the fastest other library. The others are ISA-L, zlib-ng, zlib, libdeflate, and "libdeflate + PRs", which is libdeflate with [other open pull requests](docs/design.md#where-it-stands) that make it faster. For compression, a level of theirs only counts if its output is as small, or at most 0.1% larger. **Bold** is a loss of more than 3%.
+Each cell has the speed of zmash on one core, in MB of uncompressed data per second, and in brackets how many times as fast that is as the fastest other library. The others are ISA-L, zlib-ng, zlib and "libdeflate + PRs", which is the newest source of libdeflate with [all open pull requests](docs/design.md#where-it-stands) that make it faster. For compression, a level of theirs only counts if its output is as small, or at most 0.1% larger. **Bold** is a loss of more than 3%.
 
 Decompression, in blocks and in one piece, of what zlib -6 and libdeflate -6 have made:
 

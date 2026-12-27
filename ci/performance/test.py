@@ -485,7 +485,7 @@ class Setup(Folder):
     of libdeflate and ISA-L, or "corpus"."""
 
     GIT = """#!/bin/bash
-[ "$1" != init ] || { mkdir -p "$3/.git/info" "$3/lib/x86"; exec touch "$3/lib/x86/cpu_features.h"; }
+[ "$1" != init ] || exec mkdir -p "$3/.git/info"
 if [ "$1" != -C ]; then # Only the pull requests are merged in this way.
 	[ "$1" != merge ] || [ "$BAD" = merge ] || awk -v name="${PWD##*/}" '$2 == name && $3 ~ /^http/ { print $4 }' "${0%/*}/../bench/setup.sh" >version
 	[ "$1" != rev-parse ] || cat version

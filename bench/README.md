@@ -11,7 +11,7 @@ cd ~/bench-data/libraries/out
 python3 PATH_TO_THIS_FOLDER/quick.py results.tsv
 ```
 
-`setup.sh DIR [NAMES]` downloads the test data and the other libraries' sources, and builds them. Without names, it takes zlib, zlib-ng, ISA-L, libslz, and libdeflate in two versions: its newest source, and its main branch with other open pull requests that make it faster. `all` takes everybody, and `NEWEST=1` in the environment the newest version of each. If something can't be downloaded or built, it says so at the end and fails. With `all`, only the test data has to be complete, because no machine can build every library. It needs Git, Python 3, CMake, Make, GCC and Clang, and on x86 also NASM. The other scripts look for all of this in `~/bench-data`, or in the folder that `BENCH_DATA` names.
+`setup.sh DIR [NAMES]` downloads the test data and the other libraries' sources, and builds them. Without names, it takes zlib, zlib-ng, ISA-L, libslz, and libdeflate in two versions: its newest source, and the same with all open pull requests that make it faster. `all` takes everybody, and `NEWEST=1` in the environment the newest version of each. If something can't be downloaded or built, it says so at the end and fails. With `all`, only the test data has to be complete, because no machine can build every library. It needs Git, Python 3, CMake, Make, GCC and Clang, and on x86 also NASM. The other scripts look for all of this in `~/bench-data`, or in the folder that `BENCH_DATA` names.
 
 Where others use the same machine, or where the tests should run on other ones, these variables tell the scripts how:
 

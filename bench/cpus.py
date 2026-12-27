@@ -604,13 +604,11 @@ def grid(data, theme):
 
 # How each library looks in the charts of all levels: color, shape
 LOOKS = {"libdeflate+PRs": ("second", "circle"), "isa-l": ("third", "triangle"), "zlib-ng": ("other", "diamond"), "zlib": ("other", "square"),
-         "libdeflate": ("second", "ring"), "ect": ("other", "circle"), "zopfli": ("other", "circle"), "libslz": ("other", "circle")}  # fmt: skip
+         "ect": ("other", "circle"), "zopfli": ("other", "circle"), "libslz": ("other", "circle")}  # fmt: skip
 
 
 def mark(shape, x, y, color, theme, r=4.5):
     look = f'fill="{color}" stroke="{theme["back"]}" stroke-width="1.5"'
-    if shape == "ring":
-        return f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r - 0.5}" fill="{theme["back"]}" stroke="{color}" stroke-width="2"/>'
     if shape == "circle":
         return f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r}" {look}/>'
     a = r + 1
@@ -683,7 +681,7 @@ def level_chart(them, speeds, theme, away):
                 g.append(text(x - 10, y + 5 + (0 if not near else -4 if lib == "ect" else 5), called(lib), "end", "soft"))
             elif lib == "libdeflate+PRs" and l >= 10:  # They are almost above each other
                 g.append(text(x - 9, y + 4 + (l - 11) * 4, str(l), "end", "soft"))
-            elif lib != "libdeflate" and not (lib == "libdeflate+PRs" and l == 8):  # as small as level 9
+            elif not (lib == "libdeflate+PRs" and l == 8):  # as small as level 9
                 above = lib == "libdeflate+PRs" and l < 9 or lib == top and l == 1  # where fewer other lines are
                 g.append(text(x, y + (-9 if above else 18), str(l), "middle", "soft"))
     own = sorted(by[US])
@@ -712,12 +710,12 @@ def panel(i, name, about, parts):
     return f'<g transform="translate({i % 2 * W} {HEAD + i // 2 * H})">{"".join(parts)}</g>'
 
 
-def legend(theme, newest, note, away):
+def legend(theme, note, away):
     """What is above all charts: the libraries, and a note"""
     x, out = LEFT, []
-    for lib in (US, "libdeflate+PRs", "libdeflate", "isa-l", "zlib-ng", "zlib"):
+    for lib in (US, "libdeflate+PRs", "isa-l", "zlib-ng", "zlib"):
         color, shape = LOOKS.get(lib, ("us", "circle"))
-        words = called(lib) if lib != "libdeflate" else newest
+        words = called(lib)
         out += [mark(shape, x + 6, 20, theme[color], theme, 5), text(x + 18, 25, words, kind="bold" if lib == US else "")]
         x += 44 + 7.4 * len(words)
     size = lambda r: f"{min(r):.2f}" if f"{min(r):.2f}" == f"{max(r):.2f}" else f"{min(r):.2f} to {max(r):.2f}"
@@ -735,7 +733,7 @@ def level_lines(data, theme, which):
         name, design, kind, _ = CPUS[c]
         parts = boxes(OUTPUT, [(str(l), beside(data[c], "c", 0, l)[0]) for l in LEVELS], theme) + level_chart(data[c]["c", 0], speeds, theme, away)
         charts.append(panel(i, name, ", ".join(w for w in (design, kind) if w not in name), parts))
-    head = legend(theme, "libdeflate, newest source, level 1", "Left of the charts", away)
+    head = legend(theme, "Left of the charts", away)
     return svg(2 * W, HEAD + (len(which) + 1) // 2 * H, "Speed and size of the output of every level, zmash beside other libraries", theme, head + charts)
 
 
@@ -755,7 +753,7 @@ def average_lines(data, theme):
     charts = [panel(0, f"Compression, average of {len(data)} CPUs", "files of 1 MB", parts)]
     parts = boxes("Size, and times as fast as the best other library:", [(SIZES[s], factor("d", s, None)) for s in sizes], theme)
     charts.append(panel(1, f"Decompression, average of {len(data)} CPUs", "streams of zlib -6", parts + size_chart({s: numbers("d", s) for s in sizes}, theme)))
-    return svg(2 * W, HEAD + H, AVERAGE, theme, legend(theme, "libdeflate, newest source", "Left of the first chart", away) + charts)
+    return svg(2 * W, HEAD + H, AVERAGE, theme, legend(theme, "Left of the first chart", away) + charts)
 
 
 AVERAGE = "Average of all CPUs: speed and ratio of every level, and speed of decompression for each size, of zmash and other libraries"

@@ -16,10 +16,10 @@ names=${*:-zlib libdeflate libdeflateprs isal zlibng slz}
 
 # All of them are at the newest state that there is, released or not. For some, that isn't the newest commit of the main branch:
 # libdeflate is its branch dev, which is pull request 511 by its author: faster decompression.
-# libdeflate-prs is libdeflate's main branch, the first commit here, with four other open pull requests: 501 is about level 1 and about
-# small blocks at all levels, and has 478 in it. 488 is about decompression, and changes the same code as 511. 486 is about levels 10 to
-# 12, and 504 about tiny blocks.
-requests='01c8a30f8263d01ba628f8a095a4e18b7895d5b9 c1e6052572c0601e51510c8d6f24158055b84a0e 837f4660e8568fba8ee213b67627d23daa557962 caec1abc1ba055940e928122fb7d99360f7c1544 1ebc13114e8083d81f89303bed9632c6a7ce2d7f' # 501 488 486 504
+# libdeflate-prs is that branch, the first commit here, with all other open pull requests that make it faster: 501 is about level 1 and
+# about small blocks at all levels, and has 478 in it. 486 is about levels 10 to 12, 504 about tiny blocks, 505 about small inputs, 509
+# about levels 5 to 9, and 488 about decompression on Macs. 488 and 511 change the same code, see libdeflate-488.patch.
+requests='e1d78fd01f65b0868bdeac5e41a2e2676c747fc2 c1e6052572c0601e51510c8d6f24158055b84a0e caec1abc1ba055940e928122fb7d99360f7c1544 1ebc13114e8083d81f89303bed9632c6a7ce2d7f aa205d3a7f2cfea6c79bf066a0e388b1b955e43c 64e317d8ba05becb634429d8a15d3c0c95b75fb5 837f4660e8568fba8ee213b67627d23daa557962' # 501 486 504 505 509 488
 # isa-l is the main branch of ISA-L, the first commit here, with pull request 465: faster decompression on 64-bit ARM.
 isal='0ffa80654c81af2b03e9713b044a48ce6db292df b37e9e5a384369a921b043f2bf47d8c64e8122c9' # 465
 # zlib-ng is its pull request 2636, which has 2610, 2612 and 2613 in it: faster decompression.
@@ -28,7 +28,7 @@ isal='0ffa80654c81af2b03e9713b044a48ce6db292df b37e9e5a384369a921b043f2bf47d8c64
 sources='
 zlib           zlib           https://github.com/madler/zlib                     3a4e51569cbdf19726935cd308e69d395d051935
 libdeflate     libdeflate     https://github.com/ebiggers/libdeflate             e1d78fd01f65b0868bdeac5e41a2e2676c747fc2 dev
-libdeflateprs  libdeflate-prs https://github.com/ebiggers/libdeflate             671cd8b558337ff3668731fcec4c354065d5f8e4
+libdeflateprs  libdeflate-prs https://github.com/ebiggers/libdeflate             2ac7e1559c8baf22845a23844e19a4d2c988972c
 isal           isa-l          https://github.com/intel/isa-l                     b4916ccb46bf409da22fe2cc66c74a9c2a5e7235
 zlibng         zlib-ng        https://github.com/zlib-ng/zlib-ng                 60203a58fb449c4dc5ed273a4e687eb59c0aa432 refs/pull/2636/head
 zlibrs         zlib-rs        https://github.com/trifectatechfoundation/zlib-rs  ead6f425b038de4a274cc51efafa9a968c5cc6cd
@@ -77,14 +77,13 @@ merged() { # folder, repository, the commit that has to come out: a version with
 	[ "${1##*/}" != isa-l ] || read -r base more <<<"$isal"
 	(	cd "$1" && git fetch -q "$2" "$base" $more && git -c advice.detachedHead=false checkout -q "$base"
 		export GIT_{AUTHOR,COMMITTER}_{NAME=bench,EMAIL=bench,DATE=2026-12-12T00:00:00Z}
-		# Two of them add a CPU feature in the same place. It gets both, and the second one another bit.
+		# Two of them add a CPU feature in the same place. It gets both.
 		echo 'lib/x86/cpu_features.* merge=union' >.git/info/attributes
 		# Somebody's own settings, such as signatures or hooks, would make other commits.
 		export HOME=/dev/null XDG_CONFIG_HOME=/dev/null GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-		for r in $more; do git merge -q --no-ff -m "Merge $r" "$r" || exit; done
+		for r in $more; do git merge -q --no-ff -X ours -m "Merge $r" "$r" || exit; done
 		if [ "${1##*/}" = libdeflate-prs ]; then
-			f=lib/x86/cpu_features.h; awk '/ MLSD indicates/ {print "/*"} /_MLSD/ {sub("11", "12")} {print}' $f >f && mv f $f
-			git commit -q -a -m "Another bit for the second CPU feature" || exit
+			git apply "$H/libdeflate-488.patch" && git commit -q -a -m "Call the lanes of 488 from the code of 511" || exit
 		fi
 		[ "$(git rev-parse HEAD)" = "$3" ]
 	)

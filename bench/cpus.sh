@@ -50,13 +50,13 @@ t() {
 wants() { [ "$what" = all ] && [ "$1" != files ] && [ "$1" != memory ] && [ "$1" != dna ] || [ "$what" = "$1" ]; }
 if wants compress; then
 	libs=$to/zmash.$X; levels=(-L zmash=1,2,3,4,5,6,7,8,9,10)
-	add libdeflate-prs libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12; add libdeflate libdeflate=1; add isal isa-l=0,1,2,3
+	add libdeflate-prs libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12; add isal isa-l=0,1,2,3
 	add libslz libslz=1; add zlib-ng zlib-ng=1,2,3,6,9; add zlib zlib=6,9
 	t c -m c -r 5 -T 12 "${levels[@]}"
 	t c -m c -r 9 -T 9 -s 64,256,1024,4096 -B 32768 "${levels[@]}"
 fi
 if wants decompress; then
-	libs=$to/zmash.$X; for l in libdeflate-prs libdeflate isal zlib-ng zlib; do add $l; done
+	libs=$to/zmash.$X; for l in libdeflate-prs isal zlib-ng zlib; do add $l; done
 	z=$(find_it zlib) l=$(find_it libdeflate)
 	t d -m d -r 15 -T 5 -S "$z:6"
 	t d -m d -r 15 -T 5 -s 64,256,1024,4096,65536 -B 131072 -S "$z:6,$l:12"
@@ -67,7 +67,7 @@ if wants pieces; then
 	for n in 1024 4096 65536; do t "s$n" -m ds -f gzip -k "$n,65536" -r 15 -T 2 -S "$(find_it zlib):6"; done
 fi
 if wants checksums; then
-	libs=$to/zmash.$X; for l in libdeflate isal zlib-ng zlib crcfast crc32fast dougallj; do add $l; done
+	libs=$to/zmash.$X; for l in libdeflate-prs isal zlib-ng zlib crcfast crc32fast dougallj; do add $l; done
 	t k -m k -r 20 -T 2 -s 64,-64,1024,-1024,65536,0 -B 262144
 fi
 if wants smallest; then
@@ -87,7 +87,7 @@ fi
 if wants dna; then
 	# BAM files, and some FASTQ files, consist of blocks. samtools and bgzip put up to 65280 bytes of data into one. Other FASTQ files are in one piece.
 	data=dna libs=$to/zmash.$X levels=()
-	add libdeflate-prs; add libdeflate; add isal; add zlib-ng zlib-ng=1,2,3,6,9; add zlib zlib=1,6,9
+	add libdeflate-prs; add isal; add zlib-ng zlib-ng=1,2,3,6,9; add zlib zlib=1,6,9
 	z=$(find_it zlib) l=$(find_it libdeflate)
 	t nc -m c -r 5 -T 6 -s 65280 -B 2097152 "${levels[@]}"
 	t nd -m d -r 15 -T 5 -s 65280 -S "$z:6,$l:6"

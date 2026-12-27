@@ -600,7 +600,7 @@ def method(us, about, data, failed, low, high):
     text = f"""{table(["", "CPU", "compilers"], [[MACHINES[m], a[0], ", ".join(a[1])] for m, a in about.items()])}
 - Every library is a shared object with the same small interface. `bench/bench.c` calls them in turns, in another order in each round, and the best time of {low}{f" to {high}" * (high > low)} rounds counts. Everything runs on one core, and no other test or build runs at the same time.
 - The others are compiled for exactly the CPU that they run on (`-march=native`), by gcc or clang, whichever makes them faster. {us} is the C library that everybody gets from `cargo build --release -p {us}-capi`, for any CPU. Only for the tests of plain code, the others are compiled for all CPUs, too.
-- libdeflate is its newest source, with the faster decompression of its pull request #511. libdeflate+PRs is its main branch with the other open pull requests that make it faster (#478, #486, #488, #501 and #504). No release has any of them.
+- libdeflate is its newest source, with the faster decompression of its pull request #511. libdeflate+PRs is the same with all other open pull requests that make it faster (#478, #486, #501, #504, #505, #509, and #488 on Macs). No release has any of them.
 - Every output is checked before anything is timed, by a strict decoder in the benchmark, and compressed data also by libdeflate, zlib and ISA-L.
 - Not all libraries take part everywhere. `bench/run.py` picks the best ones for each test and machine from an earlier run with all of them (`bench/run_baseline.sh`).
 """

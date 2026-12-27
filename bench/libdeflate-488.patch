@@ -1,0 +1,81 @@
+Pull requests 511 and 488 of libdeflate change the same code: 511 has a new main loop, and 488 has lanes that take over in long blocks. setup.sh
+takes 511's side where they don't fit together. That leaves out the two places where 488 calls its lanes. This puts them back in: at the start of
+a block, and for the first block, as soon as it has 32 KB of output. It also gives 488's CPU feature a bit of its own, because 501 has the same one.
+diff --git a/lib/decompress_template.h b/lib/decompress_template.h
+index 2a8736a..e0d1787 100644
+--- a/lib/decompress_template.h
++++ b/lib/decompress_template.h
+@@ -2038,2 +2038,38 @@ next_block:
+ 
++#if USE_MLSD
++	if (block_type == DEFLATE_BLOCKTYPE_DYNAMIC_HUFFMAN &&
++	    mlsd.prev_block_out >= MLSD_MIN_PREV_OUT &&
++	    mlsd.scratch - out_next >= MLSD_MIN_OUT_BYTES &&
++	    in_end - in_next >= MLSD_MIN_IN_BYTES &&
++	    (mlsd.usable != 0 || (mlsd.usable = mlsd_usable() ? 1 : 2)) &&
++	    mlsd.usable == 1) {
++		memcpy(((struct mlsd_scratch *)mlsd.scratch)->lens, d->u.l.lens,
++		       num_litlen_syms + num_offset_syms);
++		mlsd.num_litlen_syms = num_litlen_syms;
++		mlsd.num_offset_syms = num_offset_syms;
++		mlsd_block = MLSD_LATER;
++		if (out_next - (u8 *)out >= DEFLATE_MAX_MATCH_OFFSET) {
++			struct fastloop_ctx ctx = {
++				.out = out,
++				.in_next = in_next,
++				.out_next = out_next,
++				.bitbuf = bitbuf,
++				.bitsleft = (u8)bitsleft,
++			};
++			enum fastloop_result res =
++				ADD_SUFFIX(decompress_multilane)(&ctx, &mlsd,
++								 in, in_end);
++
++			in_next = ctx.in_next;
++			out_next = ctx.out_next;
++			bitbuf = ctx.bitbuf;
++			bitsleft = ctx.bitsleft;
++			if (res == FASTLOOP_BLOCK_DONE)
++				goto block_done;
++			mlsd_block = MLSD_NO;
++			allow_compound = in_next < in_fastloop_end &&
++				out_end - out_next >= COMPOUND_LITLEN_MIN_OUT_BYTES;
++		}
++	}
++#endif
+ 	/* Build the offset table first so we can reuse its short codes. */
+@@ -2128,2 +2164,13 @@ have_decode_tables:
+ 			}
++#if USE_MLSD
++			if (mlsd_block == MLSD_LATER) {
++				mlsd_block = MLSD_NO;
++				res = ADD_SUFFIX(decompress_multilane)(
++						&ctx, &mlsd, in, in_end);
++				if (res == FASTLOOP_BLOCK_DONE ||
++				    ctx.in_next >= in_fastloop_end ||
++				    ctx.out_next >= out_fastloop_end)
++					goto fastloop_done;
++			}
++#endif
+ 			res = ADD_SUFFIX(decompress_fastloop_unchecked)(
+diff --git a/lib/deflate_decompress.c b/lib/deflate_decompress.c
+index 97b5ba4..eac297f 100644
+--- a/lib/deflate_decompress.c
++++ b/lib/deflate_decompress.c
+@@ -437,2 +437,3 @@ do {									\
+ #  define MLSD_TABLEBITS	12	/* litlen main table bits */
++#  define LITLEN_ENOUGH		4382	/* enough.py 288 12 15 */
+ #  define MLSD_NDUMMY		4	/* offset entries for no offset */
+diff --git a/lib/x86/cpu_features.h b/lib/x86/cpu_features.h
+index 9c8b6bb..0a1fa27 100644
+--- a/lib/x86/cpu_features.h
++++ b/lib/x86/cpu_features.h
+@@ -59,2 +59,3 @@
+ #define X86_CPU_FEATURE_GATHER		(1 << 11)
++/*
+  * MLSD indicates a CPU on which multi-lane decoding (see
+@@ -62,3 +63,3 @@
+  */
+-#define X86_CPU_FEATURE_MLSD		(1 << 11)
++#define X86_CPU_FEATURE_MLSD		(1 << 12)
+ 
