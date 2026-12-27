@@ -1,11 +1,12 @@
 //! Tests of the compressor
 use crate::util::check::{FORMATS, Tester};
-use crate::util::harness::{all_cases, alone, random_cases, small};
+use crate::util::harness::{CHECKS, all_cases, alone, random_cases, small};
 use crate::util::memory::{Buffer, Place};
 use crate::util::native::Settings;
 use crate::util::rng::Rng;
 use crate::util::subject::{self, Compressor, Decompressor};
 use crate::util::{data, flushes, random};
+use std::sync::atomic::Ordering::Relaxed;
 use zmash::{Decompressed, Format};
 
 /// Compresses this with one level, also into buffers of other sizes and in pieces, and has the result decoded by everyone.
@@ -14,6 +15,8 @@ pub fn check(t: &mut Tester, format: Format, level: u32, plain: &[u8], rooms: us
     let (mut input, mut output) = (Buffer::new(plain.len()), Buffer::new(2 * bound));
     let mut c = Compressor::new(level).unwrap();
     let mut run = |place: Place, to: Place, room: usize| {
+        // With large inputs, the best level takes seconds each time. This shows that something still happens.
+        CHECKS.fetch_add(1, Relaxed);
         let input = input.at(place, plain.len());
         input.copy_from_slice(plain);
         let n = c.compress(format, input, output.at(to, room));
