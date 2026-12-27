@@ -80,7 +80,7 @@ def read_table():
     return [Platform(job, number, times[name] > 1, name, *columns) for number, (job, name, *columns) in enumerate(found)], tools
 
 
-def run(p, command, minutes=10, again=False, **env):
+def run(p, command, minutes=10, tries=8, **env):
     """Runs this with its output in the platform's log, and returns the output. Raises Failed if it fails."""
     shown = " ".join([f"{k}={shlex.quote(v)}" for k, v in env.items()] + [shlex.quote(c) for c in command])
     with open(p.log, "a+", errors="replace") as log:
@@ -103,9 +103,10 @@ def run(p, command, minutes=10, again=False, **env):
         output = log.read()
         if (seconds := time.time() - begin) > 5:
             log.write(f"({seconds:.0f} s)\n")
-    # Now and then, QEMU ends itself with this when a 32-bit program gets and gives back a lot of memory. So that gets another try.
-    if code != 0 and not again and "page_find_range_empty: Assertion" in output:
-        return run(p, command, minutes, True, **env)
+    # Now and then, QEMU ends itself with this when a 32-bit program gets and gives back a lot of memory, and with threads that do that
+    # at the same time, twice in a row, too. So that gets more tries.
+    if code != 0 and tries > 1 and "page_find_range_empty: Assertion" in output:
+        return run(p, command, minutes, tries - 1, **env)
     if code != 0:
         raise Failed(f"{shown}\n  {'exit code ' if isinstance(code, int) else ''}{code}")
     return output
