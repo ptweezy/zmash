@@ -719,7 +719,7 @@ pub(crate) fn write_few(segment: &Segment, matches: &Matches, out: &mut BitWrite
 
 /// Whether it is clear beforehand that static codes don't make a segment of less than 64 KB smaller, because it has hardly any matches, and
 /// many bytes that get 9 bits. To look for that takes a small part of the time to write them.
-#[inline(never)]
+#[cfg_attr(not(target_arch = "aarch64"), inline(never))]
 pub(super) fn are_in_vain(segment: &Segment, matches: &Matches) -> bool {
     // The checks that can't fail say no if they do, because that takes less code than a panic.
     let Some(bytes) = segment.input.get(segment.from..) else { return false };
@@ -746,7 +746,7 @@ pub(super) fn are_in_vain(segment: &Segment, matches: &Matches) -> bool {
 }
 
 /// The size in bits of `len` stored bytes after `position` bits. The last block of a stream exists even if it is empty.
-#[inline(never)]
+#[cfg_attr(not(target_arch = "aarch64"), inline(never))]
 fn stored_size(position: u64, len: usize, last: bool) -> u64 {
     let to_whole_byte = (position + 3).wrapping_neg() % 8;
     let size = 3 + to_whole_byte + 32 + more_blocks(len) * 40 + len as u64 * 8;

@@ -62,7 +62,7 @@ impl Lens {
     }
 
     /// Finds the best lengths for these prices of the code space. They become counts that lead to them.
-    #[inline(always)]
+    #[inline(never)]
     fn find(&mut self, counts: &Counts, prices: [u64; 2], stream: &Stream) {
         let Lens { rows, model, .. } = self;
         for i in 0..LENS {

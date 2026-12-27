@@ -33,6 +33,7 @@ pub(crate) static EXTRA: [u8; PRECODE + NUM_PRECODE - (EOB + 1)] = {
 };
 
 /// For a length minus 3: its symbol minus 257, and the number of extra bits
+#[inline(never)]
 pub(crate) const fn length_slot(x: usize) -> (usize, u32) {
     // Length 258 has a symbol of its own, the one that 259 would have, but no extra bits.
     let x = x as u32 + (x == 255) as u32;

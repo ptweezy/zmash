@@ -162,7 +162,7 @@ impl Way {
             }
             let mut code = bytes.get(at).copied().unwrap_or(0) as usize;
             if len > 1 {
-                code = LENGTHS + slot(len.wrapping_sub(MIN_MATCH)).0;
+                code = LENGTHS + length_slot(len.wrapping_sub(MIN_MATCH)).0;
                 let mut option = self.ends[at % REGION];
                 // Only one of the matches has an offset with this symbol.
                 let offset = loop {

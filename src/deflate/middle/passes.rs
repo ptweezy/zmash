@@ -12,7 +12,7 @@ use super::ways::{self, BEHIND, GROUP, LITERAL, PLACES};
 use super::*;
 use crate::cpu::hidden;
 use crate::deflate::batches::equal;
-use crate::deflate::best::slot;
+use crate::deflate::tables::length_slot;
 use crate::deflate::tokens::{LENGTHS, OFFSETS};
 use crate::mem::Heap;
 #[cfg(test)]
@@ -88,7 +88,10 @@ simd! {
             if !known {
                 work.matches.base = from;
                 // What isn't known yet costs as much as the end, which is nothing. So the first pass lets matches go on there.
-                work.costs[..size + 1].fill(LITERAL);
+                for costs in work.costs.as_chunks_mut::<16>().0.iter_mut().take(size / 16 + 1) {
+                    no_unrolling();
+                    *costs = [LITERAL; 16];
+                }
                 work.costs[size + 1..][..BEHIND].fill(ways::FAR);
                 work.passes = PASSES;
                 while work.passes > 0 {
@@ -191,7 +194,7 @@ impl Passes {
                 // Now and then, two strings have the same hash value, or one has that of an empty entry. One that is too far away never
                 // comes here, because of its price, but this doesn't have to rely on that.
                 if by <= here && by <= WINDOW_SIZE && equal(input, here + len, here, by) == len {
-                    symbol = LENGTHS + slot(len.wrapping_sub(MIN_MATCH)).0;
+                    symbol = LENGTHS + length_slot(len.wrapping_sub(MIN_MATCH)).0;
                     counts[(OFFSETS + offset as usize) % 512] += one;
                     matches.count += 1;
                     let i = matches.count % LIST;

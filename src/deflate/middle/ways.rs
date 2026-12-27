@@ -6,9 +6,9 @@ use super::rows::{COLUMNS, FRONT, LONGEST, REGION};
 use super::simd::*;
 use super::*;
 use crate::cpu::hidden;
-use crate::deflate::best::slot;
 use crate::deflate::counts::lengths;
 use crate::deflate::table::Table;
+use crate::deflate::tables::length_slot;
 use crate::deflate::tokens::{LENGTHS, OFFSETS};
 
 /// The prices are the same for so many positions.
@@ -108,7 +108,7 @@ pub(super) fn set(prices: &mut [u8; 2016], counts: &[u32; 512], table: Option<&T
     let mut least = 1;
     for i in 0..256 {
         no_unrolling();
-        prices[SYMBOLS + i] = prices[(LENGTHS + slot(i).0) % 512];
+        prices[SYMBOLS + i] = prices[(LENGTHS + length_slot(i).0) % 512];
         // Two literals with 1 bit would leave no codewords for anything else, so only one has that price.
         prices[i] = prices[i].max(least);
         if prices[i] == 1 {

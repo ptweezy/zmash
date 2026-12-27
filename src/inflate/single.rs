@@ -392,7 +392,6 @@ fn fast_loop<C: Cpu>(cpu: C, t: &View, s: &mut Input, out: &mut Output) -> (u64,
             (at, buf, e) = (to + len, d, after);
         }
         // The end of the block, or `e` or the offset behind it isn't in the tables.
-        cold_path();
         // Behind the end of the room, nothing counts as done, not even the end of the block. The next round stops in front of it.
         if e & UNKNOWN == END_OF_BLOCK && at <= limit {
             left = left.wrapping_sub(e);

@@ -71,9 +71,9 @@ use crate::mem::keep;
 /// nearly all of up to 1 KB with up to 3 KB of output, if nothing else follows in the same piece, and up to 0.4 MB for others (0.5 MB on
 /// 64-bit ARM, or 0.6 MB on Apple's systems). When it is gone, that memory waits for the next one, until
 /// [`free_unused_memory`](crate::free_unused_memory) gives it back.
+#[repr(C)]
 pub struct StreamDecompressor {
     memory: Decompressor,
-    place: Place,
     /// Why the decoder has stopped there: `Truncated` if it needs more input, `NoSpace` if the window is full, or `Ok` at
     /// the end of the stream. Everything else is an error that stays.
     stop: Result<(), DecompressError>,
@@ -83,6 +83,7 @@ pub struct StreamDecompressor {
     /// So much of the buffer for the output is full, but so many of the last bytes there haven't been handed out yet.
     window_end: usize,
     new: usize,
+    place: Place,
 }
 
 /// At most so many bytes of the input are copied at a time, so that the output for them mostly fits into the window.
@@ -188,6 +189,7 @@ impl StreamDecompressor {
 
     /// The output that waits, which counts as handed out from then on. This is for the C interface.
     #[doc(hidden)]
+    #[cfg_attr(target_arch = "x86_64", inline(never))]
     pub fn take_chunk(&mut self) -> &[u8] {
         let new = replace(&mut self.new, 0);
         self.window_from(new).get(..new).unwrap_or_default()
@@ -195,7 +197,7 @@ impl StreamDecompressor {
 
     /// Decodes the start of `input` until there is output that hasn't been handed out, if there is none yet. `input` then starts behind
     /// what has been read.
-    #[inline(never)]
+    #[cfg_attr(not(target_arch = "aarch64"), inline(never))]
     pub(super) fn make_output(&mut self, input: &mut &[u8]) -> Result<Status, DecompressError> {
         while self.new == 0 {
             match self.stop {

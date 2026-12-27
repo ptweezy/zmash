@@ -4,6 +4,8 @@ What is new in each version, for people who use the library.
 
 ## Unreleased
 
+- Level 9 has tables for eight lengths of strings, and one more byte to compare for each of the others. It has at most 5.1 MB of memory in use.
+
 ## 0.0.2 (2026-12-26)
 
 - Has an interface for C, and comes as a C library for almost every platform that Rust knows. The list of platforms says for each whether it was tested on a real CPU, in an emulator, or not at all.

@@ -220,6 +220,7 @@ features! {
 
     /// See [`drive`]. The records of a group get copies of 16 bytes if no match among them is longer, or of 32, or else of 64. It doesn't
     /// matter what is in `lists`.
+    #[inline(never)]
     fn work(
         t: &Large,
         rows: &Rows,

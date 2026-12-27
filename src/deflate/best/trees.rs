@@ -101,7 +101,7 @@ impl Best {
                     let next = len + 1;
                     loop {
                         no_unrolling();
-                        let extra = slot(len).1;
+                        let extra = length_slot(len).1;
                         let first = len >> extra << extra;
                         let level = ((len + 1 - first) | 1).ilog2();
                         way.options[count % way::OPTIONS] =

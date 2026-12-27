@@ -189,7 +189,7 @@ impl Best {
         // Behind the symbols are all lengths, minus 3.
         for place in 0..SYMBOLS + 256 {
             no_unrolling();
-            let symbol = if place < SYMBOLS { place } else { LENGTHS + slot(place - SYMBOLS).0 };
+            let symbol = if place < SYMBOLS { place } else { LENGTHS + length_slot(place - SYMBOLS).0 };
             // The lowest bits of an entry say how long the codeword is, together with the extra bits.
             let mut bits = stream.constants.table[symbol % 512] as u32 % 64;
             if fixed > size {
@@ -202,12 +202,6 @@ impl Best {
             self.way.set_price(block, place, symbol, bits);
         }
     }
-}
-
-/// For a length minus 3: its symbol minus 257, and the number of extra bits
-#[inline(never)]
-pub(crate) fn slot(len: usize) -> (usize, u32) {
-    length_slot(len)
 }
 
 /// The counts that a way begins with: those of the bytes, and of the matches that would come with them, for each of their symbols a

@@ -250,6 +250,7 @@ impl StreamCompressor {
     }
 
     /// The end of the output in our own memory from here on
+    #[inline(never)]
     fn written(&self, at: usize) -> &[u8] {
         let buffers = self.compressor.parts.buffers.as_ref();
         buffers.and_then(|buffers| buffers.out.get(at..self.place.to)).unwrap_or_default()

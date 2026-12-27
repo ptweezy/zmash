@@ -35,7 +35,7 @@ fn same(input: &[u8], at: usize, offset: usize) -> usize {
 
 /// The symbol of a length
 fn symbol(len: usize) -> usize {
-    LENGTHS + slot(len - MIN_MATCH).0
+    LENGTHS + length_slot(len - MIN_MATCH).0
 }
 
 /// The options of a position: the lengths that each one adds, and its offset. It also has those of all options before it.

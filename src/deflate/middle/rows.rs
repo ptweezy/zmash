@@ -21,11 +21,10 @@ pub(super) const COLUMNS: usize = TABLES - (MIN_MATCH - 1) + 1;
 /// Each table has 64 sets of four entries, or up to 2^9 times as many.
 pub(super) const SETS: u32 = 9;
 /// How large the tables of the lengths are, two bits for each length - 1: 0 without a table, and each larger number has twice as many
-/// sets. All but 12 and 14 have one, and in short inputs, only 3, 4, 5, 7, 10, 13 and 16. The shortest strings are worth the most room.
-/// Those with 13 and 15 bytes are there for binary tables, where so many bytes of a record often come again, while one with 16 begins
-/// with a counter.
-const MANY: u32 = 0b10_01_00_01_00_10_10_10_10_10_10_10_11_11_00_00;
-const FEW: u32 = 0b10_00_00_10_00_00_10_00_00_10_00_10_10_10_00_00;
+/// sets. The others come from their neighbors, see [`fill_in`].
+const MANY: u32 = 0b10_00_00_00_10_00_00_10_00_11_10_10_11_11_00_00;
+/// The same for inputs of less than 16 KB
+const FEW: u32 = 0b10_00_00_00_00_00_00_10_00_00_10_00_10_10_00_00;
 /// The most positions of a region. All lists together take 55 bytes for each of them.
 pub(super) const REGION: usize = 1 << 15;
 /// So many bytes in front of a region stay there. Strings that begin in the last few of them end in the region, so they get into the
@@ -66,6 +65,9 @@ zeroable! {
         /// That of the last table also has those of the positions in front of the region. Behind it are the longest matches.
         pub(super) near: [Near; TABLES + 1],
         tables: [Table; TABLES],
+        /// Which positions of a chunk have to compare a byte, and a list of them
+        unsure: List<u8>,
+        places: Places,
     }
 }
 const _: () = assert!(offset_of!(Rows, near) % 4096 == 0 && offset_of!(Rows, tables) % 4096 == 0);
@@ -105,32 +107,64 @@ simd! {
     }
 }
 
-/// Improves the lists of all lengths but the first and the last one, and fills in those without a table. If the nearest match with one
-/// byte less is equally far away for a position and for the next one, it's this one. Otherwise, this takes the nearest one of the next
-/// table.
-#[inline(always)]
-fn fill_in(near: &mut [Near; TABLES + 1], sizes: u32, size: usize) {
-    for k in MIN_MATCH..TABLES - 1 {
-        no_unrolling();
-        let next = k + (sizes >> 2 * k).trailing_zeros() as usize / 2;
-        for i in (0..size).step_by(16) {
+simd! {
+    /// Finds the nearest match of all lengths but the first and the last one for a part of a region, also of those without a table. What is
+    /// behind the part is known.
+    ///
+    /// A match can't be nearer than that with one byte less, neither from the same position nor from the next one. If both are equally far
+    /// away, it's this one. Otherwise it's the one that is farther away if one more byte is the same there, and that of the next table if
+    /// not. This one often is the same.
+    fn fill_in(cpu, rows: &mut Rows, sizes: u32, input: &[u8], from: usize, start: usize) {
+        let Rows { near, unsure, places: list, .. } = rows;
+        let at = WINDOW_SIZE + start % REGION;
+        // Up to the end of the input, but whole groups of 64, for `places`
+        let count = input.len().wrapping_sub(from + start).min(BOTH).next_multiple_of(64);
+        for k in MIN_MATCH..TABLES - 1 {
             no_unrolling();
-            let list = |k: usize, i: usize| -> [u16; 16] {
-                *near[k % TABLES][WINDOW_SIZE + i % REGION..].first_chunk().unwrap()
-            };
-            let (here, behind, more) = (list(k - 1, i), list(k - 1, i + 1), list(next, i));
-            let new: [u16; 16] = core::array::from_fn(|i| if here[i] == behind[i] { here[i] } else { more[i] });
-            *near[k][WINDOW_SIZE + i % REGION..].first_chunk_mut().unwrap() = new;
+            let next = k + (sizes >> 2 * k).trailing_zeros() as usize / 2;
+            for i in every(16, count) {
+                no_unrolling();
+                let of = |k: usize, i: usize| -> [u16; 16] { *near[k][at + i..].first_chunk().unwrap() };
+                let (here, behind, more) = (of(k - 1, i), of(k - 1, i + 1), of(next % TABLES, i));
+                let new: [u16; 16] = core::array::from_fn(|i| if here[i] == behind[i] { here[i] } else { more[i] });
+                *near[k][at + i..].first_chunk_mut().unwrap() = new;
+                if hidden(next) != k {
+                    // Without a match of one byte less, there is nothing to compare.
+                    let far: [u16; 16] = core::array::from_fn(|i| here[i].max(behind[i]));
+                    *super::simd::part_mut::<u8, 16>(unsure, i) =
+                        core::array::from_fn(|i| if new[i] != far[i] && far[i] >> 15 == 0 { 255 } else { 0 });
+                }
+            }
+            if next == k {
+                continue;
+            }
+            let places = places(cpu.into(), unsure, count, 4, list);
+            for &i in &list.list[..places.min(CHUNK)] {
+                no_unrolling();
+                let place = at + i as usize % BOTH;
+                let (here, behind) = (near[k - 1][place], near[k - 1][place + 1]);
+                let far = here.max(behind);
+                // The one that is farther away has all bytes but the last one or the first one.
+                let byte = from + place - WINDOW_SIZE + if here > behind { k } else { 0 };
+                // Behind the input, nothing is the same.
+                if let (Some(new), Some(old)) = (input.get(byte), input.get(byte.wrapping_sub(far as usize + 1))) {
+                    let to = &mut near[k][place];
+                    *to = core::hint::select_unpredictable(new == old, far, *to);
+                }
+            }
         }
     }
 }
 
 /// Puts the symbols of all offsets together that belong to a position.
 #[inline(always)]
-fn symbols<S: Simd>(cpu: S, near: &[Near; TABLES + 1], size: usize, list: &mut Turned, to: &mut [[u8; 16]; REGION]) {
-    let to = to.as_chunks_mut::<16>().0.as_chunks_mut::<16>().0.as_chunks_mut::<2>().0;
-    for i in 0..size.div_ceil(BOTH) {
+fn symbols<S: Simd>(cpu: S, rows: &mut Rows, sizes: u32, input: &[u8], from: usize, size: usize) {
+    for i in (0..size.div_ceil(BOTH)).rev() {
         no_unrolling();
+        let i = i % (REGION / BOTH);
+        fill_in(cpu.into(), rows, sizes, input, from, i * BOTH);
+        let Rows { near, list, symbols: to, .. } = &mut *rows;
+        let to = to.as_chunks_mut::<16>().0.as_chunks_mut::<16>().0.as_chunks_mut::<2>().0;
         for k in 0..2 * COLUMNS {
             no_unrolling();
             let near: &List<u16> = near[k / 2 + 2][WINDOW_SIZE + i * BOTH + k % 2 * ROWS..].first_chunk().unwrap();
@@ -140,7 +174,7 @@ fn symbols<S: Simd>(cpu: S, near: &[Near; TABLES + 1], size: usize, list: &mut T
                 cpu.set_tiles(column, part, cpu.symbols(cpu.load_16(near, part * S::N)));
             }
         }
-        turn(cpu.into(), CHUNK, list, &mut to[i % (REGION / BOTH)]);
+        turn(cpu.into(), CHUNK, list, &mut to[i]);
     }
 }
 
@@ -196,9 +230,8 @@ impl Rows {
         }
         *first = first.wrapping_add(size as u32);
         if !known {
-            fill_in(&mut self.near, sizes, size);
             prof!(longs, self.long(input, from, size));
-            prof!(offsets, symbols(cpu, &self.near, size, &mut self.list, &mut self.symbols));
+            prof!(offsets, symbols(cpu, self, sizes, input, from, size));
         }
         size
     }

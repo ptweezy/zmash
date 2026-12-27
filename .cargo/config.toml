@@ -2,11 +2,24 @@
 # vectors of loops but no copies of those or for their last rounds, puts only small functions into others, and lets branches share
 # what they end with if that is two instructions or more. What has to be fast here works on several bytes or entries at once already.
 # Elsewhere, the copies only take room. There is also no padding in front of loops, which would take 2 KB on x86-64 and make nothing
-# faster. Cargo leaves all of this out if RUSTFLAGS is set, even to nothing, or if there are rustflags for the target, such as
+# faster. And it makes most C functions small rather than fast, but not zmash_compress and zmash_decompress, which would take up to 4%
+# longer for tiny messages on a Cortex-A76.
+#
+# Cargo leaves all of this out if RUSTFLAGS is set, even to nothing, or if there are rustflags for the target, such as
 # target.*.rustflags in ~/.cargo/config.toml. To add something to it, use --config "build.rustflags=['-C...']".
 [build]
 rustflags = [
     "-Cllvm-args=-unroll-runtime=false -unroll-threshold=100 -inline-threshold=75 -force-vector-interleave=1",
     "-Cllvm-args=-enable-epilogue-vectorization=false -rotation-max-header-size=4 -unswitch-threshold=10",
     "-Cllvm-args=-tail-dup-placement=false -max-bytes-for-alignment=1 -tail-merge-size=2",
+    "-Cllvm-args=-force-attribute=zmash_adler32:optsize -force-attribute=zmash_compress_bound:optsize",
+    "-Cllvm-args=-force-attribute=zmash_compressor_free:optsize -force-attribute=zmash_compressor_new:optsize",
+    "-Cllvm-args=-force-attribute=zmash_crc32:optsize -force-attribute=zmash_decompressor_free:optsize",
+    "-Cllvm-args=-force-attribute=zmash_decompressor_new:optsize -force-attribute=zmash_free_unused_memory:optsize",
+    "-Cllvm-args=-force-attribute=zmash_stream_compress:optsize -force-attribute=zmash_stream_compress_bound:optsize",
+    "-Cllvm-args=-force-attribute=zmash_stream_compress_chunk:optsize -force-attribute=zmash_stream_compressor_free:optsize",
+    "-Cllvm-args=-force-attribute=zmash_stream_compressor_new:optsize -force-attribute=zmash_stream_compressor_reset:optsize",
+    "-Cllvm-args=-force-attribute=zmash_stream_decompress:optsize -force-attribute=zmash_stream_decompress_chunk:optsize",
+    "-Cllvm-args=-force-attribute=zmash_stream_decompressor_free:optsize -force-attribute=zmash_stream_decompressor_new:optsize",
+    "-Cllvm-args=-force-attribute=zmash_stream_decompressor_reset:optsize",
 ]

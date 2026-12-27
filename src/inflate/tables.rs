@@ -488,7 +488,7 @@ impl Large {
     ///
     /// The table doubles with every index bit. Then the entries that need exactly this many bits are added, each of them
     /// once: single symbols, and all pairs of a literal and an entry that has been added before.
-    #[inline(never)]
+    #[cfg_attr(not(target_arch = "aarch64"), inline(never))]
     fn build_pairs(&mut self, code: Code) {
         const MASK: usize = (1 << LITLEN_BITS) - 1;
         let Large { litlen: table, symbol_bits, matches, scratch: Scratch { places, adds, starts, lengths }, .. } =

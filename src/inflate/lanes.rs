@@ -511,7 +511,7 @@ impl Parallel {
     /// Decodes the rest of a block for as long as lanes are worth it. The block has started at bit `start`. `is_rest` says that it
     /// probably is all that is left of the input. Returns whether it has ended. If it hasn't, what is left (maybe all of it) has to be
     /// decoded in another way, which also finds out what is wrong with invalid data.
-    #[inline(never)]
+    #[cfg_attr(not(target_arch = "x86_64"), inline(never))] // Which one is smaller depends on the CPU.
     #[allow(clippy::too_many_arguments)]
     fn in_lanes(
         &mut self,
