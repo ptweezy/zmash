@@ -373,18 +373,21 @@ fn compress_in_pieces(t: &mut Tester, level: u32) {
     let Some(mut c) = StreamCompressor::new(level, Format::Gzip) else { return };
     let unit = compressible(&mut t.rng);
     let (n, mut len, mut back) = ((1 << 30) / (UNIT / 4) + 3, 0, Back::new(&unit).unwrap());
+    const FIRST: usize = 24;
+    let mut first = 0;
     for i in 1..=n {
         let mut rest = &unit[..];
         while let Some(chunk) = c.next_chunk(&mut rest, if i == n { Flush::Finish } else { Flush::None }) {
             len += chunk.len();
             back.add(chunk);
         }
+        if i == FIRST {
+            first = len;
+        }
     }
     back.finish(t, n);
-    // The matches of all segments are as good as those of the first ones, but each segment can have blocks of its own.
-    let mut c = Compressor::new(level).unwrap();
-    let (few, mut out) = (unit.repeat(12), vec![0; 16 * UNIT]);
-    let most = c.compress(Format::Gzip, &few, &mut out).unwrap() / 12 * n;
+    // The matches of all segments are as good as those of the first ones. Of these, a bit still waits for more input.
+    let most = first / FIRST * n;
     assert!(len < most + most / 10, "level {level}: {len} bytes instead of {most}");
 }
 

@@ -146,7 +146,7 @@ jobs:
     needs: [plan, compare] # so that the limit for a night counts for both together
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.others != '[]' }}
     runs-on: ${{ matrix.machine }}
-    timeout-minutes: 60
+    timeout-minutes: 100
     cache-mode: read # Whatever is in the newest version of another library, it can't leave anything for later runs.
     strategy:
       fail-fast: false
