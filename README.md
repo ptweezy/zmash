@@ -132,13 +132,13 @@ AI-assisted contributions are welcome, and [AGENTS.md](AGENTS.md) tells agents h
 
 Everything is written in American English.
 
+## Motivation
+
+- Speeding up DNA research. Sequencing data is mostly stored and exchanged in formats that use DEFLATE, such as gzipped FASTQ files and BAM, so many of the programs that work with it spend time on compressing and decompressing.
+- Doing the same work with less energy and hardware, especially now that AI makes both more expensive.
+
 ## License
 
 You can use it under the [Apache License, Version 2.0](LICENSE-APACHE), or under the [MIT license](LICENSE-MIT), whichever you prefer.
 
 Unless you explicitly state otherwise, any contribution that you intentionally submit for inclusion in this library, as defined in the Apache-2.0 license, is licensed under both of them, without any additional terms or conditions.
-
-## Motivation
-
-- Speeding up DNA research. Sequencing data is mostly stored and exchanged in formats that use DEFLATE, such as gzipped FASTQ files and BAM, so many of the programs that work with it spend time on compressing and decompressing.
-- Doing the same work with less energy and hardware, especially now that AI makes both more expensive.
