@@ -14,17 +14,23 @@ set -euo pipefail
 mkdir -p "$1/corpus" "$1/libraries/src" "$1/libraries/out"; D=$(cd "$1" && pwd); shift; H=$(cd "$(dirname "$0")" && pwd); S=$D/libraries/src O=$D/libraries/out
 names=${*:-zlib libdeflate libdeflateprs isal zlibng slz}
 
-# These pull requests make libdeflate faster, and are open. libdeflate-prs is its version below with all of them. 501 is about level 1
-# and about small blocks at all levels, and has 478 in it. 488 is about decompression, 486 about levels 10 to 12, and 504 about tiny blocks.
-requests='c1e6052572c0601e51510c8d6f24158055b84a0e 837f4660e8568fba8ee213b67627d23daa557962 caec1abc1ba055940e928122fb7d99360f7c1544 1ebc13114e8083d81f89303bed9632c6a7ce2d7f' # 501 488 486 504
+# All of them are at the newest state that there is, released or not. For some, that isn't the newest commit of the main branch:
+# libdeflate is its branch dev, which is pull request 511 by its author: faster decompression.
+# libdeflate-prs is libdeflate's main branch, the first commit here, with four other open pull requests: 501 is about level 1 and about
+# small blocks at all levels, and has 478 in it. 488 is about decompression, and changes the same code as 511. 486 is about levels 10 to
+# 12, and 504 about tiny blocks.
+requests='01c8a30f8263d01ba628f8a095a4e18b7895d5b9 c1e6052572c0601e51510c8d6f24158055b84a0e 837f4660e8568fba8ee213b67627d23daa557962 caec1abc1ba055940e928122fb7d99360f7c1544 1ebc13114e8083d81f89303bed9632c6a7ce2d7f' # 501 488 486 504
+# isa-l is the main branch of ISA-L, the first commit here, with pull request 465: faster decompression on 64-bit ARM.
+isal='0ffa80654c81af2b03e9713b044a48ce6db292df b37e9e5a384369a921b043f2bf47d8c64e8122c9' # 465
+# zlib-ng is its pull request 2636, which has 2610, 2612 and 2613 in it: faster decompression.
 
-# name, folders, repository, commit
+# name, folders, repository, commit, and the branch with the newest version if it isn't the main one
 sources='
-zlib           zlib           https://github.com/madler/zlib                     99623ef7097352da7993ba614161fd6a311e046e
-libdeflate     libdeflate     https://github.com/ebiggers/libdeflate             01c8a30f8263d01ba628f8a095a4e18b7895d5b9
+zlib           zlib           https://github.com/madler/zlib                     3a4e51569cbdf19726935cd308e69d395d051935
+libdeflate     libdeflate     https://github.com/ebiggers/libdeflate             e1d78fd01f65b0868bdeac5e41a2e2676c747fc2 dev
 libdeflateprs  libdeflate-prs https://github.com/ebiggers/libdeflate             671cd8b558337ff3668731fcec4c354065d5f8e4
-isal           isa-l          https://github.com/intel/isa-l                     0ffa80654c81af2b03e9713b044a48ce6db292df
-zlibng         zlib-ng        https://github.com/zlib-ng/zlib-ng                 36f1c6299900b4268d95c62cd764e68f1d1b7810
+isal           isa-l          https://github.com/intel/isa-l                     b4916ccb46bf409da22fe2cc66c74a9c2a5e7235
+zlibng         zlib-ng        https://github.com/zlib-ng/zlib-ng                 60203a58fb449c4dc5ed273a4e687eb59c0aa432 refs/pull/2636/head
 zlibrs         zlib-rs        https://github.com/trifectatechfoundation/zlib-rs  ead6f425b038de4a274cc51efafa9a968c5cc6cd
 cloudflare     cloudflare     https://github.com/cloudflare/zlib                 3944b7d59cf50aa144d8bba69809edea072161d4
 chromium       chromium       https://chromium.googlesource.com/chromium/src/third_party/zlib 2ca6c6d74020a2b02b80741c68843ff121490186
@@ -40,7 +46,7 @@ wuffs          wuffs          https://github.com/google/wuffs                   
 7z             7zip           https://github.com/ip7z/7zip                       d3296e39e1f1f92c7b41c0c3848e65640428d42d
 go             klauspost      https://github.com/klauspost/compress              ba49eb8291791805be9fc1f0a63f3fc9322e74f1
 rust           miniz_oxide    https://github.com/Frommi/miniz_oxide              760072554b0e80efc832a681e3affba1e652a030
-rust           zune-image     https://github.com/etemesi254/zune-image           4863e620f866ce297d0aee3f188b61b20efe6b99
+rust           zune-image     https://github.com/etemesi254/zune-image           9fc5be27a1a310db6295db60619f3a96ef8fcdcd
 rust           fdeflate       https://github.com/image-rs/fdeflate               a13ea986916ce0a887893efab3ca85f739b32b55
 rust           simd-adler32   https://github.com/mcountryman/simd-adler32        d93164f98d7fe2daf883f2e1bec82778dd26199a
 rust           crc32fast      https://github.com/srijs/rust-crc32fast            3daff451e52e0375686349a10948ab83cfb35212
@@ -58,7 +64,7 @@ get() { # folder, repository, commit. Afterward, the folder is complete, or it i
 	for try in 1 2 3; do
 		[ $try = 1 ] || sleep 5
 		rm -rf "$d"; GIT_DEFAULT_HASH=sha1 git init -q "$d"
-		[ "$1" != libdeflate-prs ] || { merged "$d" "$2" "$3" && return || continue; }
+		case $1/$3 in libdeflate-prs/* | isa-l/[0-9a-f]*) merged "$d" "$2" "$3" && return || continue;; esac
 		git -C "$d" fetch -q --depth 1 "$2" "$3" && git -C "$d" -c advice.detachedHead=false checkout -q FETCH_HEAD || continue
 		[ -f "$d/.gitmodules" ] || return 0
 		git -C "$d" remote add origin "$2" && git -C "$d" submodule -q update --init --recursive --depth 1 && return
@@ -66,26 +72,30 @@ get() { # folder, repository, commit. Afterward, the folder is complete, or it i
 	rm -rf "$d"; return 1
 }
 
-merged() { # folder, repository, the commit that has to come out: libdeflate with the pull requests above
-	local base; base=$(awk '$1 == "libdeflate" {print $4}' <<<"$sources")
-	(	cd "$1" && git fetch -q "$2" "$base" $requests && git -c advice.detachedHead=false checkout -q "$base"
+merged() { # folder, repository, the commit that has to come out: a version with the pull requests above
+	local base more; read -r base more <<<"$requests"
+	[ "${1##*/}" != isa-l ] || read -r base more <<<"$isal"
+	(	cd "$1" && git fetch -q "$2" "$base" $more && git -c advice.detachedHead=false checkout -q "$base"
 		export GIT_{AUTHOR,COMMITTER}_{NAME=bench,EMAIL=bench,DATE=2026-12-12T00:00:00Z}
 		# Two of them add a CPU feature in the same place. It gets both, and the second one another bit.
 		echo 'lib/x86/cpu_features.* merge=union' >.git/info/attributes
 		# Somebody's own settings, such as signatures or hooks, would make other commits.
 		export HOME=/dev/null XDG_CONFIG_HOME=/dev/null GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-		for r in $requests; do git merge -q --no-ff -m "Merge $r" "$r" || exit; done
-		f=lib/x86/cpu_features.h; awk '/ MLSD indicates/ {print "/*"} /_MLSD/ {sub("11", "12")} {print}' $f >f && mv f $f
-		git commit -q -a -m "Another bit for the second CPU feature" && [ "$(git rev-parse HEAD)" = "$3" ]
+		for r in $more; do git merge -q --no-ff -m "Merge $r" "$r" || exit; done
+		if [ "${1##*/}" = libdeflate-prs ]; then
+			f=lib/x86/cpu_features.h; awk '/ MLSD indicates/ {print "/*"} /_MLSD/ {sub("11", "12")} {print}' $f >f && mv f $f
+			git commit -q -a -m "Another bit for the second CPU feature" || exit
+		fi
+		[ "$(git rev-parse HEAD)" = "$3" ]
 	)
 }
 
 get_all() { # newest or usual, and names
-	local which=$1 name folder url commit d downloads=; shift
-	while read -r name folder url commit; do
+	local which=$1 name folder url commit branch d downloads=; shift
+	while read -r name folder url commit branch; do
 		[[ -n $name && " $* " == *" $name "* ]] || continue
-		# The other one with libdeflate's name has pull requests for the version above, so it stays what it is.
-		[ $which = usual ] || [[ $name == libdeflate?* ]] || commit=HEAD
+		# The other one with libdeflate's name has pull requests that fit the version above, so it stays what it is.
+		[ $which = usual ] || [[ $name == libdeflate?* ]] || commit=${branch:-HEAD}
 		get "$folder" "$url" "$commit" & downloads="$downloads $!:$folder"
 	done <<<"$sources"
 	lost=; for d in $downloads; do wait "${d%%:*}" || lost="$lost, ${d#*:}"; done

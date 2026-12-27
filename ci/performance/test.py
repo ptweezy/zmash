@@ -481,13 +481,13 @@ class Table(Folder):
 
 class Setup(Folder):
     """bench/setup.sh, with stand-ins for Git, the compilers and the test data. BAD says what doesn't work: "get" or "build" for
-    any version of one of the libraries, chromium, "get-HEAD" or "build-HEAD" for its newest one, "merge" for libdeflate's pull
-    requests, or "corpus"."""
+    any version of one of the libraries, chromium, "get-HEAD" or "build-HEAD" for its newest one, "merge" for the pull requests
+    of libdeflate and ISA-L, or "corpus"."""
 
     GIT = """#!/bin/bash
 [ "$1" != init ] || { mkdir -p "$3/.git/info" "$3/lib/x86"; exec touch "$3/lib/x86/cpu_features.h"; }
 if [ "$1" != -C ]; then # Only the pull requests are merged in this way.
-	[ "$1" != commit ] || [ "$BAD" = merge ] || awk '$1 == "libdeflateprs" { print $4 }' "${0%/*}/../bench/setup.sh" >version
+	[ "$1" != merge ] || [ "$BAD" = merge ] || awk -v name="${PWD##*/}" '$2 == name && $3 ~ /^http/ { print $4 }' "${0%/*}/../bench/setup.sh" >version
 	[ "$1" != rev-parse ] || cat version
 	exit 0
 fi
@@ -533,13 +533,15 @@ done
             fails, text, versions = self.run_setup("all", bad=bad, NEWEST="1")
             self.assertEqual((fails, "not everything" in text), (False, False), text)
             self.assertEqual((versions["zlib"], versions["chromium"]), ("HEAD", "2ca6c6d74020a2b02b80741c68843ff121490186" if bad else "HEAD"))
+            self.assertEqual(versions["libdeflate"], "dev")  # That branch has more than the main one.
             self.assertNotEqual(versions["libdeflate-prs"], "HEAD")  # It has pull requests for one version, and stays what it is.
 
     def test_merged(self):
-        """libdeflate with its pull requests only counts if the merge gives exactly the version that the results are from."""
-        for bad in "", "merge":
-            fails, text, versions = self.run_setup("zlib", "libdeflateprs", bad=bad)
-            self.assertEqual((fails, "libdeflate-prs" in versions), (bad != "", bad == ""), text)
+        """A library with pull requests only counts if the merge gives exactly the version that the results are from."""
+        for name, folder in ("libdeflateprs", "libdeflate-prs"), ("isal", "isa-l"):
+            for bad in "", "merge":
+                fails, text, versions = self.run_setup("zlib", name, bad=bad)
+                self.assertEqual((fails, folder in versions), (bad != "", bad == ""), text)
 
 
 class Others(Folder):
