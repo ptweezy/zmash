@@ -38,6 +38,7 @@ address | memory | thread)
 	# This is about our own code. zlib isn't built with the sanitizer, so memory that it has written would count as uninitialized.
 	export JUDGES=; [ "$kind" != memory ] || export ZLIB=none
 	export CARGO_PROFILE_RELEASE_PANIC=unwind # as in all tests; with -Zbuild-std, that has to be said
+	export PATIENCE=${PATIENCE:-400} # On a slow CPU without AVX-512, MemorySanitizer takes four times as long as on others.
 	cargo test -q --release --lib --test all --target "$target" --target-dir "$out/$kind" --config "$(with "$kind")" -Zbuild-std -- --nocapture "$@";;
 c)
 	for kind in address memory; do
