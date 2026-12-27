@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+    <img alt="zmash" src="docs/logo.svg" width="566">
+  </picture>
+</p>
+
 # zmash
 
 A DEFLATE, zlib and gzip library in Rust.
