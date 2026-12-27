@@ -4,7 +4,10 @@ What is new in each version, for people who use the library.
 
 ## Unreleased
 
-- Level 9 has tables for eight lengths of strings, and one more byte to compare for each of the others. It has at most 5.1 MB of memory in use.
+## 0.0.3 (2026-12-27)
+
+- Level 9 is about 10% faster with large inputs. It finds matches with tables for eight lengths of strings, and has at most 5.1 MB of memory in use.
+- The interface is the same as in 0.0.2. It can still change before version 1.0.
 
 ## 0.0.2 (2026-12-26)
 

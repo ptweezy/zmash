@@ -1,6 +1,6 @@
 {
 	"name": "zmash",
-	"version": "0.0.2",
+	"version": "0.0.3",
 	"description": "DEFLATE, zlib and gzip in WebAssembly",
 	"license": "MIT OR Apache-2.0",
 	"repository": "github:ptweezy/zmash",
