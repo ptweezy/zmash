@@ -125,10 +125,19 @@ fn run_part(name: &str, k: u64, parts: u64) -> Result<(u64, f64), String> {
         *free.as_mut().unwrap() -= 1;
     }
     let start = std::time::Instant::now();
-    let output = Command::new(program)
-        .args([name, "--exact", "--include-ignored", "--nocapture", "--test-threads=1"])
-        .env("ZMASH_PART", format!("{k}/{parts}"))
-        .output();
+    let mut tries = 3;
+    let output = loop {
+        let output = Command::new(&program)
+            .args([name, "--exact", "--include-ignored", "--nocapture", "--test-threads=1"])
+            .env("ZMASH_PART", format!("{k}/{parts}"))
+            .output();
+        tries -= 1;
+        // Haiku can't start every process if many start at once. That says nothing about the tests.
+        if output.is_ok() || tries == 0 {
+            break output;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    };
     let seconds = start.elapsed().as_secs_f64();
     *FREE.lock().unwrap().as_mut().unwrap() += 1;
     CHANGED.notify_one();
