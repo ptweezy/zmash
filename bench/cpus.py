@@ -7,8 +7,10 @@
                             keeps what "cpus.sh dna" printed on a machine, its numbers with sequencing data, in bench/cpus/dna/NAME.tsv
   cpus.py add files RAW...  keeps what "cpus.sh files" printed, the size of the output for each file, in bench/smallest.tsv
   cpus.py add memory RAW... keeps what "cpus.sh memory" printed in bench/memory.tsv, for each test the largest number of all files
+  cpus.py add sizes KIND RAW
+                            keeps what sizes.py printed on Linux in bench/sizes.tsv, for libraries with their own settings. KIND is one of KINDS below
   cpus.py                   writes RESULTS.md, the marked parts of README.md, docs/design.md and docs/targets.md, and the pictures docs/average*.svg,
-                            docs/cpus*.svg and docs/levels*.svg
+                            docs/cpus*.svg, docs/levels*.svg, docs/memory*.svg and docs/sizes*.svg
 
 For a new version: run cpus.sh on every machine, add its numbers, run this again. "What to improve next" then has a new order and new goals, and so have the targets.
 """
@@ -152,6 +154,14 @@ def add_memory(files):
         sys.exit("cpus.py: some of the files are missing for " + ", ".join(map(str, [k for k, n in count.items() if n != max(count.values())][:5])))
     lines = ["mode\tsize\tlibrary\tlevel\theap\tstack\tused\toutput"] + ["\t".join(map(str, (*key, *most[key]))) for key in sorted(most)]
     (ROOT / "bench/memory.tsv").write_text("\n".join(lines) + "\n")
+
+
+def add_sizes(kind, file):
+    path = ROOT / "bench/sizes.tsv"
+    old = path.read_text().splitlines()[1:] if path.exists() else []
+    new = [f"{kind}\t{line[4:]}" for line in Path(file).read_text().splitlines() if line.startswith("own\t")]
+    lines = [line for line in old if not line.startswith(f"{kind}\t")] + sorted(new)
+    path.write_text("\n".join(["kind\tlibrary\twhole\tcompresses\tdecompresses\tboth", *lines]) + "\n")
 
 
 def add_dna(name, files):
@@ -756,6 +766,110 @@ def average_lines(data, theme):
     return svg(2 * W, HEAD + H, AVERAGE, theme, legend(theme, "Left of the first chart", away) + charts)
 
 
+def lowest_first(theme, values):
+    """Where a number of KB is in a chart, and what shows that"""
+    s0, s1 = 0.7 * min(values), 1.4 * max(values)
+    py = lambda s: H - BOTTOM - math.log(s / s0) / math.log(s1 / s0) * (H - TOP - BOTTOM)
+    out = [text(0, 0, "← KB in use: less", "middle", "soft", f' transform="translate(14 {(TOP + H - BOTTOM) / 2}) rotate(-90)"')]
+    for s in (n * 10**k for k in range(6) for n in (1, 2, 5)):
+        if s0 < s < s1 and (s1 / s0 < 130 or str(s)[0] == "1"):
+            out += [f'<path d="M{LEFT} {py(s):.1f}H{W - RIGHT}" stroke="{theme["grid"]}"/>', text(LEFT - 8, py(s) + 4, f"{s:,}", "end", "soft")]
+    return py, out
+
+
+def memory_by_level(them, whole, ratios, theme):
+    """Memory in use and ratio of every level, with a line for each library. whole: the bytes of input behind the sizes of the output"""
+    r0, r1 = 2 * ratios[0] - ratios[1] if whole > 1 << 20 else ratios[0] - 0.005, ratios[-1] + 0.065 if whole > 1 << 20 else ratios[-1] + 0.03
+    px, by = lambda r: LEFT + (r - r0) / (r1 - r0) * (W - LEFT - RIGHT), defaultdict(list)
+    shown = {(lib, l): (kb, whole / output) for (lib, l), (kb, output) in them.items() if (lib == US or lib in LOOKS) and whole / output >= r0}
+    py, g = lowest_first(theme, [kb for kb, _ in shown.values()])
+    g += ratio_scale(theme, "Ratio: smaller output →", [(px(r), f"{r:g}") for r in ratios])
+    for (lib, l), (kb, r) in shown.items():
+        by[lib].append((l, px(r), py(kb)))
+    for lib in [lib for lib in (*reversed(LOOKS), US) if lib in by]:
+        color, shape = LOOKS.get(lib, ("us", "circle"))
+        points, own, done = sorted(by[lib]), lib == US, []
+        g += line([p[1:] for p in points], theme[color], 3 if own else 2) + [mark(shape, x, y, theme[color], theme, 5.5 if own else 4.5) for _, x, y in points]
+        for l, x, y in points[:1] + points[:0:-1]:
+            if lib in ("ect", "zopfli", "libslz"):
+                g.append(text(x - 10, y + 4, called(lib), "end", "soft"))
+            elif all(abs(x - a) >= 13 or abs(y - b) >= 15 for a, b in done):  # where no other number is in the way
+                done.append((x, y))
+                g.append(text(x, y + (-10 if own else 18), str(l), "middle", "bold" if own else "soft"))
+    least = {l: as_small(them, output) for (lib, l), (_, output) in them.items() if lib == US and l in LEVELS}
+    return boxes("Level, and times less memory than others with output as small:", [(str(l), least[l][0] / them[US, l][0] if least[l] else math.inf) for l in LEVELS], theme) + g
+
+
+def memory_by_size(tests, theme):
+    """Memory in use of decompressors, with a line for each library"""
+    names = [("d" + mode[1:], size, name if mode == "c" else "in pieces") for mode, size, name in MEMORY if mode != "cm"]
+    columns = [(name, {lib: kb for (lib, _), (kb, _) in tests[mode, size].items() if lib == US or lib in LOOKS}) for mode, size, name in names]
+    px = lambda n: LEFT + (W - RIGHT - LEFT) / len(columns) * (n + 0.5)
+    py, g = lowest_first(theme, [kb for _, them in columns for kb in them.values()])
+    g += ratio_scale(theme, "Size of the data (in pieces: 1 MB in pieces of 64 KB)", [(px(n), name) for n, (name, _) in enumerate(columns)])
+    for lib in (*reversed(LOOKS), US):
+        color, shape = LOOKS.get(lib, ("us", "circle"))
+        points = [(px(n), py(them[lib])) for n, (_, them) in enumerate(columns) if lib in them]
+        g += line(points, theme[color], 3 if lib == US else 2) + [mark(shape, x, y, theme[color], theme, 5.5 if lib == US else 4.5) for x, y in points]
+        if lib == "libslz":
+            g.append(text(points[0][0], points[0][1] - 10, called(lib), "middle", "soft"))
+    return boxes("Size, and times less memory than the best other library:", [(name, min(kb for lib, kb in them.items() if lib != US) / them[US]) for name, them in columns], theme) + g
+
+
+def memory_lines(theme):
+    tests, files, big = in_use(), 12, (2.5, 2.6, 2.7, 2.8, 2.9)
+    small = f"4 KB. Left of the chart: zmash -1 (ratio {files * 4096 / tests['c', 4096][US, 1][1]:.2f})"
+    charts = [
+        ("Compression, all at once", "files of 1 MB", memory_by_level(tests["c", 1 << 20], files << 20, big, theme)),
+        ("Compression in pieces of 64 KB", "files of 1 MB", memory_by_level(tests["cs", 1 << 20], files << 20, big, theme)),
+        ("Compression, small data", small, memory_by_level(tests["c", 4096], files * 4096, (2.1, 2.15, 2.2, 2.25, 2.3), theme)),
+        ("Decompression", "streams of zlib -6", memory_by_size(tests, theme)),
+    ]
+    head = legend(theme, "", {})[:-1]
+    head.append(text(LEFT, 50, "Lower is better. The numbers are levels. Below 1×, zmash needs more. “Smallest”: no other library's output is as small. x86-64, without input and output.", kind="soft"))
+    return svg(2 * W, HEAD + 2 * H, MEMORY_WORDS, theme, head + [panel(i, *c) for i, c in enumerate(charts)])
+
+
+# The charts of binary sizes: a column for each kind of CPU. The longest bar, where bars begin, and how high each one is
+KINDS = {"x86-64": "x86-64", "arm64": "64-bit ARM"}
+LONGEST, BARS, BAR = 300, 130, 25
+
+
+def size_bars(name, sizes, theme):
+    """KB of each library, the smallest first"""
+    px, bottom = lambda s: BARS + s / LONGEST * (W - RIGHT - BARS - 40), 48 + BAR * len(sizes)
+    out = [text(BARS, 24, name, kind="bold")]
+    for s in range(0, LONGEST + 1, 50):
+        out += [f'<path d="M{px(s):.1f} 44V{bottom}" stroke="{theme["grid"]}"/>', text(px(s), bottom + 17, str(s), "middle", "soft")]
+    for n, (size, lib) in enumerate(sorted((v / 1000, k) for k, v in sizes.items())):
+        y, end, own = 48 + BAR * n, px(min(size, LONGEST)), "bold" if lib == US else ""
+        color = theme[LOOKS.get(lib, ("us" if own else "other",))[0]]
+        out += [text(BARS - 10, y + 15, called(lib), "end", own), f'<path d="M{BARS} {y + 3}H{end - 4:.1f}a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4H{BARS}z" fill="{color}"/>']
+        if size > LONGEST:
+            out.append(f'<path d="M{end - 22:.1f} {y + 20}l8 -19" stroke="{theme["back"]}" stroke-width="4"/>')
+        out.append(text(end + 7, y + 15, f"{size:.0f}", kind=own or "soft"))
+    return out
+
+
+def binary_sizes(theme):
+    files, sizes = {"isal": "isa-l", "libdeflate-prs": "libdeflate+PRs"}, defaultdict(dict)
+    for kind, lib, *numbers in (line.split("\t") for line in (ROOT / "bench/sizes.tsv").read_text().splitlines()[1:]):
+        for what, n in zip(("whole", "compresses", "decompresses", "both"), numbers):
+            if n != "-":
+                sizes[what, kind][files.get(lib, lib)] = int(n)
+    rows = {"whole": "The whole library", "both": "Added to a program that does both", "compresses": "Added to a program that only compresses", "decompresses": "Added to a program that only decompresses"}
+    out = [text(LEFT, 25, "Size in KB (1,000 bytes): smaller is better", kind="bold")]
+    out.append(text(LEFT, 47, "Each library with its own compiler settings, on Linux. A bar with a cut is longer than the scale.", kind="soft"))
+    y = 62
+    for what, name in rows.items():
+        for i, (kind, cpu) in enumerate(KINDS.items()):
+            out.append(f'<g transform="translate({i * W} {y})">{"".join(size_bars(f"{name}, {cpu}", sizes[what, kind], theme))}</g>')
+        y += 77 + BAR * max(len(sizes[what, kind]) for kind in KINDS)
+    return svg(2 * W, y, SIZE_WORDS, theme, out)
+
+
+MEMORY_WORDS = "Memory in use of every level and of decompression, for zmash and other libraries"
+SIZE_WORDS = "Binary size of zmash and other libraries: the whole library, and what it adds to a program"
 AVERAGE = "Average of all CPUs: speed and ratio of every level, and speed of decompression for each size, of zmash and other libraries"
 
 
@@ -784,6 +898,8 @@ def main():
         return (add_files if sys.argv[2] == "files" else add_memory)(sys.argv[3:])
     if sys.argv[1:3] == ["add", "dna"] and len(sys.argv) > 4 and sys.argv[3] in CPUS:
         return add_dna(sys.argv[3], sys.argv[4:])
+    if sys.argv[1:3] == ["add", "sizes"] and len(sys.argv) == 5 and sys.argv[3] in KINDS:
+        return add_sizes(*sys.argv[3:])
     if sys.argv[1:2] == ["add"] and len(sys.argv) > 3 and sys.argv[2] in CPUS:
         return add(sys.argv[2], sys.argv[3:])
     if sys.argv[1:]:
@@ -797,6 +913,8 @@ def main():
         for name, which in ("levels", first), ("levels-more", rest):
             (ROOT / f"docs/{name}{kind}.svg").write_text(level_lines(data, theme, which))
         (ROOT / f"docs/average{kind}.svg").write_text(average_lines(data, theme))
+        (ROOT / f"docs/memory{kind}.svg").write_text(memory_lines(theme))
+        (ROOT / f"docs/sizes{kind}.svg").write_text(binary_sizes(theme))
     some = {("libslz", 1), ("isa-l", 0), ("isa-l", 1), ("isa-l", 3), ("zlib-ng", 1), ("zlib", 6), ("libdeflate+PRs", 1), ("ect", 9), ("zopfli", 15)} | {("libdeflate+PRs", l) for l in (2, 5, 6, 7, 9, 10, 12)}
     grid_words, lines_words = "How many times as fast zmash is as the best other library, for each task and CPU", "Speed and ratio of every level of zmash and other libraries, with a chart for each CPU"
     grids = lambda up: "\n\n".join(f"**{name}**\n\n{picture(f'cpus-{cpus}', f'{grid_words}, {name}', up)}" for cpus, name, _ in both(data))
@@ -809,14 +927,14 @@ def main():
     fill(ROOT / "docs/design.md", parts)
     parts = {
         "average": average + picture("average", AVERAGE, "docs/"), "goals": to_beat(data), "improve": improve(data), "cpus": grids("docs/"), "factors": "\n\n".join(factors(those) for _, _, those in both(data)), "levels": picture("levels", lines_words, "docs/") + "\n\n" + picture("levels-more", lines_words, "docs/"),
-        "level table": all_levels(data), "files": files_alone(data), "smallest": smallest(), "memory": memory(), "decoding table": decoding(data, 0), "small decoding table": "\n\n".join(f"{SIZES[s]}:\n\n{decoding(data, s)}" for s in (64, 1024, 4096)), "machines": machines(data),
+        "level table": all_levels(data), "files": files_alone(data), "smallest": smallest(), "memory": picture("memory", MEMORY_WORDS, "docs/") + "\n\n" + memory(), "decoding table": decoding(data, 0), "small decoding table": "\n\n".join(f"{SIZES[s]}:\n\n{decoding(data, s)}" for s in (64, 1024, 4096)), "machines": machines(data),
         "sequencing decoding table": sequencing(data, "d"), "sequencing level table": sequencing(data, "c"),
     }  # fmt: skip
     fill(ROOT / "RESULTS.md", parts)
     fill(ROOT / "docs/targets.md", {"weakest": weakest(data), "hungriest": hungriest(), "limits": limits_and_unsafe()})
     # crates.io shows the README, too, and there, the address of a picture for dark mode has to be complete.
     there = "docs/", "https://raw.githubusercontent.com/ptweezy/zmash/main/docs/"
-    fill(ROOT / "README.md", {"average": average + picture("average", AVERAGE, *there), "levels": picture("levels", lines_words, *there)})
+    fill(ROOT / "README.md", {"average": average + picture("average", AVERAGE, *there), "levels": picture("levels", lines_words, *there), "sizes": picture("sizes", SIZE_WORDS, *there)})
 
 
 if __name__ == "__main__":

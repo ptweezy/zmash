@@ -626,6 +626,8 @@ That list also covers levels 5 and 7, which aren't in the table: level 5 makes t
 These tables show how much memory a compressor or decompressor has in use while it works, not counting the input and the room for the output. Memory in use is what it has written to, in whole pages of 4 KB, and the stack. Each number is the largest of the 12 files, or of so many bytes from the middle of each, on x86-64 with Linux. For zmash, the number in brackets is the least that any setting of another library needs, among those whose output is as small, or at most 0.1% larger. **Bold** means that zmash needs more. libdeflate, ECT and Zopfli don't work in pieces.
 
 <!-- cpus.py memory -->
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/memory-dark.svg"><img alt="Memory in use of every level and of decompression, for zmash and other libraries" src="docs/memory.svg"></picture>
+
 | Compression, KB in use | 1 KB | 4 KB | 64 KB | 1 MB | 1 MB in pieces of 64 KB | 100 messages of 100 bytes |
 |---|---:|---:|---:|---:|---:|---:|
 | **zmash -0** | 7 (19) | 7 (27) | 7 (27) | 7 (27) | **239** (67) | **143** (7) |
@@ -716,5 +718,7 @@ bench/cpus.sh files >files.tsv       # on any machine, about ten minutes: the sm
 bench/cpus.py add files files.tsv
 bench/cpus.sh memory >memory.tsv      # with Linux on x86-64, about two minutes
 bench/cpus.py add memory memory.tsv
+bench/sizes.py ~/bench-data/libraries/src out >sizes.tsv   # with Linux on x86-64 and on 64-bit ARM, about ten minutes
+bench/cpus.py add sizes x86-64 sizes.tsv
 bench/cpus.py                        # writes this page, the tables in docs/design.md and docs/targets.md, and the pictures
 ```

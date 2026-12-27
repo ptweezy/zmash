@@ -41,6 +41,10 @@ Compression on four of these CPUs:
 <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ptweezy/zmash/main/docs/levels-dark.svg"><img alt="Speed and ratio of every level of zmash and other libraries, with a chart for each CPU" src="docs/levels.svg"></picture>
 <!-- end -->
 
+<!-- cpus.py sizes -->
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ptweezy/zmash/main/docs/sizes-dark.svg"><img alt="Binary size of zmash and other libraries: the whole library, and what it adds to a program" src="docs/sizes.svg"></picture>
+<!-- end -->
+
 "libdeflate + PRs" is libdeflate with all open pull requests that make it faster, which no release has.
 
 See [the results](RESULTS.md#direct-comparisons-at-every-level) for eleven more CPUs, decompression, small inputs and checksums, and what is still slower than in other libraries. [The design](docs/design.md) explains how it works.
@@ -65,7 +69,7 @@ These CPUs are needed most:
 
 ## Donate inference
 
-Is some of your AI plan left over this week? Paste this into your coding agent:
+Some of your AI plan left over this week? Paste this into your coding agent:
 
 ```text
 Help make zmash, a compression library, better. Clone https://github.com/ptweezy/zmash,
@@ -135,12 +139,17 @@ A project that has zmash as a dependency doesn't get the compiler settings of th
 
 ## Contributing
 
-AI-assisted contributions are welcome, and [AGENTS.md](AGENTS.md) tells agents how to make them. But this project doesn't want to advertise specific agents, so it doesn't accept commits with a "Co-Authored-By" line, or one like it, that names the agent.
+Ideas from both the organic and non-organic are welcome, and [AGENTS.md](AGENTS.md) shall guide the non-organic. I do not want to advertise specific agents, so commits or posts that name the AI agent are not accepted.
+
+AI has substantially raised my own standards for work, and this project definitely expects the same from its contributors.
 
 ## Motivation
 
 - Speeding up DNA research. Sequencing data is mostly stored and exchanged in formats that use DEFLATE, such as gzipped FASTQ files and BAM, so many of the programs that work with it spend time on compressing and decompressing.
 - Doing the same work with less energy and hardware, especially now that AI makes both more expensive.
+- Improving the compression that PNG, ZIP, gzip, PDF, Git and many websites already use. A new format needs support on both sides, but a better DEFLATE library helps right away.
+- Making compression libraries safer. Memory errors like [CVE-2018-25032](https://nvd.nist.gov/vuln/detail/CVE-2018-25032) and [CVE-2022-37434](https://nvd.nist.gov/vuln/detail/CVE-2022-37434) are a security risk.
+- Adding a little value back to older machines.
 
 ## License
 
