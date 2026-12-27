@@ -1,0 +1,145 @@
+# Fuzzing without an end, in public. A run takes about five hours on two machines, writes what it did to the branch "fuzzing", and
+# starts the next one, always with the newest version on the main branch. ci/fuzzing/relay.py does the work, and explains the records.
+# To pause it: gh workflow disable fuzzing.yml. To go on: gh workflow enable fuzzing.yml && gh workflow run fuzzing.yml
+name: Fuzzing
+
+on:
+  schedule:
+    - cron: '23 9 * * *' # only for when a run couldn't start the next one
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: How long the fuzzers run. On other branches than main, nothing is recorded.
+        type: number
+        default: 300
+
+permissions: {}
+
+# One at a time. The next one waits until this one has ended.
+concurrency:
+  group: fuzzing-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  fuzz:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: x86_64, machine: ubuntu-24.04 }
+          - { name: arm64, machine: ubuntu-24.04-arm }
+    permissions:
+      actions: read # for the corpus of the last run
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The records so far
+        id: start
+        run: |
+          mkdir -p target/ledger
+          if git ls-remote --exit-code origin refs/heads/fuzzing; then
+            git fetch -q --depth 1 origin fuzzing
+            git archive FETCH_HEAD | tar -x -C target/ledger
+          fi
+          ci/fuzzing/relay.py start target/ledger | tee -a "$GITHUB_OUTPUT"
+      - name: Go on from the last corpus
+        if: steps.start.outputs.run != ''
+        run: gh run download "$RUN" -n "fuzzing-$MACHINE" -D target/last && mkdir -p fuzz/build && cp -R target/last/corpus/. fuzz/build/ || echo "It's gone, so this starts from the seeds."
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ steps.start.outputs.run }}
+          MACHINE: ${{ steps.start.outputs.machine }}
+      - run: ci/exhaustive/tools.sh zlib fuzzer judges
+      - name: Fuzz
+        run: ci/fuzzing/relay.py run target/ledger
+        env:
+          MINUTES: ${{ inputs.minutes || 300 }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: fuzzing-${{ matrix.name }}
+          path: target/fuzzing
+          overwrite: true # when a failed job is started again
+          retention-days: 90
+
+  # This has the right to write, so it never runs anything that the fuzzers have made.
+  record:
+    name: Record
+    needs: fuzz
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      attestations: write # saves the signature
+      contents: write # for the branch "fuzzing"
+      id-token: write # says who signs: this workflow
+      issues: write # for a finding
+    cache-mode: none
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: fuzzing-*
+          path: target/from
+      - name: Add the records
+        id: record
+        run: |
+          if git ls-remote --exit-code origin refs/heads/fuzzing; then
+            git fetch -q origin fuzzing
+            git worktree add -q -B fuzzing target/ledger FETCH_HEAD
+          else
+            git worktree add -q --orphan -b fuzzing target/ledger
+          fi
+          file=$(ci/fuzzing/relay.py record target/ledger target/from/fuzzing-*)
+          echo "file=target/ledger/$file" >>"$GITHUB_OUTPUT"
+          cat target/ledger/README.md >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ steps.record.outputs.file }}
+      - name: Publish them
+        run: |
+          gh auth setup-git
+          cd target/ledger
+          git add -A
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Run $GITHUB_RUN_ID"
+          git push origin fuzzing
+      # Nobody gets a mail about a run that another run has started.
+      - name: Open an issue if an input fails
+        run: |
+          find target/from -path '*/findings/*' -type f -printf '%f\n' | sed 's/-.*//' | sort -u | while read -r target; do
+            title="Fuzzing: $target has found an input that fails"
+            open=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq length)
+            [ "$open" = 0 ] || continue
+            gh issue create --title "$title" --body "The input and how to repeat it: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/fuzzing#findings. The run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          done
+
+  next:
+    name: Start the next run
+    needs: [fuzz, record]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.record.result == 'success' }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: write # starts it
+    cache-mode: none
+    steps:
+      # A run that ends early has a problem that the next one would have, too. Then the one of the next day is soon enough.
+      - run: |
+          began=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)
+          if [ $(($(date +%s) - $(date -d "$began" +%s))) -lt 3600 ]; then echo "This one took less than an hour."; exit; fi
+          gh workflow run fuzzing.yml -R "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}

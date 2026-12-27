@@ -84,6 +84,11 @@ wrong guess that is noticed. The others are gaps in the tests.
 fuzzers, sanitizers, Miri, mistakes on purpose, real files, and sizes over 4 GB. It runs each of these jobs on your own
 computer, too. The nights leave out what `ci/nights.py` lists.
 
+## All the time
+
+`fuzzing.yml` runs the fuzzers without an end, each time from the inputs that the run before has found. What was tested and what was
+found is on [the branch `fuzzing`](https://github.com/ptweezy/zmash/tree/fuzzing). `ci/fuzzing/relay.py` says how that works.
+
 ## Other computers
 
 `ci/systems/` runs all tests on other operating systems, and `ci/emulators/` for other CPUs.

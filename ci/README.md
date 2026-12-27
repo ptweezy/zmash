@@ -14,6 +14,7 @@ Everything here runs on GitHub's machines, and most of it also on your own.
 | `emulators.yml` | nightly, release | other CPUs, older x86 CPUs, WebAssembly, and systems without an operating system, on Linux |
 | `systems.yml` | nightly, release | Windows, Apple's systems and simulators, BSDs and other systems in virtual machines |
 | `exhaustive.yml` | nightly, release | tests with new random numbers and a lot more work, fuzzing, sanitizers, Miri, mistakes on purpose, real files |
+| `fuzzing.yml` | all the time: each run starts the next one | the fuzzers, on two machines. The records are public, on [the branch `fuzzing`](https://github.com/ptweezy/zmash/tree/fuzzing), and `ci/fuzzing/relay.py` makes them |
 | `everything.yml` | nightly, release | calls all of the above, and puts together the files and the text of a release |
 | `nightly.yml` | every night in which something is new, and on Sundays | `everything.yml`, with more work |
 | `release.yml` | a tag `v1.2.3`, or by hand as a rehearsal | `everything.yml`, then a draft of the release |

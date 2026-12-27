@@ -123,6 +123,7 @@ jobs:
       - run: ci/release/version.py --check
       - run: ci/lint.sh
       - run: ci/release/test.py
+      - run: ci/fuzzing/relay.py --test
       - run: ci/performance/test.py
       - run: ci/exhaustive/tools.sh zlib fuzzer
       - run: ci/release/crate.sh

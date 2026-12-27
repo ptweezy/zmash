@@ -3,6 +3,7 @@
 #   TARGET: decompress, pieces, compress, flushes or checksum. The inputs that it finds stay in fuzz/build/TARGET/corpus and are used again.
 #   What fails ends up in fuzz/build/TARGET/ as crash-* or similar. To repeat it: fuzz/build/TARGET/fuzz FILE
 #   FUZZER_LIB: libclang_rt.fuzzer.a, if it isn't found. NIGHTLY: the version of Rust, if it isn't called nightly. JOBS=0 only builds.
+#   FUZZ_SEED: for libFuzzer's random numbers, from 1 to 4294967295 (a new one if it isn't there)
 set -eu
 cd "$(dirname "$0")"
 target=${1:?which target?} seconds=${2:-60} jobs=${3:-$(nproc)}
@@ -26,4 +27,4 @@ cd "build/$target"
 # There, the search for leaks finds 32 bytes of libFuzzer itself, and stops. On x86, it finds ours.
 [ "$arch" != aarch64 ] || export ASAN_OPTIONS=detect_leaks=0
 # With the scale, quick inputs get more tries than slow ones.
-./fuzz -fork="$jobs" -max_total_time="$seconds" -max_len=5000 -timeout=20 -rss_limit_mb=4000 -entropic_scale_per_exec_time=1 -print_final_stats=1 corpus
+./fuzz -fork="$jobs" -max_total_time="$seconds" -max_len=5000 -timeout=20 -rss_limit_mb=4000 -entropic_scale_per_exec_time=1 -print_final_stats=1 ${FUZZ_SEED:+-seed="$FUZZ_SEED"} corpus
