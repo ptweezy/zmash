@@ -11,7 +11,7 @@ A DEFLATE, zlib and gzip library in Rust.
 
 ## Goals
 
-These three never end. When one is reached everywhere, the next step takes its place. New designs have to get there, and [donated inference](#donate-inference) helps to find them:
+These three never end. When one is reached everywhere, the next step takes its place. New designs have to get there:
 
 - **Output:** smaller than with any other library, for every single file
 - **Speed:** at least twice as fast as every other library with output as small, at every level and size, and in decompression
