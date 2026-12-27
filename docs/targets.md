@@ -12,7 +12,7 @@ Where zmash is weakest today, and what could help. Everything here is a number t
 
 [bench/cpus.py](../bench/cpus.py) makes these tables from the numbers in [bench/cpus](../bench/cpus) and [bench/memory.tsv](../bench/memory.tsv).
 
-**Speed (timed).** "Now" is how many times as fast zmash is as the fastest other library whose output is as small. Only the CPU where that is least counts. [The results](../RESULTS.md#what-to-improve-next) have all others. BAM and FASTQ are [sequencing data](#sequencing-data).
+**Speed (timed).** "Now" is how many times as fast zmash is as the fastest other library whose output is as small. Only the CPU with the lowest number counts. [The results](../RESULTS.md#what-to-improve-next) have all the others. BAM and FASTQ are [sequencing data](#sequencing-data).
 
 <!-- cpus.py weakest -->
 | What | Weakest on | Now | Beside | A clear success there | Next weakest |
@@ -45,7 +45,7 @@ Where zmash is weakest today, and what could help. Everything here is a number t
 | Decompression in pieces, pieces of 4 KB | Neoverse N2 | **1.04×** | zlib-ng | 1.14×: 9% less time | Neoverse V3 1.04×, EPYC 7763 1.05× |
 <!-- end -->
 
-**Memory (exact)**, on x86-64 with Linux. "Least of the others" is the library that has the least in use, of all whose output is as small. The goal is half of that. [All numbers](../RESULTS.md#memory)
+**Memory (exact)**, on x86-64 with Linux. "Least of the others" is the lowest use of any other library whose output is as small. The goal is half of that. [All numbers](../RESULTS.md#memory)
 
 <!-- cpus.py hungriest -->
 | KB in use | Now | Least of the others | Which one | A clear success: half of the difference |
@@ -72,35 +72,35 @@ The limits in bytes are 78,343 for `x86_64-unknown-linux-gnu`, 61,052 for `aarch
 
 ## Break it
 
-An input whose output can't be read back, or that makes the library crash, hang, or give something else because of what it has worked on before, is always a win, whatever the referee says about speed. Add a test that fails on `main`. [The tests](../tests/README.md) and [the fuzzers](../fuzz) show what gets tried already. Kinds of data that nobody has thought of are more useful than more time for the same fuzzers.
+An input whose output can't be read back, or that makes the library crash, hang, or give a different result because of what it has worked on before, is always a win, whatever the referee says about speed. Add a test that fails on `main`. [The tests](../tests/README.md) and [the fuzzers](../fuzz) show what gets tried already. Kinds of data that nobody has thought of are more useful than more time for the same fuzzers.
 
-One case is open: compiled for `riscv64gc` with `-Ctarget-feature=+v`, levels 9 and 10 don't end. A repair is a win, and so is a small example that shows where the mistake is.
+One case is open: compiled for `riscv64gc` with `-Ctarget-feature=+v`, levels 9 and 10 never finish. A fix is a win, and so is a small example that shows where the mistake is.
 
 ## Sequencing data
 
 Faster DNA research is why this library exists. `bench/dna.py ~/bench-data` downloads 12 MB: FASTQ from two kinds of sequencers, and BAM. `ci/referee.py -c own -f ~/bench-data/dna/*` measures a change with them, or with files of your own. [The results](../RESULTS.md#sequencing-data) have the numbers of all three. The hardest is FASTQ from a NovaSeq, with only four different quality values, as newer sequencers write it:
 
-- **Decompression (timed)**: 1 KB of it is 81 matches of 12 bytes on average, and 29 literals. Each look-up takes about 20 cycles. More symbols per look-up don't help there, so the matches have to get cheaper, most of all those from far away.
+- **Decompression (timed)**: 1 KB of it is 81 matches of 12 bytes on average, and 29 literals. Each look-up takes about 20 cycles. More symbols per look-up don't help there, so the matches have to get cheaper, especially those from far away.
 - **Compression (exact)**: level 7's output is larger than level 6's, and level 9's is 0.7% larger than that of libdeflate + PRs -11. Level 1's output is 2.6% larger than that of libdeflate + PRs -1, and 3.9% larger on ARM.
 
 ## Ideas that look promising
 
-The numbers come from experiments, and none of this is in the library. They can be a bit different in the newest version, so measure first. Measure decompression with files of 4 MB, too: whoever decodes the same 1 MB again and again trains the CPU's branch predictor, which makes it 11 to 17% faster on Zen 5 than with new data. [The design](design.md#how-it-works) explains the names of its parts, and has [some larger plans](design.md#what-is-planned), too.
+None of this is in the library. The numbers come from experiments and can be a bit different in the newest version, so measure first. Measure decompression with files of 4 MB, too: decoding the same 1 MB again and again trains the CPU's branch predictor, which makes it 11 to 17% faster on Zen 5 than with new data. [The design](design.md#how-it-works) explains the names of its parts, and has [some larger plans](design.md#what-is-planned), too.
 
 1. **Half of the list of tokens at levels 1 to 3 (exact).** Levels 4 to 8 only fill half of it, see `learns` in src/deflate/block.rs. The others would need 92 to 96 KB less for 1 MB, for up to 0.1% more output and up to 0.8% more time.
-2. **Better sums for the hashes at levels 5 to 8 (exact).** 0.06 to 0.1% less output with the files of the Silesia corpus (0.6 to 0.7% with `mr`), and 0.02 to 0.03% with other kinds of data, for one more multiplication in `hashes` (src/deflate/middle/find.rs). In a simple form, that takes 171 bytes more on x86-64 and 229 on 64-bit ARM, which have to come from elsewhere. For 4 bytes, it adds up the 16-bit numbers from the bytes 0, 2 and 1 on, times 53473, 12635 and 14055. For 5 bytes: 0, 2, 3, 1 and 31225, 57549, 25013, 33345. For 6 bytes: 0, 2, 4, 1 and 43199, 5209, 60805, 31613. For 7 bytes: 0, 2, 5, 3 and 31285, 45741, 37351, 27947.
-3. **Header and codes as one shortest path at levels 9 and 10 (exact).** A search over the code lengths that also knows what the header costs: 0.9% less output with 512 bytes, 0.6% with 1 KB, 0.13% with 4 KB. Its time isn't measured.
+2. **Better sums for the hashes at levels 5 to 8 (exact).** 0.06 to 0.1% less output with the files of the Silesia corpus (0.6 to 0.7% with `mr`), and 0.02 to 0.03% with other kinds of data, for one more multiplication in `hashes` (src/deflate/middle/find.rs). In a simple form, that takes 171 bytes more on x86-64 and 229 on 64-bit ARM, which have to come from elsewhere. For 4 bytes, it adds up the 16-bit numbers that start at bytes 0, 2 and 1, multiplied by 53473, 12635 and 14055. For 5 bytes: 0, 2, 3, 1 and 31225, 57549, 25013, 33345. For 6 bytes: 0, 2, 4, 1 and 43199, 5209, 60805, 31613. For 7 bytes: 0, 2, 5, 3 and 31285, 45741, 37351, 27947.
+3. **Header and codes as one shortest path at levels 9 and 10 (exact).** A search over the code lengths that also knows what the header costs: 0.9% less output with 512 bytes, 0.6% with 1 KB, 0.13% with 4 KB. Its time hasn't been measured.
 4. **Noise at level 9 (exact).** If each byte value is 0.618 times as common as the one before, 1 to 4 KB get 6 to 10% larger than with libdeflate + PRs -11. First prices that count how often each byte comes bring that down to 1 to 4%, for 176 bytes of code on x86-64 and 96 on ARM.
 5. **One table for all lengths at level 9 up to 32 KB (exact and timed).** Such an input is a single region. 18% faster on a Cortex-A76, 5% on a Core i5-12400T, 1% on the M1 and M4, 1.5 MB less memory, 0.02% more output. Up to 4 KB, not fetching memory ahead brings 5% more on the first two.
 6. **The finder for long matches at level 1 from the start (exact and timed).** XML gets 38% smaller, and from 6% slower on the M4 to 35% faster on a Cortex-A76. The finder needs 56 KB instead of 120, but also 640 bytes of code on x86-64 and 480 on ARM, and in the form that has been measured, the same file gets 0.8% larger at level 6 and 2.1% at level 8.
-7. **Lanes on the Cortex-A76 and similar CPUs (timed).** `Loop::cpu()` asks for the instructions for SHA-3 there. With those for dot products instead, files decompress 1.14 times as fast, and 64 KB 1.08 times. It costs 122 KB of memory, and one file (osdb) gets 5% slower. The Cortex-A55 has these instructions, too, and nobody has measured it.
+7. **Lanes on the Cortex-A76 and similar CPUs (timed).** `Loop::cpu()` asks for the instructions for SHA-3 there. With those for dot products instead, files decompress 1.14 times as fast, and 64 KB 1.08 times. It costs 122 KB of memory, and one file (osdb) gets 5% slower. The Cortex-A55 has these instructions, too, but nobody has measured it.
 8. **Blocks that decompress faster at levels 4 to 9 (timed).** Blocks are cut by size alone. With a price for the decoder's time, 670 bits for a block and 3.4 for each symbol in its codes, zmash's own output decompresses 1 to 2% faster at level 6 and 6 to 7% at level 9, and is at most 0.04% larger. The referee only decompresses streams of zlib, so it needs a case for this.
 9. **Less memory for decompression (exact).** In pieces: decoding the input where it is, without a copy, and a smaller window save 90 KB. But pieces of 5 to 8 KB take 2 to 3% more time on a Core i5-12400T, which a copy of pieces up to 16 KB may avoid, and all of them 3 to 5% on a Cortex-A72. In one go: a ring of short segments for the records would save 100 to 140 KB, for 5 to 11% more time.
 10. **Fewer steps at level 1 (timed).** Checking the room for the output once for many groups of tokens can bring up to 3.5%, collecting only the hits that get chosen 2%, and codes that stay the same for several pieces 4%, with 192 KB less memory.
 
 ## Ideas that don't pay
 
-Experiments or calculations show that each of these loses. So they only make sense with a new reason why it should be different.
+Experiments or calculations show that each of these loses, so trying one again only makes sense with a new reason to expect a different result.
 
 **Decompression**
 

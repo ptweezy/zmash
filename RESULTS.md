@@ -1,6 +1,6 @@
 # Results
 
-How zmash does beside the fastest other libraries that compress and decompress DEFLATE, on every CPU at hand. [bench/cpus.py](bench/cpus.py) makes this page from the numbers in [bench/cpus](bench/cpus). [The design](docs/design.md) explains how the library works and [how the numbers are made](docs/design.md#how-the-numbers-are-made).
+This page compares zmash with the fastest other libraries that compress and decompress DEFLATE, on every CPU at hand. [bench/cpus.py](bench/cpus.py) makes it from the numbers in [bench/cpus](bench/cpus). [The design](docs/design.md) explains how the library works and [how the numbers are made](docs/design.md#how-the-numbers-are-made).
 
 - [What to improve next](#what-to-improve-next)
 - [All CPUs](#all-cpus)
@@ -13,7 +13,7 @@ How zmash does beside the fastest other libraries that compress and decompress D
 
 ## What to improve next
 
-[The goals](README.md#goals) measure zmash against the best library there is, including zmash itself. This table shows how often that is zmash. A case is one level with one size, or one test with [sequencing data](#sequencing-data), on one CPU, with all libraries whose output is as small. [Another table](#smallest-output) has the files where the output of another library is smaller.
+[The goals](README.md#goals) measure zmash against the best library there is, including zmash itself. This table shows how often the best one is zmash. A case is one level with one size, or one test with [sequencing data](#sequencing-data), on one CPU, and it includes all libraries whose output is as small. [Another table](#smallest-output) shows the files where another library's output is smaller.
 
 <!-- cpus.py goals -->
 | The library to beat | is zmash itself | is another one |
@@ -25,7 +25,7 @@ How zmash does beside the fastest other libraries that compress and decompress D
 | Memory | 28 of 74 cases | 46 |
 <!-- end -->
 
-All tests follow, the smallest lead first. "Now" is how many times as fast zmash is as the best other library whose output is at least as small, or at most 0.1% larger. The rows "others are faster, with larger output" look from the other side: at a level of another library, and at the fastest level of zmash whose output is as small. Where only level 10 is that small, the number is tiny, because level 10 is made for size alone. A row goes away when its goal is reached on all CPUs. The rows with BAM and FASTQ, which are [sequencing data](#sequencing-data), only cover some of the CPUs.
+The tables below list all tests, the smallest lead first. "Now" is how many times as fast zmash is as the best other library whose output is at least as small, or at most 0.1% larger. The rows "others are faster, with larger output" make the opposite comparison: they start from a level of another library and take the fastest level of zmash whose output is as small. Where only level 10 is that small, the number is tiny, because level 10 is made for size alone. A row goes away when its goal is reached on all CPUs. The rows with BAM and FASTQ, which are [sequencing data](#sequencing-data), only cover some of the CPUs.
 
 <!-- cpus.py improve -->
 ### Losses: another library is faster
@@ -148,7 +148,7 @@ All tests follow, the smallest lead first. "Now" is how many times as fast zmash
 ### Not in this test
 
 - Files of very long matches: at level 1 and from level 4 on, other libraries can be faster (see [the design](docs/design.md#5-long-matches-one-finder-for-levels-1-to-8)). Levels 10 to 12 of libdeflate + PRs take a third to two and a half times as long as level 9.
-- CPUs without AVX2 or NEON. On a Core i5-12400T with SSE2 alone, decompression has 64% of the speed of libdeflate + PRs with files of 1 MB, 67% with 64 KB and 90% with 4 KB, and is faster from 1 KB down. Compression has a smaller lead there: with files of 1 MB, about 2× at level 1, 1.5× at levels 2 and 3, and 1.8× at levels 4 to 8. With 4 KB at level 1, libdeflate + PRs is 1.2 times as fast, with smaller output.
+- CPUs without AVX2 or NEON. On a Core i5-12400T with SSE2 alone, decompression runs at 64% of the speed of libdeflate + PRs with files of 1 MB, 67% with 64 KB and 90% with 4 KB, and is faster from 1 KB down. Compression has a smaller lead there: with files of 1 MB, about 2× at level 1, 1.5× at levels 2 and 3, and 1.8× at levels 4 to 8. With 4 KB at level 1, libdeflate + PRs is 1.2 times as fast, with smaller output.
 
 ### Not about speed
 
@@ -283,9 +283,9 @@ All tests follow, the smallest lead first. "Now" is how many times as fast zmash
 
 </details>
 
-**Bold** in the table is a loss. Less than 3% in either direction is a tie, because that much can come from where the code happens to lie in memory. "Smallest" means that no other library in this test makes output that is as small, so there is nothing to compare the speed with.
+**Bold** in the table is a loss. Less than 3% in either direction is a tie, because where the code happens to lie in memory can make that much difference. "Smallest" means that no other library in this test makes output that is as small, so there is nothing to compare the speed with.
 
-A win at a level doesn't mean that nothing is faster: with small inputs, and on some CPUs with files of 1 MB, some other libraries are faster with larger output. The first part of the list above has those cases, too.
+A win at a level doesn't mean that nothing is faster: with small inputs, and on some CPUs with files of 1 MB, some other libraries are faster with larger output. The first part of the list above includes those cases, too.
 
 ## Direct Comparisons at Every Level
 
@@ -348,7 +348,7 @@ Files of 1 MB, sorted by the size of the output:
 
 ### One file at a time
 
-The numbers above add up the times of 12 files, so files that take long count most, and those are the ones that hardly get smaller. Here, each of the 12 files counts alone. The best settings of the other libraries are those that no other of their settings beats in both speed and size. Beside each of them stands the fastest level of zmash whose output is as small, or at most 0.1% larger. The first tables have the lowest number for each file, that is the setting where zmash looks worst. Where only level 10 is as small, it is tiny.
+The numbers above add up the times of 12 files, so the files that take longest count most, and those are the ones that hardly get smaller. Here, each of the 12 files is compared separately. The best settings of the other libraries are those that no other of their settings beats in both speed and size. Each of them is compared with the fastest level of zmash whose output is as small, or at most 0.1% larger. The first tables show the lowest number for each file, which is from the setting where zmash looks worst. Where only level 10 is as small, that number is tiny.
 
 <!-- cpus.py files -->
 | The worst case of each file | Ryzen 7 9800X3D | EPYC 9V45 | EPYC 9V74 | EPYC 7763 | Core i5-12400T | Xeon 6975P-C | Xeon 8573C | Xeon 8370C | Core i7-8700B |
@@ -468,7 +468,7 @@ The numbers above add up the times of 12 files, so files that take long count mo
 
 ## Smallest output
 
-Level 10 beside the strongest settings of the others, for 1 MB of each file. The smallest other output is the best one of libdeflate + PRs -12, 7-Zip -10, Zultra, Zopfli -15 and ECT -9, -10060 and -30250. That last one takes about 100 times as long as level 10.
+This table compares level 10 with the strongest settings of the other libraries, for 1 MB of each file. The smallest other output is the best one from libdeflate + PRs -12, 7-Zip -10, Zultra, Zopfli -15 and ECT -9, -10060 and -30250. ECT -30250 takes about 100 times as long as level 10.
 
 <!-- cpus.py smallest -->
 With 8 of 30 files, no other library's output is smaller. On average, the output is 0.05% larger than the best of all others for each file, and at most 0.56% larger (table.csv). In total over all files, level 10's output is larger than that of ECT -30250 (by 0.02%), and smaller than that of all other settings, by 0.08% (ECT -10060) to 1.38% (Zultra -1).
@@ -561,13 +561,13 @@ Files of 1 MB, compressed by zlib -6:
 
 ## Sequencing data
 
-Speeding up DNA research is why this library exists. These tests have 4 MiB of each of three kinds of data: aligned reads from a BAM file, and FASTQ files from two Illumina sequencers, a HiSeq with 38 different quality values and a newer NovaSeq with only four. The first two come from NA12878 of the 1000 Genomes Project, and the third one from HG002 of Genome in a Bottle, published by Google. Both genomes are public reference samples. [bench/dna.py](bench/dna.py) downloads the data, and [the last section](#how-to-renew-this-page) shows how to repeat the tests, in about two minutes.
+Speeding up DNA research is why this library exists. These tests use 4 MiB of each of three kinds of data: aligned reads from a BAM file, and FASTQ files from two Illumina sequencers, a HiSeq with 38 different quality values and a newer NovaSeq with only four. The first two come from NA12878 of the 1000 Genomes Project, and the third from HG002 of Genome in a Bottle, published by Google. Both genomes are public reference samples. [bench/dna.py](bench/dna.py) downloads the data, and [the last section](#how-to-renew-this-page) shows how to repeat the tests, in about two minutes.
 
-BAM files, and some FASTQ files, such as those from bgzip, consist of blocks with up to 64 KB of data, each compressed on its own. Here, each block has 65,280 bytes, the most that samtools and bgzip put into one. Other FASTQ files are compressed in one piece. All of them also have checksums, which aren't part of these tests.
+BAM files, and some FASTQ files, such as those from bgzip, consist of blocks with up to 64 KB of data, each compressed on its own. Here, each block holds 65,280 bytes, the most that samtools and bgzip put into one. Other FASTQ files are compressed in one piece. All of them also have checksums, which aren't part of these tests.
 
-Each cell has the speed of zmash on one core, in MB of uncompressed data per second, and in brackets how many times as fast that is as the fastest other library. The others are ISA-L, zlib-ng, zlib and "libdeflate + PRs", which is the newest source of libdeflate with [all open pull requests](docs/design.md#where-it-stands) that make it faster. For compression, a level of theirs only counts if its output is as small, or at most 0.1% larger. **Bold** is a loss of more than 3%.
+Each cell shows the speed of zmash on one core, in MB of uncompressed data per second. The number in brackets is how many times as fast that is as the fastest other library. The others are ISA-L, zlib-ng, zlib and "libdeflate + PRs", which is the newest source of libdeflate with [all open pull requests](docs/design.md#where-it-stands) that make it faster. For compression, a level of theirs only counts if its output is as small, or at most 0.1% larger. **Bold** is a loss of more than 3%.
 
-Decompression, in blocks and in one piece, of what zlib -6 and libdeflate -6 have made:
+Decompression of the output of zlib -6 and libdeflate -6, in blocks and in one piece:
 
 <!-- cpus.py sequencing decoding table -->
 | MB/s | Ryzen 7 9800X3D | Core i5-12400T | Apple M4 | Apple M1 | Cortex-A76 | Cortex-A72 |
@@ -586,7 +586,7 @@ Decompression, in blocks and in one piece, of what zlib -6 and libdeflate -6 hav
 | One piece, zlib | 3,763&nbsp;(**0.96×**) | 2,841&nbsp;(1.01×) | 3,932&nbsp;(**0.88×**) | 2,734&nbsp;(**0.91×**) | 1,186&nbsp;(**0.82×**) | 514&nbsp;(**0.95×**) |
 <!-- end -->
 
-Compression of 32 such blocks from all over each file. The ratio is the size of the data divided by that of the output. Levels 1 to 3 have other code on ARM. If that changes the ratio, the second one is for ARM:
+Compression of 32 such blocks from all over each file. The ratio is the size of the data divided by that of the output. Levels 1 to 3 use different code on ARM. Where that changes the ratio, the second number is for ARM:
 
 <!-- cpus.py sequencing level table -->
 | MB/s | Ratio | Ryzen 7 9800X3D | Core i5-12400T | Apple M4 | Apple M1 | Cortex-A76 | Cortex-A72 |
@@ -617,13 +617,13 @@ Compression of 32 such blocks from all over each file. The ratio is the size of 
 | Level 9 | 5.48 | 51&nbsp;(4.80×) | 36&nbsp;(5.27×) | 45&nbsp;(4.14×) | 32&nbsp;(4.45×) | 13&nbsp;(4.08×) | 4.5&nbsp;(2.94×) |
 <!-- end -->
 
-As with other data, a win at a level doesn't mean that nothing is faster. On the Cortex-A76 and A72, libdeflate + PRs -1 is faster than level 1 with all three kinds of data, but with BAM and HiSeq, its output is 0.3% and 2.4% larger, so it doesn't count. With BAM on x86-64, it's only 0.1% larger and does count, which is why level 1 has a much smaller lead there. [The list above](#what-to-improve-next) has the worst such case for each kind.
+As with other data, a win at a level doesn't mean that nothing is faster. On the Cortex-A76 and A72, libdeflate + PRs -1 is faster than level 1 with all three kinds of data, but with BAM and HiSeq, its output is 0.3% and 2.4% larger, so it doesn't count. With BAM on x86-64, it's only 0.1% larger and does count, which is why level 1 has a much smaller lead there. [The list above](#what-to-improve-next) shows the worst such case for each kind of data.
 
-That list also has levels 5 and 7, which aren't in the table: level 5 makes the same output as level 6 here, and level 7's is about half a percent smaller or larger. Level 10 is missing because ECT, Zopfli and 7-Zip, the ones to compare it with, aren't in this test. Of zlib-ng, only levels 1, 2, 3, 6 and 9 are in it, and of zlib, 1, 6 and 9.
+That list also covers levels 5 and 7, which aren't in the table: level 5 makes the same output as level 6 here, and level 7's is about half a percent smaller or larger. Level 10 is missing because ECT, Zopfli and 7-Zip, the ones to compare it with, aren't in this test. The test includes only levels 1, 2, 3, 6 and 9 of zlib-ng, and 1, 6 and 9 of zlib.
 
 ## Memory
 
-How much memory a compressor or decompressor has in use while it works, beside the input and the room for the output. That is what it has written to, in whole pages of 4 KB, and the stack. Each number is the largest of the 12 files, or of so many bytes from the middle of each, on x86-64 with Linux. For zmash, the least that any setting of another library needs stands in brackets, of those whose output is as small, or at most 0.1% larger. **Bold** is where zmash needs more. libdeflate, ECT and Zopfli don't work in pieces.
+These tables show how much memory a compressor or decompressor has in use while it works, not counting the input and the room for the output. Memory in use is what it has written to, in whole pages of 4 KB, and the stack. Each number is the largest of the 12 files, or of so many bytes from the middle of each, on x86-64 with Linux. For zmash, the number in brackets is the least that any setting of another library needs, among those whose output is as small, or at most 0.1% larger. **Bold** means that zmash needs more. libdeflate, ECT and Zopfli don't work in pieces.
 
 <!-- cpus.py memory -->
 | Compression, KB in use | 1 KB | 4 KB | 64 KB | 1 MB | 1 MB in pieces of 64 KB | 100 messages of 100 bytes |
@@ -675,7 +675,7 @@ How much memory a compressor or decompressor has in use while it works, beside t
 | miniz_oxide | 19 | 19 | 19 | 19 | 107 |
 <!-- end -->
 
-When a compressor or decompressor of zmash is gone, its memory waits for the next one, because many programs make a new one for every message (see [the design](docs/design.md#compression-in-pieces)). `free_unused_memory` gives it back to the system.
+When a zmash compressor or decompressor is dropped, its memory is kept for the next one, because many programs make a new one for every message (see [the design](docs/design.md#compression-in-pieces)). `free_unused_memory` gives it back to the system.
 
 ## The CPUs
 
@@ -699,7 +699,7 @@ When a compressor or decompressor of zmash is gone, its memory waits for the nex
 | Cortex-A72 | A72 | Raspberry Pi 4 | NEON |
 <!-- end -->
 
-**Sizes at random.** If all messages have the same size, a CPU learns when each one ends, and never guesses wrong. That flatters every checksum. Real messages have different sizes, so there are also tests with 1 to 64 and 1 to 1024 bytes at random, in another order in each round.
+**Sizes at random.** If all messages have the same size, a CPU learns when each one ends, and never guesses wrong. That flatters every checksum. Real messages have different sizes, so there are also tests with random sizes of 1 to 64 and 1 to 1024 bytes, in a different order in each round.
 
 Not measured here: CPUs without AVX2 or NEON, large files, other kinds of data, and libraries that are rarely the fastest, such as miniz_oxide and QPL, and zlib-rs except for decompression in pieces.
 

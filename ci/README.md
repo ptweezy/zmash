@@ -22,9 +22,10 @@ Everything here runs on GitHub's machines, and most of it also on your own.
 | `repeat.yml` | after a run that failed | starts jobs again that never got a machine, and no others |
 | `benchmark.yml`, `run.yml` | by hand | the speed of two versions on several machines, or any command: see [bench/README.md](../bench/README.md) |
 
-A push has to be answered quickly, so its ten jobs take about a quarter of an hour, and everything that takes longer waits for the
-night or a release. The nights leave out what `nights.py` lists. All but `everything.yml` can be started by hand (`gh workflow run NAME.yml --ref BRANCH`), and most have the input `only`:
-a regular expression that chooses some of the jobs or platforms. [How to make a release](../docs/releasing.md)
+A push needs a quick answer, so its ten jobs take about a quarter of an hour, and everything that takes longer waits for the night
+or a release. The nights leave out what `nights.py` lists. All but `everything.yml` can be started by hand
+(`gh workflow run NAME.yml --ref BRANCH`), and most have the input `only`: a regular expression that chooses some of the jobs or
+platforms. [How to make a release](../docs/releasing.md)
 
 ## Packages
 
@@ -41,7 +42,7 @@ a regular expression that chooses some of the jobs or platforms. [How to make a 
 
 Beside it, `zmash-VERSION-TARGET.json` says what is in it.
 
-On most platforms, nothing can run the tests. So a warning of the compiler about our code counts as an error when GitHub builds the
+On most platforms, nothing can run the tests, so a compiler warning about our code counts as an error when GitHub builds the
 packages: `CARGO_BUILD_WARNINGS=deny ci/package.sh TARGET` does the same.
 
 ## Bundles
@@ -64,10 +65,10 @@ belong. With names, such as `ci/apple/test.sh aarch64-apple-ios-sim xcframework`
 `tests/portable.c` makes random data and streams, and decodes them with a simple decoder of its own. The second one doesn't
 even need an operating system. Where Rust's standard library exists, all tests in `tests/` run, too.
 
-What passed gets written down with `ci/tested.sh`. The list of platforms in a release is made from these notes, so it says for
-each platform whether it was tested on a real CPU, in an emulator, or only built. If a system isn't at hand, its static library
-can still be tested in a program for another one. Then the place of the test starts with `in a program for`, and the list says
-"only its code". What should have been tested but wasn't gets written down, too, and the notes of the release say so.
+`ci/tested.sh` writes down what passed. The list of platforms in a release is made from these notes, so it says for each platform
+whether it was tested on a real CPU, in an emulator, or only built. If a system isn't at hand, its static library can still be
+tested in a program for another one. Then the place of the test starts with `in a program for`, and the list says "only its code".
+Whatever should have been tested but wasn't is written down, too, and appears in the notes of the release.
 
 ## Scripts for releases, and for all workflows
 
@@ -91,15 +92,16 @@ can still be tested in a program for another one. Then the place of the test sta
 
 ## How the workflows fit together
 
-`everything.yml` calls the others in this order: `packages` and `bundles`, then a job that writes down the checksums of all
-files, then all tests, then a job that writes the notes. If something can't be built, it doesn't start the tests. In a night, it
-still starts those that don't need the packages. The workflows that it calls keep to this:
+`everything.yml` calls the others in this order: `packages` and `bundles`, then a job that writes down the checksums of all files,
+then all tests, then a job that writes the notes. If something can't be built, it doesn't start the tests. In a nightly run, it
+still starts those that don't need the packages. The workflows that it calls follow these rules:
 
 - They have the triggers `workflow_dispatch` and `workflow_call`, with the same inputs, except for `rust`, which only the first has. `only` chooses jobs or platforms. If it
   chooses none, nothing runs, and that isn't an error. With `reuse`, the packages are artifacts of the same run.
 - They get no more rights than `contents: read`, and no secrets. A workflow that asks for more can't be called.
-- They have no `concurrency` that depends on `github.workflow`, because that is the name of the caller here. If the runs for a push
-  should cancel each other, the group needs the event in its name, so that they don't cancel the ones of the night or a release.
+- They have no `concurrency` that depends on `github.workflow`, because that is the name of the caller here. If the runs for a
+  push should cancel each other, the group needs the event in its name, so that they don't cancel those of a nightly run or a
+  release.
 - Before the checksums, nothing runs that comes from outside, except for the tools of the machine, of Rust and of Ubuntu.
   `packages` and `bundles` can't use a cache. Their tests need programs from elsewhere, so these two are called twice: first with
   `test: false`, and after the checksums with `reuse: true`.

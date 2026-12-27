@@ -5,21 +5,21 @@ also checks the debug assertions. If there is little memory, fewer tests run at 
 
 Every stream goes through all variants of the code, one after the other: with all features of the CPU, without the newest,
 and so on. Input and output lie right in front of memory that can't be accessed, right behind such memory, or between bytes
-that are checked afterward. The output contains wrong bytes before, so what isn't written is noticed. zlib and a simple
-decoder (`util/reference.rs`) say what has to come out: exactly how many bytes are read and written, and which error it is.
-(If the output is too small, and the input is also wrong or too short behind that, either error is right.) Both have to
-agree. zlib comes from the system, at run time: `libz.so.1` on Linux, and `/usr/lib/libz.1.dylib` on macOS. Windows has none, so
+that are checked afterward. The output is filled with wrong bytes first, so any byte that isn't written is noticed. zlib and
+a simple decoder (`util/reference.rs`) say what has to come out, exactly how many bytes are read and written, and which error
+it is. (If the output is too small, and the input is also wrong or too short after that point, either error is right.) Both
+have to agree. zlib comes from the system, at run time: `libz.so.1` on Linux, and `/usr/lib/libz.1.dylib` on macOS. Windows has none, so
 there `ZLIB` has to name one, such as MSYS2's `zlib1.dll`. Without it, the simple decoder is the only judge.
 
 Every input that is compressed also goes through in random pieces, down to one byte and with empty ones, on both sides, with
 random flushes between them (`util/flushes.rs`). At a flush, a decoder that has seen nothing more has to return everything so
-far, and it has to be able to start behind a full one.
+far, and after a full flush, it has to be able to start there.
 Every stream that is decompressed also goes through in random pieces, down to one byte and with empty ones, on both sides
 (`util/pieces.rs`). The bytes, the error and the number of bytes read have to be the same as in one go, and everything that
 the input allows has to come out right away.
 
-Nothing may depend on what earlier inputs have left in memory. So the unit tests in `src` fill all memory of a compressor or a
-decompressor with other bytes first, and then compare what comes out with the output of a new one.
+Nothing may depend on what earlier inputs have left in memory. So the unit tests in `src` first fill all memory of a compressor
+or a decompressor with other bytes, and then compare its output with that of a new one.
 
 | Files | |
 |---|---|
@@ -71,30 +71,31 @@ Environment variables:
 ## Tests of the tests
 
 `tests/coverage.py` lists the lines of the library, or parts of them, that no test reaches, and with `--conditions` also the
-conditions that never changed. `not-reached.txt` says why some can't be reached, or only on other CPUs. If a function isn't in
-there, a test is missing.
+conditions that never changed. `not-reached.txt` says why some can't be reached, or only on other CPUs. If a function isn't
+listed there, a test is missing.
 
 `tests/mutants.py` puts one small mistake at a time into the library, such as `<` instead of `<=`, and shows those that no
-test finds. Many of these make no difference: a loop that is left a bit earlier for one that does the same more slowly, or a
-wrong guess that is noticed. The others are gaps in the tests.
+test finds. Many of these make no difference: the code leaves a loop a bit earlier for one that does the same more slowly, or
+makes a wrong guess that is noticed. The others are gaps in the tests.
 
 ## Every night and before a release
 
 `ci/exhaustive/run.py` lists what runs then, for hours and on several machines: these tests with new random numbers, the
-fuzzers, sanitizers, Miri, mistakes on purpose, real files, and sizes over 4 GB. It runs each of these jobs on your own
-computer, too. The nights leave out what `ci/nights.py` lists.
+fuzzers, sanitizers, Miri, deliberate mistakes, real files, and sizes over 4 GB. It can also run each of these jobs on your own
+computer. The nights leave out what `ci/nights.py` lists.
 
 ## All the time
 
-`fuzzing.yml` runs the fuzzers without an end, each time from the inputs that the run before has found. What was tested and what was
-found is on [the branch `fuzzing`](https://github.com/ptweezy/zmash/tree/fuzzing). `ci/fuzzing/relay.py` says how that works.
+`fuzzing.yml` runs the fuzzers continuously, and each run starts from the inputs that the one before has found. What was tested
+and what was found is on [the branch `fuzzing`](https://github.com/ptweezy/zmash/tree/fuzzing). `ci/fuzzing/relay.py` explains
+how that works.
 
 ## Other computers
 
 `ci/systems/` runs all tests on other operating systems, and `ci/emulators/` for other CPUs.
 
 On Apple's CPUs, the compiler may use everything that an M1 has, so there is only one variant of the code.
-`cargo test --release --config "build.rustflags=['-Ctarget-cpu=generic']"` tests those for other ARM CPUs, too. With
+`cargo test --release --config "build.rustflags=['-Ctarget-cpu=generic']"` also tests those for other ARM CPUs. With
 `RUSTFLAGS` instead, the compiler settings in `.cargo/config.toml` would be missing. In the same way,
 `--config "build.rustflags=['--cfg=zmash_narrow']"` tests the decoder for CPUs with 32-bit registers, on any computer.
 
@@ -107,9 +108,9 @@ the same output with AVX2 and NEON.
 finder has its turn there, but the best level only in tests of its own. `tests/i686.sh` runs all tests as a 32-bit program. Both
 include the unit tests in `src/`.
 
-Some unsafe code never runs in Miri: the loop that decodes in ten places at once, which is assembly, the code for 64-bit ARM, the
-questions to the CPU about its features, and the C interface. The other tests run all of that on real CPUs, with inputs and
-outputs next to memory that can't be used (for the C interface, set `LIBRARY`). Valgrind finds decisions that depend on memory
-without a value, in assembly, too, but it doesn't know AVX-512:
+Some unsafe code never runs in Miri: the loop that decodes in ten places at once (which is assembly), the code for 64-bit ARM,
+the code that asks the CPU about its features, and the C interface. The other tests run all of that on real CPUs, with inputs
+and outputs next to memory that can't be used (for the C interface, set `LIBRARY`). Valgrind finds decisions that depend on
+uninitialized memory, even in assembly, but it doesn't know AVX-512:
 `CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="valgrind -q --error-exitcode=9 --trace-children=yes" SMALL=1 JOBS=8 cargo test
 --release --test all -- --skip small_stack --skip big::`

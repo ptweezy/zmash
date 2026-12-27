@@ -15,10 +15,10 @@ At the end of a run, there is a table that says for each platform what was teste
 - **package**: the C library from the package, with two programs in C, pkg-config and CMake (`ci/test-package.sh`)
 - **all tests**: those in `tests/`, in Rust. The unit tests in `src/` depend on the CPU, not on the system, so they only run in some places.
 - **most tests**: without those with more than 4 GB, which take long on some systems, and don't work on Hurd and Cygwin
-- **1/11 of the cases**: each of the tests has only done one of 11 cases, because the same code gets all of it in another place.
-- **with the shared library**: what the tests in Rust test is `libzmash.so`, `libzmash.dylib` or `zmash.dll` from the package.
+- **1/11 of the cases**: each of the tests has only run one of 11 cases, because the same code gets all of them in another place.
+- **with the shared library**: the tests in Rust test `libzmash.so`, `libzmash.dylib` or `zmash.dll` from the package.
 
-If an image or another system's own packages can't be downloaded, that isn't a mistake of the library. Then the script ends with
+If an image or another system's own packages can't be downloaded, that isn't a mistake in the library. The script then ends with
 exit code 75, its job goes on with the rest and only warns, and the table says what wasn't tested.
 
 ## On your own computer

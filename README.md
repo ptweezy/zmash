@@ -54,9 +54,9 @@ git clone https://github.com/ptweezy/zmash && cd zmash
 bench/contribute.sh
 ```
 
-It shows how zmash does on your computer, and writes a text file for [this form](https://github.com/ptweezy/zmash/issues/new?template=benchmark.yml). It needs Linux, WSL or macOS, with Rust 1.100, Python 3.9, git, cmake, make, and clang or gcc. On x86, nasm lets ISA-L take part. It asks before it downloads the other libraries and the test data, installs nothing, and sends nothing.
+It shows how zmash performs on your computer, and writes a text file for [this form](https://github.com/ptweezy/zmash/issues/new?template=benchmark.yml). It needs Linux, WSL or macOS, with Rust 1.100, Python 3.9, git, cmake, make, and clang or gcc. On x86, ISA-L can only take part if nasm is installed. It asks before it downloads the other libraries and the test data, installs nothing, and sends nothing.
 
-These are missing most:
+These CPUs are needed most:
 
 - Apple M2, M3 and M5
 - AMD Zen 2, and Zen 3 and Zen 4 in desktops and laptops
@@ -76,9 +76,9 @@ that clone and in ~/bench-data, the folder for the test data. Ask me before you
 download, install or post anything else.
 ```
 
-Most goals of this project are numbers that a script can check, so your agent can tell by itself whether a change helps. [The referee](ci/referee.py) tests it, measures it beside `main`, and writes the text for the pull request. GitHub's machines then repeat that on other CPUs.
+A script can check most goals of this project, because they are numbers, so your agent can tell by itself whether a change helps. [The referee](ci/referee.py) tests it, measures it beside `main`, and writes the text for the pull request. GitHub's machines then repeat that on other CPUs.
 
-[The open targets](docs/targets.md) are the places where zmash is weakest today. That page also has ideas that look promising, and others that don't pay. Targets about output size, code size and memory don't need a quiet computer, so an agent in the cloud can work on them, too. Attempts without success help as well: there is [a form](https://github.com/ptweezy/zmash/issues/new?template=tried.yml) for them.
+[The open targets](docs/targets.md) are the places where zmash is weakest today. That page also lists ideas that look promising, and others that don't pay off. Targets about output size, code size and memory don't need a quiet computer, so an agent in the cloud can work on them, too. Unsuccessful attempts help as well, and there is [a form](https://github.com/ptweezy/zmash/issues/new?template=tried.yml) for them.
 
 ## Download
 
@@ -90,7 +90,7 @@ Each version is on [GitHub](https://github.com/ptweezy/zmash/releases) and on [c
 - **Swift and Xcode**: an XCFramework for all of Apple's systems.
 - **Android**: a package for Gradle, with both libraries for all CPUs.
 
-The text of each release has links to the most common ones. It also says how each platform was tested, and how to check that a file was built from this source.
+The notes of each release link to the most common ones. They also say how each platform was tested, and how to check that a file was built from this source.
 
 ## Using it
 
@@ -103,7 +103,7 @@ Decompressor::new().decompress(Format::Gzip, &compressed, &mut out).unwrap();
 assert_eq!(&out, b"hello");
 ```
 
-Data that is too large for memory, or that arrives or is made bit by bit, can go through in pieces. `CompressWriter` compresses everything that is written to it, and `DecompressReader` decompresses files and everything else that is a reader:
+Data that is too large for memory, or that arrives or is made bit by bit, can be processed in pieces. `CompressWriter` compresses everything that is written to it, and `DecompressReader` decompresses files and any other reader:
 
 ```rust
 use std::{fs::File, io, io::BufReader};
@@ -122,20 +122,20 @@ fn unpack(from: &str, to: &str) -> io::Result<u64> {
 }
 ```
 
-Where there is no writer or reader, `StreamCompressor` and `StreamDecompressor` take the pieces as they come, and need no standard library. The first one also has flushes, for messages that have to arrive at once, and both have preset dictionaries.
+Where there is no writer or reader, `StreamCompressor` and `StreamDecompressor` take the pieces as they come, and need no standard library. `StreamCompressor` also has flushes, for messages that have to arrive at once, and both support preset dictionaries.
 
-Its interface can still change before version 1.0. It needs Rust 1.100 or newer, because recent versions can do more without unsafe code. It has no dependencies and works without the standard library. Unsafe code is denied by default, and the few modules that need some are listed in [src/lib.rs](src/lib.rs).
+The interface can still change before version 1.0. zmash needs Rust 1.100 or newer, because recent versions can do more without unsafe code. It has no dependencies and works without the standard library. Unsafe code is denied by default, and the few modules that need some are listed in [src/lib.rs](src/lib.rs).
 
 - `cargo test` builds and tests it. [What the tests do](tests/README.md)
-- `cargo build --release -p zmash-capi` makes a C library out of it, with [this header](capi/include/zmash.h). That part needs unsafe code for C's pointers. Rust puts functions like `sqrt()` and `fmod()` of its own into every static library, so name `-lm` in front of `libzmash.a` if your program should get those of your system.
+- `cargo build --release -p zmash-capi` builds a C library, with [this header](capi/include/zmash.h). That part needs unsafe code for C's pointers. Rust puts functions like `sqrt()` and `fmod()` of its own into every static library, so put `-lm` before `libzmash.a` if your program should use those of your system.
 - `wasm/` makes [a package for JavaScript](wasm/README.md), with WebAssembly, for browsers, Node.js, Deno and Bun.
 - `bench/` compares it with [other libraries](bench/README.md).
 
-A project that has zmash as a dependency doesn't get the compiler settings of this repository. Without them, zmash is as fast, and only checksums of less than 300 bytes can take a few CPU cycles longer. But it takes more room: a program for x86-64 that compresses and decompresses grows by 106 KB instead of 84. For the smallest code, take the `[profile.release]` section of [Cargo.toml](Cargo.toml) and the `[build]` section of [.cargo/config.toml](.cargo/config.toml). With only the second one, it's 89 KB. All of this applies to every crate of your project, and a future compiler may refuse the options for LLVM.
+A project that has zmash as a dependency doesn't get the compiler settings of this repository. Without them, zmash is just as fast, except that checksums of less than 300 bytes can take a few CPU cycles longer. But it takes more space: a program for x86-64 that compresses and decompresses grows by 106 KB instead of 84. For the smallest code, take the `[profile.release]` section of [Cargo.toml](Cargo.toml) and the `[build]` section of [.cargo/config.toml](.cargo/config.toml). With only the `[build]` section, it's 89 KB. All of this applies to every crate of your project, and a future compiler may refuse the options for LLVM.
 
 ## Contributing
 
-AI-assisted contributions are welcome, and [AGENTS.md](AGENTS.md) tells agents how to make them. But this project doesn't accept commits with a "Co-Authored-By" line, or one like it, that names the agent, because it doesn't want to advertise specific agents.
+AI-assisted contributions are welcome, and [AGENTS.md](AGENTS.md) tells agents how to make them. But this project doesn't want to advertise specific agents, so it doesn't accept commits with a "Co-Authored-By" line, or one like it, that names the agent.
 
 ## Motivation
 
