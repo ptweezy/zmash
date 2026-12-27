@@ -12,7 +12,17 @@ How zmash does beside the fastest other libraries that compress and decompress D
 
 ## What to improve next
 
-Everything that is below [its goal](docs/design.md#where-it-stands) on any CPU: losses first, and in each part, what is furthest from its goal. "Now" is how many times as fast zmash is as the best other library whose output is at least as small, or at most 0.1% larger. The rows "others are faster, with larger output" look from the other side: at a level of another library, and at the fastest level of zmash whose output is as small. Where only level 10 is that small, the number is tiny, because level 10 is made for size alone. A row goes away when its goal is reached on all CPUs.
+How close [the goals](README.md#goals) for speed and memory are. A case is one level and size on one CPU, beside the best other library whose output is as small. [Another table](#smallest-output) has the files where the output of another library is smaller.
+
+<!-- cpus.py goals -->
+| Goal | Reached in | At least as good as the best other library in |
+|---|---:|---:|
+| Compression: twice as fast | 634 of 705 cases | 705 of 705 cases |
+| Decompression: twice as fast | 6 of 90 cases | 88 of 90 cases |
+| Memory: half as much | 19 of 74 cases | 28 of 74 cases |
+<!-- end -->
+
+Everything that is below [its next step](docs/design.md#where-it-stands) on any CPU, the smallest lead first. "Now" is how many times as fast zmash is as the best other library whose output is at least as small, or at most 0.1% larger. The rows "others are faster, with larger output" look from the other side: at a level of another library, and at the fastest level of zmash whose output is as small. Where only level 10 is that small, the number is tiny, because level 10 is made for size alone. A row goes away when its goal is reached on all CPUs.
 
 <!-- cpus.py improve -->
 ### Losses: another library is faster
@@ -30,45 +40,59 @@ Everything that is below [its goal](docs/design.md#where-it-stands) on any CPU: 
 | 9 | Compression, `mozilla` alone: others are faster, with larger output | EPYC 9V45 | **0.12×** | a win | libdeflate + PRs -11, ratio 3.60 | every CPU |
 | 10 | Compression, `nci` alone: others are faster, with larger output | EPYC 9V45 | **0.17×** | a win | libdeflate + PRs -11, ratio 11.63 | every CPU |
 | 11 | Compression, `x-ray` alone: others are faster, with larger output | Cortex-A72 | **0.38×** | a win | libdeflate + PRs -10, ratio 1.41 | 13 of 15 CPUs |
-| 12 | Checksums, CRC-32, 1 to 64 bytes | Core i7-8700B | **0.91×** | 2× | libdeflate | 7 of 15 CPUs |
-| 13 | Compression, `sao` alone: others are faster, with larger output | Cortex-A72 | **0.52×** | a win | libdeflate + PRs -10, ratio 1.37 | 11 of 15 CPUs |
-| 14 | Compression, `mr` alone: others are faster, with larger output | Cortex-A72 | **0.54×** | a win | libslz -1, ratio 1.33 | every CPU |
-| 15 | Compression, 256 bytes: others are faster, with larger output | Cortex-A72 | **0.57×** | a win | ISA-L -0, ratio 1.04 | 13 of 15 CPUs |
-| 16 | Decompression, files of 1 MB | Cortex-A72 | **0.97×** | 1.7× | libdeflate | 14 of 15 CPUs |
-| 17 | Checksums, CRC-32, 64 bytes | Core i7-8700B | **0.70×** | a win | libdeflate | only there |
-| 18 | Compression, files of 1 MB: others are faster, with larger output | Cortex-A72 | **0.71×** | a win | libslz -1, ratio 1.89 | Neoverse N2, Cortex-A76 |
-| 19 | Checksums, CRC-32, 1 to 1024 bytes | Core i7-8700B | **0.86×** | 1.2× | ISA-L | Cortex-A72, Cortex-A76, Neoverse N2 |
-| 20 | Checksums, CRC-32, 1 KB | Core i7-8700B | **0.78×** | a win | ISA-L | 7 of 15 CPUs |
-| 21 | Checksums, Adler-32, 64 bytes | EPYC 9V45 | **0.86×** | a win | zlib-ng | Cortex-A76, Core i5-12400T |
-| 22 | Checksums, Adler-32, 1 KB | Ryzen 7 9800X3D | **0.89×** | a win | zlib-ng | 5 of 15 CPUs |
-| 23 | Checksums, CRC-32, 1 MB | Xeon 8573C | **0.94×** | a win | zlib-ng | 10 of 15 CPUs |
-| 24 | Compression, 1 KB: others are faster, with larger output | Xeon 8370C | **0.96×** | a win | libdeflate + PRs -1, ratio 1.84 | Core i5-12400T |
+| 12 | Compression, `sao` alone: others are faster, with larger output | Cortex-A72 | **0.52×** | a win | libdeflate + PRs -10, ratio 1.37 | 11 of 15 CPUs |
+| 13 | Compression, `mr` alone: others are faster, with larger output | Cortex-A72 | **0.54×** | a win | libslz -1, ratio 1.33 | every CPU |
+| 14 | Compression, 256 bytes: others are faster, with larger output | Cortex-A72 | **0.57×** | a win | ISA-L -0, ratio 1.04 | 13 of 15 CPUs |
+| 15 | Checksums, CRC-32, 64 bytes | Core i7-8700B | **0.70×** | a win | libdeflate | only there |
+| 16 | Compression, files of 1 MB: others are faster, with larger output | Cortex-A72 | **0.71×** | a win | libslz -1, ratio 1.89 | Neoverse N2, Cortex-A76 |
+| 17 | Checksums, CRC-32, 1 KB | Core i7-8700B | **0.78×** | a win | ISA-L | 7 of 15 CPUs |
+| 18 | Checksums, Adler-32, 64 bytes | EPYC 9V45 | **0.86×** | a win | zlib-ng | Cortex-A76, Core i5-12400T |
+| 19 | Checksums, CRC-32, 1 to 1024 bytes | Core i7-8700B | **0.86×** | a win | ISA-L | only there |
+| 20 | Checksums, Adler-32, 1 KB | Ryzen 7 9800X3D | **0.89×** | a win | zlib-ng | 5 of 15 CPUs |
+| 21 | Checksums, CRC-32, 1 to 64 bytes | Core i7-8700B | **0.91×** | a win | libdeflate | only there |
+| 22 | Checksums, CRC-32, 1 MB | Xeon 8573C | **0.94×** | a win | zlib-ng | 10 of 15 CPUs |
+| 23 | Compression, 1 KB: others are faster, with larger output | Xeon 8370C | **0.96×** | a win | libdeflate + PRs -1, ratio 1.84 | Core i5-12400T |
+| 24 | Decompression, files of 1 MB | Cortex-A72 | **0.97×** | a win | libdeflate | Cortex-A76 |
 
 ### Ties: within 3% of the best other library
 
 | | What | Where it is worst | Now | Goal | Best other library there | Below the goal on |
 |---:|---|---|---:|---:|---|---|
-| 25 | Decompression, 4 KB | Core i7-8700B | **0.98×** | 1.5× | libdeflate + PRs | every CPU |
-| 26 | Decompression in pieces, Pieces of 64 KB | Cortex-A72 | **1.01×** | 1.5× | dougallj's zlib | 5 of 15 CPUs |
-| 27 | Checksums, Adler-32, 1 MB | Cortex-A72 | **1.00×** | a win | libdeflate | EPYC 7763, Ryzen 7 9800X3D |
+| 25 | Decompression, 4 KB | Core i7-8700B | **0.98×** | a win | libdeflate + PRs | Cortex-A72 |
+| 26 | Checksums, Adler-32, 1 MB | Cortex-A72 | **1.00×** | a win | libdeflate | EPYC 7763, Ryzen 7 9800X3D |
+| 27 | Decompression in pieces, Pieces of 64 KB | Cortex-A72 | **1.01×** | a win | dougallj's zlib | only there |
 
-### Wins that are below the goal
+### Wins, and the next step for each
 
-<details><summary>11 of them</summary>
+<details><summary>25 of them</summary>
 
 | | What | Where it is worst | Now | Goal | Best other library there | Below the goal on |
 |---:|---|---|---:|---:|---|---|
-| 28 | Compression, 64 bytes, level 1 | Ryzen 7 9800X3D | **2.13×** | 5× | libdeflate + PRs -1 | every CPU |
-| 29 | Checksums, Adler-32, 1 to 64 bytes | Ryzen 7 9800X3D | **1.19×** | 2× | libdeflate | Cortex-A72, Neoverse N2, Core i5-12400T |
-| 30 | Decompression, 64 KB | Cortex-A72 | **1.03×** | 1.7× | libdeflate + PRs | 13 of 15 CPUs |
-| 31 | Compression, 4 KB, level 9 | Cortex-A72 | **1.03×** | 1.5× | libdeflate + PRs -10 | 10 of 15 CPUs |
-| 32 | Decompression, 1 KB | Core i7-8700B | **1.13×** | 1.5× | libdeflate + PRs | every CPU |
-| 33 | Compression, level 9, files of 1 MB | Cortex-A72 | **1.13×** | 1.5× | libdeflate + PRs -11 | only there |
-| 34 | Decompression in pieces, Pieces of 1 KB | Ryzen 7 9800X3D | **1.16×** | 1.5× | ISA-L | 10 of 15 CPUs |
+| 28 | Decompression, 64 KB | Cortex-A72 | **1.03×** | 1.5× | libdeflate + PRs | 8 of 15 CPUs |
+| 29 | Checksums, Adler-32, 1 to 1024 bytes | Core i5-12400T | **1.03×** | 1.5× | libdeflate | 11 of 15 CPUs |
+| 30 | Compression, 4 KB, level 9 | Cortex-A72 | **1.03×** | 1.5× | libdeflate + PRs -10 | 10 of 15 CPUs |
+| 31 | Decompression, 1 KB | Core i7-8700B | **1.13×** | 1.5× | libdeflate + PRs | every CPU |
+| 32 | Compression, level 9, files of 1 MB | Cortex-A72 | **1.13×** | 1.5× | libdeflate + PRs -11 | only there |
+| 33 | Decompression in pieces, Pieces of 1 KB | Ryzen 7 9800X3D | **1.16×** | 1.5× | ISA-L | 10 of 15 CPUs |
+| 34 | Checksums, Adler-32, 1 to 64 bytes | Ryzen 7 9800X3D | **1.19×** | 1.5× | libdeflate | Cortex-A72 |
 | 35 | Decompression in pieces, Pieces of 4 KB | Cortex-A72 | **1.21×** | 1.5× | dougallj's zlib | 5 of 15 CPUs |
-| 36 | Checksums, Adler-32, 1 to 1024 bytes | Core i5-12400T | **1.03×** | 1.2× | libdeflate | Cortex-A72 |
-| 37 | Compression, 4 KB, level 1 | Cortex-A72 | **1.35×** | 1.5× | libdeflate + PRs -1 | only there |
-| 38 | Decompression, 256 bytes | Core i7-8700B | **1.46×** | 1.5× | libdeflate + PRs | only there |
+| 36 | Compression, 4 KB, level 1 | Cortex-A72 | **1.35×** | 1.5× | libdeflate + PRs -1 | only there |
+| 37 | Decompression, 256 bytes | Core i7-8700B | **1.46×** | 1.5× | libdeflate + PRs | only there |
+| 38 | Decompression, 64 bytes | Core i7-8700B | **1.61×** | 2× | libdeflate | 9 of 15 CPUs |
+| 39 | Compression, level 1, files of 1 MB | Cortex-A72 | **1.73×** | 2× | libdeflate -1 | Xeon 6975P-C, Xeon 8573C |
+| 40 | Compression, 1 KB, level 1 | Cortex-A72 | **2.06×** | 3× | libdeflate + PRs -1 | 13 of 15 CPUs |
+| 41 | Compression, 64 bytes, level 1 | Ryzen 7 9800X3D | **2.13×** | 3× | libdeflate + PRs -1 | every CPU |
+| 42 | Compression, 256 bytes, level 1 | Cortex-A72 | **2.14×** | 3× | libdeflate + PRs -1 | 14 of 15 CPUs |
+| 43 | Compression, level 4, files of 1 MB | Cortex-A72 | **2.26×** | 3× | libdeflate + PRs -8 | Neoverse N2, Cortex-A76 |
+| 44 | Compression, level 3, files of 1 MB | Cortex-A72 | **2.39×** | 3× | libdeflate + PRs -5 | Neoverse V3, Cortex-A76, Neoverse N2 |
+| 45 | Compression, level 2, files of 1 MB | Cortex-A72 | **2.44×** | 3× | zlib-ng -3 | Neoverse V3, Cortex-A76, Neoverse N2 |
+| 46 | Compression, 4 KB, level 8 | Cortex-A72 | **2.78×** | 3× | libdeflate + PRs -10 | only there |
+| 47 | Compression, level 8, files of 1 MB | Cortex-A72 | **3.44×** | 5× | libdeflate + PRs -10 | Neoverse N2, Cortex-A76, Neoverse V3 |
+| 48 | Compression, 4 KB, level 10 | EPYC 9V45 | **3.96×** | 5× | ECT -9 | 13 of 15 CPUs |
+| 49 | Compression, level 7, files of 1 MB | Cortex-A72 | **4.40×** | 5× | libdeflate + PRs -10 | only there |
+| 50 | Compression, level 6, files of 1 MB | Cortex-A72 | **5.92×** | 10× | libdeflate + PRs -10 | 6 of 15 CPUs |
+| 51 | Compression, level 5, files of 1 MB | Cortex-A72 | **6.94×** | 10× | libdeflate + PRs -10 | Neoverse N2, Neoverse V3, Cortex-A76 |
+| 52 | Compression, 64 bytes, level 10 | EPYC 9V74 | **14.4×** | 20× | Zopfli -15 | 12 of 15 CPUs |
 
 </details>
 <!-- end -->

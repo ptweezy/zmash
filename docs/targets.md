@@ -32,7 +32,7 @@ Where zmash is weakest today, and what could help. Everything here is a number t
 | Checksums, Adler-32, 1 to 1024 bytes | Core i5-12400T (Alder Lake) | **1.03×** | libdeflate | 1.13×: 9% less time | Cortex-A72 1.14×, Neoverse N2 1.40× |
 <!-- end -->
 
-**Memory (exact)**, on x86-64 with Linux. "Least of the others" is the library that has the least in use, of all whose output is as small. [All numbers](../RESULTS.md#memory)
+**Memory (exact)**, on x86-64 with Linux. "Least of the others" is the library that has the least in use, of all whose output is as small. The goal is half of that. [All numbers](../RESULTS.md#memory)
 
 <!-- cpus.py hungriest -->
 | KB in use | Now | Least of the others | Which one | A clear success: half of the difference |

@@ -11,12 +11,19 @@ A DEFLATE, zlib and gzip library in Rust.
 
 ## Goals
 
-- Better compression ratios than all other libraries
-- Faster than all other libraries
+These three never end. When one is reached everywhere, the next step takes its place. New designs have to get there, and [donated inference](#donate-inference) helps to find them:
+
+- **Output:** smaller than with any other library, for every single file
+- **Speed:** at least twice as fast as every other library with output as small, at every level and size, and in decompression
+- **Memory:** at most half of what other libraries need for output as small
+
+These stay as they are:
+
 - Smaller binary than libdeflate and zlib, with its growth kept extremely limited
 - Memory-safe
 - As portable as possible, with all solutions applying as widely as possible on all CPUs
-- Memory usage equivalent to or better than that of other libraries
+
+[The results](RESULTS.md#what-to-improve-next) show how close the goals are, and [the targets](docs/targets.md) what to work on next.
 
 ## Direct Comparisons at Every Level
 
