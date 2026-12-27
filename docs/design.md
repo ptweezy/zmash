@@ -31,28 +31,28 @@ Higher is faster, and further to the right is smaller output. The scale for the 
 <!-- cpus.py level table -->
 | MB/s | Ratio | Ryzen 7 9800X3D | EPYC 9V74 | Core i5-12400T | Xeon 6975P-C | Apple M4 | Neoverse N2 | Cortex-A76 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| libslz, level 1 | 1.892 | 921 | 597 | 707 | 636 | 930 | 643 | 362 |
-| ISA-L, level 0 | 2.153 | 891 | 564 | 639 | 601 | 603 | 419 | 230 |
-| zlib-ng, level 1 | 2.429 | 406 | 268 | 286 | 270 | 398 | 295 | 174 |
-| ISA-L, level 1 | 2.450 | 888 | 570 | 662 | 652 | 379 | 244 | 131 |
-| libdeflate + PRs, level 1 | 2.490 | 911 | 578 | 687 | 647 | 846 | 551 | 296 |
-| **zmash, level 1** | 2.509 | **1,288** | **754** | **927** | **864** | **1,290** | **582** | **327** |
-| ISA-L, level 3 | 2.537 | 542 | 306 | 323 | 459 | 240 | 146 | 79 |
-| **zmash, level 2** | 2.611 | **1,110** | **653** | **805** | **753** | **1,101** | **511** | **287** |
-| libdeflate + PRs, level 2 | 2.677 | 258 | 174 | 186 | 184 | 258 | 170 | 98 |
-| **zmash, level 3** | 2.743 | **798** | **461** | **575** | **536** | **796** | **359** | **204** |
-| zlib, level 6 | 2.780 | 44 | 28 | 33 | 31 | 50 | 34 | 20 |
-| libdeflate + PRs, level 5 | 2.782 | 195 | 132 | 137 | 134 | 194 | 126 | 72 |
-| libdeflate + PRs, level 6 | 2.813 | 172 | 116 | 120 | 115 | 169 | 111 | 63 |
-| libdeflate + PRs, level 7 | 2.827 | 140 | 96 | 101 | 98 | 136 | 91 | 53 |
-| libdeflate + PRs, level 9 | 2.844 | 86 | 54 | 60 | 56 | 78 | 55 | 31 |
-| **zmash, level 4** | 2.844 | **478** | **290** | **329** | **312** | **421** | **183** | **106** |
-| **zmash, level 5** | 2.857 | **412** | **248** | **281** | **266** | **357** | **152** | **88** |
-| **zmash, level 6** | 2.875 | **371** | **221** | **248** | **235** | **312** | **131** | **76** |
-| **zmash, level 7** | 2.883 | **303** | **178** | **199** | **189** | **248** | **102** | **59** |
-| **zmash, level 8** | 2.889 | **243** | **143** | **160** | **152** | **200** | **80** | **47** |
-| libdeflate + PRs, level 10 | 2.928 | 31 | 20 | 20 | 20 | 33 | 20 | 10 |
-| **zmash, level 9** | 2.931 | **74** | **43** | **42** | **40** | **70** | **31** | **13** |
+| libslz, level 1 | 1.892 | 924 | 593 | 704 | 638 | 950 | 640 | 364 |
+| ISA-L, level 0 | 2.153 | 892 | 563 | 642 | 603 | 613 | 418 | 230 |
+| zlib-ng, level 1 | 2.429 | 406 | 267 | 286 | 270 | 402 | 293 | 174 |
+| ISA-L, level 1 | 2.450 | 890 | 569 | 662 | 650 | 385 | 244 | 131 |
+| libdeflate + PRs, level 1 | 2.490 | 913 | 577 | 684 | 646 | 859 | 550 | 295 |
+| **zmash, level 1** | 2.509 | **1,285** | **751** | **923** | **852** | **1,309** | **578** | **327** |
+| ISA-L, level 3 | 2.537 | 543 | 306 | 323 | 446 | 243 | 146 | 79 |
+| **zmash, level 2** | 2.611 | **1,114** | **652** | **804** | **741** | **1,115** | **509** | **288** |
+| libdeflate + PRs, level 2 | 2.677 | 265 | 173 | 186 | 183 | 264 | 169 | 97 |
+| **zmash, level 3** | 2.743 | **801** | **459** | **571** | **526** | **806** | **358** | **204** |
+| zlib, level 6 | 2.780 | 44 | 28 | 33 | 31 | 52 | 34 | 20 |
+| libdeflate + PRs, level 5 | 2.782 | 206 | 136 | 144 | 140 | 204 | 132 | 75 |
+| libdeflate + PRs, level 6 | 2.813 | 182 | 120 | 128 | 124 | 181 | 118 | 68 |
+| libdeflate + PRs, level 7 | 2.827 | 149 | 97 | 106 | 102 | 146 | 100 | 59 |
+| libdeflate + PRs, level 9 | 2.844 | 88 | 57 | 64 | 60 | 88 | 61 | 38 |
+| **zmash, level 4** | 2.844 | **477** | **289** | **328** | **307** | **426** | **183** | **106** |
+| **zmash, level 5** | 2.857 | **411** | **247** | **280** | **262** | **360** | **152** | **88** |
+| **zmash, level 6** | 2.875 | **371** | **221** | **245** | **232** | **316** | **131** | **76** |
+| **zmash, level 7** | 2.883 | **302** | **177** | **194** | **186** | **252** | **101** | **59** |
+| **zmash, level 8** | 2.889 | **241** | **142** | **160** | **149** | **203** | **80** | **47** |
+| libdeflate + PRs, level 10 | 2.928 | 31 | 20 | 20 | 20 | 33 | 20 | 11 |
+| **zmash, level 9** | 2.931 | **75** | **43** | **42** | **40** | **71** | **31** | **13** |
 | libdeflate + PRs, level 12 | 2.934 | 19 | 12 | 12 | 12 | 20 | 11 | 6.0 |
 | Zopfli, level 15 | 2.940 | 0.51 | 0.33 | 0.36 | 0.33 | 0.54 | 0.33 | 0.17 |
 | ECT, level 9 | 2.943 | 0.92 | 0.62 | 0.61 | 0.58 | 0.77 | 0.59 | 0.28 |
@@ -66,12 +66,11 @@ The ratios are those on the first CPU that has the level. On ARM, those of ISA-L
 <!-- cpus.py decoding table -->
 | MB/s | Ryzen 7 9800X3D | EPYC 9V74 | Core i5-12400T | Xeon 6975P-C | Apple M4 | Neoverse N2 | Cortex-A76 |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **zmash** | **2,760** | **1,606** | **2,055** | **1,948** | **3,386** | **1,440** | **739** |
-| libdeflate | 2,390 | 1,526 | 1,648 | 1,509 | 2,145 | 1,422 | 844 |
-| zlib-ng | 2,147 | 1,347 | 1,651 | 1,502 | 2,214 | 1,431 | 841 |
-| libdeflate + PRs | 1,659 | 1,104 | 1,129 | 1,179 | 2,294 | 1,129 | 716 |
-| ISA-L | 1,324 | 946 | 983 | 919 | 1,377 | 1,009 | 598 |
-| zlib | 1,010 | 724 | 724 | 688 | 932 | 765 | 482 |
+| **zmash** | **2,778** | **1,605** | **2,070** | **1,933** | **3,274** | **1,447** | **741** |
+| libdeflate + PRs | 2,385 | 1,517 | 1,649 | 1,514 | 2,429 | 1,422 | 844 |
+| zlib-ng | 2,159 | 1,350 | 1,654 | 1,510 | 2,138 | 1,434 | 842 |
+| ISA-L | 1,329 | 946 | 984 | 922 | 1,338 | 1,011 | 599 |
+| zlib | 1,015 | 725 | 725 | 691 | 912 | 767 | 482 |
 <!-- end -->
 
 ## How the numbers are made
@@ -104,7 +103,7 @@ The memory that a process gets from the system can change its speed, on a Cortex
 
 **Data** are the Silesia files, 18 other kinds (JSON, CSV, logs, HTML, DNA, base64, Python code, a program, periods and so on), and pieces of 64 bytes to 64 KB. "Whole files" on this page means 1 MiB from the middle of each of the 12 Silesia files. Speeds are total bytes divided by total time, so slow files count most.
 
-All libraries in a table take turns in the same process, and another decoder checks every output. With small inputs, it matters how many different ones there are: if only two libraries take turns with the same 96 messages of 4 KB, the CPU learns by heart which way their branches go. Then zmash is 1.50 times as fast as libdeflate + PRs at level 1 on the Ryzen 7 9800X3D, and 1.11 times in decompression. With 3072 different messages, it is 1.88 and 1.30 times as fast, close to the numbers in the tables.
+All libraries in a table take turns in the same process, and another decoder checks every output. With small inputs, it matters how many different ones there are: if only two libraries take turns with the same 96 messages of 4 KB, the CPU learns by heart which way their branches go. Then zmash is 1.49 times as fast as libdeflate + PRs at level 1 on the Ryzen 7 9800X3D, and 0.91 times in decompression. With 3072 different messages, it is 1.88 and 0.99 times as fast, close to the numbers in the tables.
 
 What this page calls expected is calculated from measured parts, and can be wrong.
 
@@ -114,16 +113,16 @@ Profiles are from Alder Lake, where hardware counters are available, on four of 
 
 | | Main cost | Instructions per cycle | Cycles between mispredictions |
 |---|---|---|---|
-| libdeflate decoding | 89% main loop, 2% building tables | 2.3 | 65 |
-| ISA-L decoding | 80% main loop and copies, 4% headers | 2.7 | 73 |
-| libdeflate + PRs, level 1 | 87% finding matches, 11% writing | 2.5 | 93 |
-| ISA-L level 1 | at least 64% finding matches, 16% writing | 2.7 | 104 |
-| libdeflate -6 | 89% searching | 2.9 | 66 |
-| libdeflate -9 | 95% searching | 3.3 | 103 |
-| libdeflate -10 | 70% binary trees, 26% choosing the best path | 2.3 | 60 |
-| libdeflate -12 | 52% binary trees, 44% choosing the best path | 2.6 | 67 |
+| libdeflate + PRs, decoding | 95% main loop, 3% building tables | 3.1 | 203 |
+| ISA-L, decoding | 96% main loop and copies, 4% headers | 2.7 | 77 |
+| libdeflate + PRs, level 1 | 83% finding matches, 15% writing | 2.8 | 102 |
+| ISA-L, level 1 | at least 63% finding matches, 19% writing | 2.8 | 116 |
+| libdeflate + PRs, level 6 | 87% searching, 9% writing | 2.9 | 67 |
+| libdeflate + PRs, level 9 | 93% searching, 6% writing | 3.0 | 88 |
+| libdeflate + PRs, level 10 | 66% binary trees, 29% choosing the best path | 3.4 | 101 |
+| libdeflate + PRs, level 12 | 49% binary trees, 46% choosing the best path | 3.4 | 98 |
 
-Small inputs are different. Decoding 64 bytes spends 45% of the time building tables, and 1 KB still 23%. Compressing 1 KB spends 44% on building Huffman codes and the block header.
+Small inputs are different. With 1 KB, libdeflate + PRs spends at least 21% of its decoding time on building tables, and 38% of level 1 on Huffman codes and the block header.
 
 These CPUs can run 6 or more instructions per cycle. The best other libraries reach 2 to 3.3, for three reasons:
 
@@ -173,15 +172,15 @@ Small inputs have a match finder of their own at levels 1 to 8, on all CPUs and 
 <!-- cpus.py small table -->
 | Ratio: MB/s on Ryzen 7 9800X3D, Core i5-12400T, Apple M4 | 64 bytes | 256 bytes | 1 KB | 4 KB |
 |---|---|---|---|---|
-| **zmash, level 1** | 1.18: 362, 290, 421 | 1.37: 564, 410, 627 | 1.53: 1,100, 828, 1,234 | 1.71: 1,220, 870, 1,440 |
-| **zmash, level 3** | 1.18: 269, 202, 307 | 1.55: 210, 146, 231 | 1.94: 315, 225, 350 | 2.19: 581, 417, 666 |
-| **zmash, level 8** | 1.18: 273, 202, 311 | 1.55: 208, 145, 239 | 1.94: 313, 220, 355 | 2.22: 202, 140, 209 |
-| **zmash, level 9** | 1.18: 16, 11, 15 | 1.55: 37, 24, 37 | 1.95: 57, 38, 56 | 2.24: 75, 47, 73 |
-| **zmash, level 10** | 1.19: 0.76, 0.56, 0.80 | 1.57: 0.84, 0.61, 0.91 | 1.97: 1.7, 1.2, 1.8 | 2.26: 2.7, 2.0, 3.0 |
-| libslz, level 1 | 1.12: 167, 64, 73 | 1.31: 442, 212, 247 | 1.46: 760, 486, 564 | 1.52: 999, 716, 903 |
-| libdeflate + PRs, level 1 | 1.18: 168, 119, 157 | 1.50: 207, 157, 210 | 1.84: 401, 305, 396 | 2.07: 628, 472, 603 |
-| libdeflate + PRs, level 6 | 1.17: 38, 16, 15 | 1.52: 93, 47, 48 | 1.90: 159, 94, 117 | 2.20: 185, 123, 185 |
-| libdeflate + PRs, level 12 | 1.18: 12, 6.1, 6.8 | 1.53: 26, 15, 18 | 1.92: 34, 21, 31 | 2.24: 28, 18, 29 |
+| **zmash, level 1** | 1.18: 357, 288, 416 | 1.37: 569, 422, 620 | 1.53: 1,096, 841, 1,224 | 1.71: 1,227, 879, 1,430 |
+| **zmash, level 3** | 1.18: 265, 198, 303 | 1.55: 211, 146, 234 | 1.94: 314, 226, 359 | 2.19: 583, 421, 661 |
+| **zmash, level 8** | 1.18: 268, 202, 305 | 1.55: 211, 145, 235 | 1.94: 315, 224, 356 | 2.22: 202, 142, 212 |
+| **zmash, level 9** | 1.18: 16, 11, 15 | 1.55: 37, 25, 37 | 1.95: 58, 38, 56 | 2.24: 75, 47, 73 |
+| **zmash, level 10** | 1.19: 0.76, 0.56, 0.80 | 1.57: 0.84, 0.61, 0.92 | 1.97: 1.7, 1.2, 1.8 | 2.26: 2.7, 2.0, 3.0 |
+| libslz, level 1 | 1.12: 170, 64, 74 | 1.31: 452, 213, 250 | 1.46: 769, 490, 552 | 1.52: 975, 723, 893 |
+| libdeflate + PRs, level 1 | 1.18: 169, 119, 156 | 1.50: 211, 158, 208 | 1.84: 400, 306, 389 | 2.07: 626, 472, 600 |
+| libdeflate + PRs, level 6 | 1.17: 85, 57, 85 | 1.52: 135, 88, 149 | 1.90: 172, 106, 196 | 2.20: 191, 127, 198 |
+| libdeflate + PRs, level 12 | 1.18: 20, 14, 16 | 1.53: 32, 22, 31 | 1.92: 36, 23, 37 | 2.24: 27, 17, 30 |
 | Zopfli, level 15 | 1.19: 0.05, 0.03, 0.04 | 1.55: 0.04, 0.03, 0.04 | 1.96: 0.03, 0.02, 0.03 | 2.26: 0.12, 0.08, 0.12 |
 | ECT, level 9 | 1.18: 9.5, 4.0, 6.3 | 1.56: 0.22, 0.15, 0.20 | 1.97: 0.35, 0.24, 0.33 | 2.26: 0.67, 0.43, 0.59 |
 <!-- end -->
@@ -238,7 +237,7 @@ Now and then, two strings have the same hash value. So each match of the way is 
 
 The ratio is 2.931. That of libdeflate + PRs is 2.928 at level 10, and 2.934 at level 12. Inputs of up to 64 KB have smaller tables, because all of them have to be cleared first. A stream begins with those for 4 KB. As soon as it has 16 KB, it gets the large ones, and everything in the window goes through them again. So a stream of short messages needs 0.4 MB until then. CPUs without AVX2 or NEON do the same as at level 10, but with three passes instead of seven. That takes half as long, and the ratio is 2.935.
 
-Every position takes the same steps, also inside of a long match. So data that consists of very long matches is no faster than other data, and on a Ryzen 7 9800X3D, levels 10 to 12 of libdeflate + PRs take a quarter to all of the time for it.
+Every position takes the same steps, also inside of a long match. So data that consists of very long matches is no faster than other data, and on a Ryzen 7 9800X3D, levels 10 to 12 of libdeflate + PRs take a third to two and a half times as long for it.
 
 **Level 10** only has to be small. It works on up to 1 MB at a time:
 
@@ -269,13 +268,13 @@ The block encoder decides which finder is at work. It knows how many bytes a lit
 
 | 1 MB of each on the M4: bytes, MB/s | Level 4 | Level 2 | The fastest other library with less output than level 4 |
 |---|---|---|---|
-| A bitmap | 2261, 2975 | 2267, 4451 | zlib-ng -8: 2253, 935 |
-| A disk image | 8982, 2657 | 8981, 3580 | zlib -9: 8923, 241 |
-| Runs of bytes | 4567, 2208 | 4533, 2821 | none; libdeflate + PRs -5 comes closest: 4695, 460 |
-| A table in HTML | 25399, 1095 | 29329, 1234 | libdeflate + PRs -8: 22551, 454 |
-| A screenshot | 17763, 1065 | 18074, 1308 | zlib-ng -8: 16548, 282 |
-| The same, prepared for PNG | 20776, 1105 | 20658, 1363 | zlib-ng -7: 20033, 590 |
-| `xml` | 40228, 685 | 42214, 797 | zlib-ng -7: 39656, 430 |
+| A bitmap | 2261, 3075 | 2267, 4679 | zlib-ng -8: 2253, 1000 |
+| A disk image | 8982, 2728 | 8981, 3742 | zlib -9: 8923, 261 |
+| Runs of bytes | 4567, 2309 | 4533, 2945 | none; libdeflate + PRs -5 comes closest: 4695, 485 |
+| A table in HTML | 25399, 1097 | 29560, 1236 | libdeflate + PRs -8: 22551, 559 |
+| A screenshot | 17763, 1173 | 18074, 1404 | libdeflate + PRs -8: 16088, 342 |
+| The same, prepared for PNG | 20776, 1156 | 20658, 1369 | zlib-ng -7: 20033, 640 |
+| `xml` | 40228, 707 | 42361, 816 | zlib-ng -7: 39656, 446 |
 
 ### 6. Checksums
 
