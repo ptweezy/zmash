@@ -69,7 +69,7 @@ typedef struct zmash_compressor zmash_compressor;
  * less than half as long as level 2, and its output is about 20% larger. Levels
  * 4 to 9 make smaller output, which is the same in every 64-bit program on a CPU
  * with AVX2 or NEON. That of level 9 is about 1.5% smaller than that of level 8,
- * and takes about 4 times as long for large inputs. The output of level 10 is
+ * and takes 3 to 4 times as long for large inputs. The output of level 10 is
  * nearly always the smallest of all levels, and the same on every CPU. It takes
  * 30 to 90 times as long as level 8 for large inputs, depending on the CPU, and
  * for small ones, from about 0.2 milliseconds with 64 bytes to about 2 with 4 KB

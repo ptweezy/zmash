@@ -22,7 +22,7 @@
 //! | 0 | Stores the data as it is |
 //! | 1, 2, 3 | Look for matches with the method that is the fastest one on the CPU at hand. Each finds more than the one before |
 //! | 4 to 8 | Find the cheapest way to write the data with the matches that they know. Each compares with more of the text before |
-//! | 9 | Finds the nearest match of each length up to 16 and a longer one for each position, and then the cheapest way through all of them, twice. Its output is about 1.5% smaller than that of level 8, and it takes about 4 times as long for large inputs |
+//! | 9 | Finds the nearest match of each length up to 16 and a longer one for each position, and then the cheapest way through all of them, twice. Its output is about 1.5% smaller than that of level 8, and it takes 3 to 4 times as long for large inputs |
 //! | 10 | Does this with all lengths, and looks for the cheapest way again and again. Its output is nearly always the smallest of all levels, but it takes 30 to 90 times as long as level 8 for large inputs, depending on the CPU, and for small ones, from about 0.2 ms with 64 bytes to about 2 ms with 4 KB on a fast CPU |
 //!
 //! Level 10 makes the same output everywhere, and levels 4 to 9 in all 64-bit programs on CPUs with AVX2 or NEON, and in WebAssembly with

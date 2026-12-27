@@ -27,9 +27,9 @@ Where zmash is weakest today, and what could help. Everything here is a number t
 | Decompression, files of 1 MB | Cortex-A72 | **0.97×** | libdeflate | 1.07×: 9% less time | Cortex-A76 1.02×, Neoverse N2 1.27× |
 | Decompression, 4 KB | Core i7-8700B (Coffee Lake) | **0.98×** | libdeflate + PRs | 1.08×: 9% less time | Cortex-A72 1.02×, EPYC 7763 1.06× |
 | Checksums, Adler-32, 1 MB | Cortex-A72 | **1.00×** | libdeflate | 1.10×: 9% less time | EPYC 7763 1.01×, Ryzen 7 9800X3D 1.01× |
-| Decompression in pieces, pieces of 64 KB | Cortex-A72 | **1.01×** | dougallj's zlib | 1.11×: 9% less time | Cortex-A76 1.37×, EPYC 7763 1.39× |
 | Decompression, 64 KB | Cortex-A72 | **1.03×** | libdeflate + PRs | 1.13×: 9% less time | Cortex-A76 1.06×, Neoverse N2 1.23× |
 | Checksums, Adler-32, 1 to 1024 bytes | Core i5-12400T (Alder Lake) | **1.03×** | libdeflate | 1.13×: 9% less time | Cortex-A72 1.14×, Neoverse N2 1.40× |
+| Decompression in pieces, pieces of 64 KB | Cortex-A72 | **1.09×** | dougallj's zlib | 1.19×: 8% less time | Cortex-A76 1.38×, EPYC 7763 1.39× |
 <!-- end -->
 
 **Memory (exact)**, on x86-64 with Linux. "Least of the others" is the library that has the least in use, of all whose output is as small. The goal is half of that. [All numbers](../RESULTS.md#memory)
@@ -44,7 +44,7 @@ Where zmash is weakest today, and what could help. Everything here is a number t
 | Decompression, 1 MB in pieces of 64 KB | **411** | 47 | zlib | 229 |
 | Level 1, 1 KB | **207** | 41 | ISA-L -1 | 124 |
 | Level 1, 4 KB | **251** | 53 | ISA-L -1 | 152 |
-| Level 9, 100 messages of 100 bytes | **535** | 119 | zlib -6 | 327 |
+| Level 9, 100 messages of 100 bytes | **503** | 119 | zlib -6 | 311 |
 | Decompression, 1 KB | **27** | 7 | libslz | 17 |
 | Level 0, 1 MB in pieces of 64 KB | **239** | 67 | libslz -1 | 153 |
 <!-- end -->
