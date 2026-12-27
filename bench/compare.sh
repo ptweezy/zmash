@@ -14,7 +14,7 @@ data=${BENCH_DATA:-~/bench-data}; export OUT=$data/libraries/out
 if [ "$(uname)" = Darwin ]; then G=clang X=dylib; else G=gcc X=so; fi
 to=$PWD/target/compare; rm -rf "$to"; mkdir -p "$to"
 
-# The others. libdeflate-prs has all open pull requests that make libdeflate faster (see setup.sh).
+# The others. libdeflate-prs has other open pull requests that make libdeflate faster (see setup.sh).
 all="libdeflate libdeflate-prs isal zlib zlib-ng libslz"
 "$OUT/bench" -i -R "$(printf "$OUT/$G/%s.$X," $all)" 2>"$to/problems" >/dev/null ||
 	{ cat "$to/problems"; echo "compare.sh: bench/setup.sh has to make the other libraries first"; exit 1; }

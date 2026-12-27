@@ -3,6 +3,8 @@
 
   cpus.py add NAME RAW...   adds up what cpus.sh printed on a machine, and keeps it in bench/cpus/NAME.tsv, and the compression of each file of 1 MB
                             in bench/cpus/files/NAME.tsv. NAME is one of CPUS below
+  cpus.py add dna NAME RAW...
+                            keeps what "cpus.sh dna" printed on a machine, its numbers with sequencing data, in bench/cpus/dna/NAME.tsv
   cpus.py add files RAW...  keeps what "cpus.sh files" printed, the size of the output for each file, in bench/smallest.tsv
   cpus.py add memory RAW... keeps what "cpus.sh memory" printed in bench/memory.tsv, for each test the largest number of all files
   cpus.py                   writes RESULTS.md, the marked parts of README.md, docs/design.md and docs/targets.md, and the pictures docs/average*.svg,
@@ -41,6 +43,12 @@ NAMES = {"ect": "ECT", "zopfli": "Zopfli", "zultra": "Zultra", "7zip": "7-Zip", 
 WIN, SAME = 1.03, 1.001  # less than 3% can come from where the code lies in memory; 0.1% more output still counts as the same size
 SIZES = {64: "64 bytes", 256: "256 bytes", 1024: "1 KB", 4096: "4 KB", 65536: "64 KB", 0: "1 MB", -64: "1 to 64 bytes", -1024: "1 to 1024 bytes"}
 LEVELS = range(1, 11)
+# Sequencing data. In place of a size, its tests have a file of dna.py, the size of its blocks (0: one piece), and which library has made them
+DNA = {
+    (file, size, maker): f"{kind}, {how}"
+    for file, kind in (("aligned.bam", "BAM"), ("hiseq.fastq", "HiSeq FASTQ"), ("novaseq.fastq", "NovaSeq FASTQ"))
+    for size, maker, how in ((65280, "-", "blocks of 64 KB"), (65280, "zlib", "blocks of 64 KB from zlib -6"), (65280, "libdeflate", "blocks of 64 KB from libdeflate -6"), (0, "zlib", "one piece from zlib -6"))
+}
 
 # The rows of the picture: (group, name, test, size, level or checksum)
 ROWS = (
@@ -50,6 +58,8 @@ ROWS = (
     + [("Compression, small inputs", f"{SIZES[s]}, level {n}", "c", s, n) for n in (1, 8, 9, 10) for s in (4096, 1024, 256, 64)]
     + [("Checksums", f"{name}, {SIZES[s]}", "k", s, k) for k, name in enumerate(("CRC-32", "Adler-32")) for s in (0, 1024, 64, -1024, -64)]
 )
+# Those with sequencing data aren't in it, but in tables of their own. Only some CPUs have numbers for them.
+DNA_ROWS = [("Decompression", DNA[s], "d", s, 6) for s in DNA if s[2] != "-"] + [("Compression", f"{DNA[s]}, level {n}", "c", s, n) for s in DNA if s[2] == "-" for n in LEVELS]
 
 
 def known(data):
@@ -144,16 +154,41 @@ def add_memory(files):
     (ROOT / "bench/memory.tsv").write_text("\n".join(lines) + "\n")
 
 
+def add_dna(name, files):
+    """Keeps the median time of all processes that did the same with sequencing data"""
+    same, cpu, first = defaultdict(list), "", (DATA / f"{name}.tsv").read_text().split("\n")[0]
+    for raw in files:
+        for line in open(raw, errors="replace"):
+            r = line.rstrip("\n").split("\t")
+            if r[0] == "cpu":
+                cpu = r[1]
+            if len(r) >= 13 and r[0] in ("nc", "nd"):
+                if r[12] == "FAILED":
+                    sys.exit(f"cpus.py: wrong output: {line}")
+                same[r[0][1], r[7], int(r[8]), r[6], r[4], int(r[5]), r[10], r[11]].append(float(r[12]))
+    if not same:
+        sys.exit("cpus.py: no numbers in " + " ".join(files))
+    if first != f"# {cpu}":
+        sys.exit(f"cpus.py: {name} is {first[2:]}, not {cpu}")
+    lines = ["test\tfile\tsize\tmaker\tlibrary\tlevel\tbytes\tcompressed\tns"]
+    lines += ["\t".join(map(str, (*key, round(statistics.median(same[key]))))) for key in sorted(same)]
+    (DATA / "dna").mkdir(exist_ok=True)
+    (DATA / f"dna/{name}.tsv").write_text("\n".join(lines) + "\n")
+
+
 def load(name):
     """{(test, size): {(library, level): (MB/s, ratio)}}. For checksums, the level says which one it is, and ratio is 1. In place of the size
-    can be the name of a file"""
-    out, alone = defaultdict(dict), DATA / f"files/{name}.tsv"
+    can be the name of a file, or one of DNA"""
+    out, alone, dna = defaultdict(dict), DATA / f"files/{name}.tsv", DATA / f"dna/{name}.tsv"
     for line in (DATA / f"{name}.tsv").read_text().splitlines()[2:]:
         test, size, lib, level, a, b, ns = line.split("\t")
         out[test, int(size)][lib, int(level)] = 1000 * int(a) / int(ns), int(a) / int(b) if test == "c" else 1
     for line in alone.read_text().splitlines()[1:] if alone.exists() else ():
         file, lib, level, a, b, ns = line.split("\t")
         out["c", file][lib, int(level)] = 1000 * int(a) / int(ns), int(a) / int(b)
+    for line in dna.read_text().splitlines()[1:] if dna.exists() else ():
+        test, file, size, maker, lib, level, a, b, ns = line.split("\t")
+        out[test, (file, int(size), maker)][lib, int(level)] = 1000 * int(a) / int(ns), int(a) / int(b) if test == "c" else 1
     return out
 
 
@@ -167,17 +202,17 @@ def called(lib, level=None):
 
 
 def beside(numbers, test, size, level):
-    """How many times as fast as the best other library, and which one that is. For compression: the fastest level of all whose
-    output is as small. (inf, None) if there is none"""
+    """How many times as fast as the best other library, which one that is, and our own (MB/s, ratio). For compression: the fastest level of
+    all whose output is as small. (inf, None, ...) if there is none"""
     them = numbers[test, size]
     own = next((v for (lib, l), v in them.items() if lib == US and level in (None, l)), None)
     if not own:
         return None
     others = [(v[0], lib, l) for (lib, l), v in them.items() if lib != US and (l == level if test == "k" else v[1] * SAME >= own[1])]
     if not others:
-        return math.inf, None
+        return math.inf, None, own
     best = max(others)
-    return own[0] / best[0], called(best[1], best[2] if test == "c" else None)
+    return own[0] / best[0], called(best[1], best[2] if test == "c" else None), own
 
 
 def frontier(them, of):
@@ -210,6 +245,11 @@ def times(x):
     return "smallest" if x == math.inf else ">100×" if x > 100 else f"{x:.1f}×" if x >= 9.95 else f"{x:.2f}×" if x >= 0.1 else f"{x:.2g}×"
 
 
+def marked(f):
+    """Losses are bold"""
+    return f"**{times(f)}**" if f < 1 / WIN else times(f)
+
+
 # ---- what to improve next
 
 
@@ -223,15 +263,15 @@ def leads(data):
     """How many times as fast zmash is as the best other library, the worst CPU first: {what: [(factor, cpu, which library that is)]}"""
     out = defaultdict(list)
     for cpu, numbers in data.items():
-        for group, name, test, size, level in ROWS:
+        for group, name, test, size, level in ROWS + DNA_ROWS:
             x = beside(numbers, test, size, level)
             if x and x[0] < math.inf:
                 out[in_words(group, name, test, size)].append((x[0], cpu, x[1]))
         # The other way round: the best levels of the others that are faster than everything of ours that is as small
-        for size in (0, 4096, 1024, 256, 64, *files_in(data)):
+        for size in (0, 4096, 1024, 256, 64, *files_in(data), *DNA):
             behind = [(f, cpu, f"{called(lib, l)}, ratio {ratio:.2f}") for f, lib, l, ratio, _ in others_ahead(numbers["c", size], WIN)]
             if behind:
-                what = f"`{size}` alone" if isinstance(size, str) else SIZES[size] if size else "files of 1 MB"
+                what = f"`{size}` alone" if isinstance(size, str) else DNA.get(size) or (SIZES[size] if size else "files of 1 MB")
                 out[f"Compression, {what}: others are faster, with larger output"].append(min(behind))
     return {what: sorted(them) for what, them in out.items()}
 
@@ -262,20 +302,23 @@ def improve(data):
 
 def to_beat(data):
     """How often zmash itself is the best of all libraries whose output is as small"""
-    fast = lambda test, levels: [x[0] for d in data.values() for t, size in list(d) if t == test and size in SIZES for l in levels if (x := beside(d, t, size, l)) and x[0] < math.inf]
+    fast = lambda test, sizes, levels: [x[0] for d in data.values() for size in sizes for l in levels if (x := beside(d, test, size, l)) and x[0] < math.inf]
     less = [least[0] / kb for them in in_use().values() for (lib, _), (kb, output) in them.items() if lib == US and (least := as_small(them, output))]
-    rows = ("Speed of compression", fast("c", LEVELS)), ("Speed of decompression", fast("d", [None])), ("Memory", less)
+    rows = [
+        ("Speed of compression", fast("c", SIZES, LEVELS)), ("Speed of decompression", fast("d", SIZES, [None])),
+        ("Speed of compression, sequencing data", fast("c", DNA, LEVELS)), ("Speed of decompression, sequencing data", fast("d", DNA, [None])), ("Memory", less),
+    ]  # fmt: skip
     return table(["The library to beat", "is zmash itself", "is another one"], [[what, f"{sum(f >= 1 for f in them)} of {len(them)} cases", str(sum(f < 1 for f in them))] for what, them in rows])
 
 
 # ---- the targets for contributors
 
 
-def weakest(data, count=13):
+def weakest(data, count=26):
     """The tests with the smallest lead on some CPU, or with none, and what the next step would be: to be ahead, or a tenth more of a lead"""
     where = lambda cpu: CPUS[cpu][0] + ("" if CPUS[cpu][1] in CPUS[cpu][0] else f" ({CPUS[cpu][1]})")
     rows = []
-    for group, name, test, size, level in known(data):
+    for group, name, test, size, level in ROWS + DNA_ROWS:
         them = sorted((x[0], c, x[1]) for c, d in data.items() if (x := beside(d, test, size, level)) and x[0] < math.inf)
         if them:
             (f, cpu, who), more = them[0], ", ".join(f"{CPUS[c][0]} {times(f)}" for f, c, _ in them[1:3])
@@ -337,7 +380,7 @@ def factors(data):
             rows.append([f"**{group}**"] + [""] * len(data))
             last = group
         cells = [beside(d, test, size, level) for d in data.values()]
-        rows.append([name] + ["-" if not x else f"**{times(x[0])}**" if x[0] < 1 / WIN else times(x[0]) for x in cells])
+        rows.append([name] + [marked(x[0]) if x else "-" for x in cells])
     return table(["Times as fast as the best other library"] + [CPUS[c][0] for c in data], rows)
 
 
@@ -368,7 +411,7 @@ def by_file(data):
             for f, lib, l, ratio, level in others_ahead(them):
                 ahead[file, lib, l][cpu] = f, ratio, level
             f = min((x[0] for x in others_ahead(them, 0)), default=None)
-            cells.append("-" if f is None else f"**{times(f)}**" if f < 1 / WIN else times(f))
+            cells.append("-" if f is None else marked(f))
         worst.append([f"`{file}`"] + cells)
     rows = []
     for (file, lib, l), them in sorted(ahead.items(), key=lambda x: (x[0][0], -next(iter(x[1].values()))[1])):
@@ -434,6 +477,24 @@ def decoding(data, size):
         bold = "**" if lib == US else ""
         rows.append([f"{bold}{called(lib)}{bold}"] + [f"{bold}{s:,.0f}{bold}" if (s := speed(d, lib)) else "-" for d in data.values()])
     return table(["MB/s"] + [CPUS[c][0] for c in data], rows)
+
+
+def sequencing(data, which):
+    """MB/s with sequencing data, and in brackets how many times as fast that is as the best other library"""
+    data = {c: d for c, d in data.items() if (DATA / f"dna/{c}.tsv").exists()}
+    head, rows = ["MB/s"] + ["Ratio"] * (which == "c") + [CPUS[c][0] for c in data], []
+    for _, name, test, size, level in DNA_ROWS:
+        if test != which or test == "c" and level in (5, 7, 10):  # 5 makes the same output as 6 here, 7 almost, and nothing in this test is as small as 10
+            continue
+        kind = f"**{name.split(',')[0]}**"
+        if kind not in [row[0] for row in rows]:
+            rows.append([kind] + [""] * (len(head) - 1))
+        them = [beside(d, test, size, level) for d in data.values()]
+        what = [f"{'Blocks' if size[1] else 'One piece'}, {size[2]}"]
+        if test == "c":  # The first levels have other code on ARM, and so another ratio
+            what = [f"Level {level}", "&nbsp;/&nbsp;".join(dict.fromkeys(f"{x[2][1]:.2f}" for x in them if x))]
+        rows.append(what + [f"{mbs(x[2][0])}&nbsp;({marked(x[0])})" if x else "-" for x in them])
+    return table(head, rows)
 
 
 MEMORY = [("c", 1024, "1 KB"), ("c", 4096, "4 KB"), ("c", 65536, "64 KB"), ("c", 1048576, "1 MB"), ("cs", 1048576, "1 MB in pieces of 64 KB"), ("cm", 10000, "100 messages of 100 bytes")]
@@ -723,6 +784,8 @@ def fill(path, parts):
 def main():
     if sys.argv[1:2] == ["add"] and len(sys.argv) > 3 and sys.argv[2] in ("files", "memory"):
         return (add_files if sys.argv[2] == "files" else add_memory)(sys.argv[3:])
+    if sys.argv[1:3] == ["add", "dna"] and len(sys.argv) > 4 and sys.argv[3] in CPUS:
+        return add_dna(sys.argv[3], sys.argv[4:])
     if sys.argv[1:2] == ["add"] and len(sys.argv) > 3 and sys.argv[2] in CPUS:
         return add(sys.argv[2], sys.argv[3:])
     if sys.argv[1:]:
@@ -749,6 +812,7 @@ def main():
     parts = {
         "average": average + picture("average", AVERAGE, "docs/"), "goals": to_beat(data), "improve": improve(data), "cpus": grids("docs/"), "factors": "\n\n".join(factors(those) for _, _, those in both(data)), "levels": picture("levels", lines_words, "docs/") + "\n\n" + picture("levels-more", lines_words, "docs/"),
         "level table": all_levels(data), "files": files_alone(data), "smallest": smallest(), "memory": memory(), "decoding table": decoding(data, 0), "small decoding table": "\n\n".join(f"{SIZES[s]}:\n\n{decoding(data, s)}" for s in (64, 1024, 4096)), "machines": machines(data),
+        "sequencing decoding table": sequencing(data, "d"), "sequencing level table": sequencing(data, "c"),
     }  # fmt: skip
     fill(ROOT / "RESULTS.md", parts)
     fill(ROOT / "docs/targets.md", {"weakest": weakest(data), "hungriest": hungriest(), "limits": limits_and_unsafe()})

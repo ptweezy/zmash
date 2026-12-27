@@ -12,24 +12,37 @@ Where zmash is weakest today, and what could help. Everything here is a number t
 
 [bench/cpus.py](../bench/cpus.py) makes these tables from the numbers in [bench/cpus](../bench/cpus) and [bench/memory.tsv](../bench/memory.tsv).
 
-**Speed (timed).** "Now" is how many times as fast zmash is as the fastest other library whose output is as small. Only the CPU where that is least counts. [The results](../RESULTS.md#what-to-improve-next) have all others.
+**Speed (timed).** "Now" is how many times as fast zmash is as the fastest other library whose output is as small. Only the CPU where that is least counts. [The results](../RESULTS.md#what-to-improve-next) have all others. BAM and FASTQ are [sequencing data](#sequencing-data).
 
 <!-- cpus.py weakest -->
 | What | Weakest on | Now | Beside | A clear success there | Next weakest |
 |---|---|---|---|---|---|
-| Checksums, CRC-32, 64 bytes | Core i7-8700B (Coffee Lake) | **0.70×** | libdeflate | 1.03×: 33% less time | Neoverse N2 1.03×, Cortex-A72 1.06× |
-| Checksums, CRC-32, 1 KB | Core i7-8700B (Coffee Lake) | **0.78×** | ISA-L | 1.03×: 24% less time | Apple M1 0.92×, EPYC 7763 1.01× |
-| Checksums, Adler-32, 64 bytes | EPYC 9V45 (Zen 5) | **0.86×** | zlib-ng | 1.03×: 16% less time | Cortex-A76 0.95×, Core i5-12400T 1.03× |
-| Checksums, CRC-32, 1 to 1024 bytes | Core i7-8700B (Coffee Lake) | **0.86×** | ISA-L | 1.03×: 16% less time | Cortex-A72 1.05×, Cortex-A76 1.09× |
-| Checksums, Adler-32, 1 KB | Ryzen 7 9800X3D (Zen 5) | **0.89×** | zlib-ng | 1.03×: 13% less time | Cortex-A72 0.96×, EPYC 7763 0.98× |
-| Checksums, CRC-32, 1 to 64 bytes | Core i7-8700B (Coffee Lake) | **0.91×** | libdeflate | 1.03×: 12% less time | Cortex-A72 1.23×, Core i5-12400T 1.24× |
-| Checksums, CRC-32, 1 MB | Xeon 8573C (Emerald Rapids) | **0.94×** | zlib-ng | 1.04×: 10% less time | Xeon 8370C 0.99×, Apple M1 0.99× |
-| Decompression, files of 1 MB | Cortex-A72 | **0.97×** | libdeflate | 1.07×: 9% less time | Cortex-A76 1.02×, Neoverse N2 1.27× |
-| Decompression, 4 KB | Core i7-8700B (Coffee Lake) | **0.98×** | libdeflate + PRs | 1.08×: 9% less time | Cortex-A72 1.02×, EPYC 7763 1.06× |
-| Checksums, Adler-32, 1 MB | Cortex-A72 | **1.00×** | libdeflate | 1.10×: 9% less time | EPYC 7763 1.01×, Ryzen 7 9800X3D 1.01× |
-| Decompression, 64 KB | Cortex-A72 | **1.03×** | libdeflate + PRs | 1.13×: 9% less time | Cortex-A76 1.06×, Neoverse N2 1.23× |
-| Checksums, Adler-32, 1 to 1024 bytes | Core i5-12400T (Alder Lake) | **1.03×** | libdeflate | 1.13×: 9% less time | Cortex-A72 1.14×, Neoverse N2 1.40× |
-| Decompression in pieces, pieces of 64 KB | Cortex-A72 | **1.09×** | dougallj's zlib | 1.19×: 8% less time | Cortex-A76 1.38×, EPYC 7763 1.39× |
+| Compression, NovaSeq FASTQ, blocks of 64 KB, level 2 | Cortex-A72 | **0.53×** | libdeflate + PRs -1 | 1.03×: 49% less time | Cortex-A76 0.65×, Apple M1 0.98× |
+| Compression, NovaSeq FASTQ, blocks of 64 KB, level 1 | Cortex-A72 | **0.64×** | libdeflate + PRs -1 | 1.03×: 37% less time | Cortex-A76 0.81×, Core i5-12400T 1.02× |
+| Checksums, CRC-32, 64 bytes | Core i7-8700B (Coffee Lake) | **0.69×** | libdeflate | 1.03×: 33% less time | Neoverse N2 1.04×, Cortex-A76 1.07× |
+| Decompression, BAM, one piece from zlib -6 | Cortex-A76 | **0.75×** | libdeflate | 1.03×: 27% less time | Cortex-A72 0.85×, Ryzen 7 9800X3D 0.90× |
+| Checksums, CRC-32, 1 KB | Core i7-8700B (Coffee Lake) | **0.78×** | ISA-L | 1.03×: 25% less time | Apple M1 0.93×, EPYC 7763 0.99× |
+| Checksums, CRC-32, 1 to 64 bytes | Core i7-8700B (Coffee Lake) | **0.78×** | zlib | 1.03×: 24% less time | Core i5-12400T 1.09×, EPYC 7763 1.12× |
+| Decompression, BAM, blocks of 64 KB from zlib -6 | Cortex-A76 | **0.79×** | libdeflate | 1.03×: 24% less time | Ryzen 7 9800X3D 0.87×, Apple M1 0.88× |
+| Compression, NovaSeq FASTQ, blocks of 64 KB, level 3 | Cortex-A72 | **0.80×** | libdeflate -1 | 1.03×: 22% less time | Cortex-A76 0.92×, Apple M4 1.45× |
+| Decompression, BAM, blocks of 64 KB from libdeflate -6 | Cortex-A76 | **0.82×** | libdeflate | 1.03×: 21% less time | Ryzen 7 9800X3D 0.86×, Apple M1 0.89× |
+| Decompression, NovaSeq FASTQ, one piece from zlib -6 | Cortex-A76 | **0.82×** | libdeflate | 1.03×: 21% less time | Cortex-A72 0.86×, Apple M4 0.87× |
+| Checksums, CRC-32, 1 to 1024 bytes | Core i7-8700B (Coffee Lake) | **0.83×** | libdeflate | 1.03×: 19% less time | Cortex-A72 1.06×, Cortex-A76 1.09× |
+| Decompression, NovaSeq FASTQ, blocks of 64 KB from zlib -6 | Cortex-A76 | **0.84×** | libdeflate | 1.03×: 18% less time | Ryzen 7 9800X3D 0.85×, Apple M1 0.87× |
+| Decompression, HiSeq FASTQ, one piece from zlib -6 | Cortex-A76 | **0.85×** | libdeflate | 1.03×: 18% less time | Apple M1 0.90×, Apple M4 0.90× |
+| Decompression, NovaSeq FASTQ, blocks of 64 KB from libdeflate -6 | Ryzen 7 9800X3D (Zen 5) | **0.85×** | libdeflate | 1.03×: 17% less time | Cortex-A76 0.85×, Apple M1 0.85× |
+| Checksums, Adler-32, 64 bytes | EPYC 9V45 (Zen 5) | **0.87×** | zlib-ng | 1.03×: 16% less time | Cortex-A76 0.92×, Apple M4 1.00× |
+| Decompression, files of 1 MB | Cortex-A76 | **0.88×** | libdeflate | 1.03×: 15% less time | Cortex-A72 0.96×, EPYC 7763 0.97× |
+| Decompression, HiSeq FASTQ, blocks of 64 KB from zlib -6 | Cortex-A76 | **0.89×** | libdeflate | 1.03×: 14% less time | Apple M1 0.95×, Ryzen 7 9800X3D 0.97× |
+| Decompression, HiSeq FASTQ, blocks of 64 KB from libdeflate -6 | Apple M1 | **0.92×** | libdeflate | 1.03×: 11% less time | Ryzen 7 9800X3D 0.93×, Cortex-A76 0.95× |
+| Decompression, 64 KB | Cortex-A76 | **0.92×** | libdeflate | 1.03×: 11% less time | EPYC 7763 0.95×, Core i7-8700B 0.96× |
+| Checksums, Adler-32, 1 KB | Ryzen 7 9800X3D (Zen 5) | **0.92×** | zlib-ng | 1.03×: 11% less time | Cortex-A72 0.96×, EPYC 7763 0.96× |
+| Checksums, CRC-32, 1 MB | Xeon 8573C (Emerald Rapids) | **0.94×** | zlib-ng | 1.04×: 10% less time | Xeon 8370C 0.98×, Apple M1 0.99× |
+| Decompression in pieces, pieces of 1 KB | EPYC 9V45 (Zen 5) | **0.94×** | zlib-ng | 1.04×: 10% less time | Ryzen 7 9800X3D 0.99×, EPYC 9V74 1.00× |
+| Decompression in pieces, pieces of 64 KB | Cortex-A76 | **0.95×** | zlib-ng | 1.05×: 9% less time | Neoverse N2 1.02×, Core i7-8700B 1.04× |
+| Decompression, 4 KB | Core i7-8700B (Coffee Lake) | **0.96×** | libdeflate | 1.06×: 9% less time | Xeon 8370C 0.99×, EPYC 9V74 1.00× |
+| Checksums, Adler-32, 1 MB | Cortex-A72 | **1.00×** | zlib | 1.10×: 9% less time | EPYC 7763 1.01×, Ryzen 7 9800X3D 1.03× |
+| Compression, BAM, blocks of 64 KB, level 1 | Core i5-12400T (Alder Lake) | **1.03×** | libdeflate + PRs -1 | 1.13×: 9% less time | Ryzen 7 9800X3D 1.08×, Cortex-A72 1.54× |
 <!-- end -->
 
 **Memory (exact)**, on x86-64 with Linux. "Least of the others" is the library that has the least in use, of all whose output is as small. The goal is half of that. [All numbers](../RESULTS.md#memory)
@@ -37,16 +50,16 @@ Where zmash is weakest today, and what could help. Everything here is a number t
 <!-- cpus.py hungriest -->
 | KB in use | Now | Least of the others | Which one | A clear success: half of the difference |
 |---|---:|---:|---:|---:|
-| Decompression, 64 KB | **343** | 7 | libslz | 175 |
-| Decompression, 4 KB | **247** | 7 | libslz | 127 |
-| Decompression, 1 MB | **219** | 7 | libslz | 113 |
-| Level 0, 100 messages of 100 bytes | **143** | 7 | libslz -1 | 75 |
+| Decompression, 64 KB | **343** | 11 | libslz | 177 |
+| Decompression, 4 KB | **247** | 11 | libslz | 129 |
+| Decompression, 1 MB | **219** | 11 | libslz | 115 |
+| Level 0, 100 messages of 100 bytes | **143** | 11 | libslz -1 | 77 |
 | Decompression, 1 MB in pieces of 64 KB | **411** | 47 | zlib | 229 |
 | Level 1, 1 KB | **207** | 41 | ISA-L -1 | 124 |
 | Level 1, 4 KB | **251** | 53 | ISA-L -1 | 152 |
 | Level 9, 100 messages of 100 bytes | **503** | 119 | zlib -6 | 311 |
-| Decompression, 1 KB | **27** | 7 | libslz | 17 |
-| Level 0, 1 MB in pieces of 64 KB | **239** | 67 | libslz -1 | 153 |
+| Level 0, 1 MB in pieces of 64 KB | **239** | 71 | libslz -1 | 155 |
+| Level 1, 100 messages of 100 bytes | **363** | 119 | zlib -6 | 241 |
 <!-- end -->
 
 **Output size (exact).** Level 10 should have the smallest output of all libraries with every file. [This table](../RESULTS.md#smallest-output) has the files where it doesn't, and by how much. These differences are too small for the referee, so one more file where it does is a win even if the referee says "no gain", unless the output for all files together is larger.
@@ -65,16 +78,10 @@ One case is open: compiled for `riscv64gc` with `-Ctarget-feature=+v`, levels 9 
 
 ## Sequencing data
 
-Faster DNA research is why this library exists. `bench/dna.py ~/bench-data` downloads 12 MB: FASTQ from two kinds of sequencers, and BAM. `ci/referee.py -c own -f ~/bench-data/dna/*` measures a change with them, or with files of your own. On a Ryzen 7 9800X3D, beside the fastest other library, with streams of zlib -6:
+Faster DNA research is why this library exists. `bench/dna.py ~/bench-data` downloads 12 MB: FASTQ from two kinds of sequencers, and BAM. `ci/referee.py -c own -f ~/bench-data/dna/*` measures a change with them, or with files of your own. [The results](../RESULTS.md#sequencing-data) have the numbers of all three. The hardest is FASTQ from a NovaSeq, with only four different quality values, as newer sequencers write it:
 
-| Decompression | In blocks of 64 KB, like BAM files | In one piece |
-|---|---:|---:|
-| BAM | 1.38× | 1.48× |
-| FASTQ with 38 different quality values | 1.23× | 1.26× |
-| FASTQ with four of them, as newer sequencers write it | **1.00×** | **1.07×** |
-
-- **Decompression of the last kind (timed)**: 1 KB of it is 81 matches of 12 bytes on average, and 29 literals. Each look-up takes about 20 cycles. More symbols per look-up don't help there, so the matches have to get cheaper, most of all those from far away.
-- **Compression of the last kind (exact)**: level 7's output is larger than level 6's, and level 9's is 0.7% larger than that of libdeflate + PRs -11. Level 1 is only 1.06 times as fast as libdeflate + PRs -1, whose output is 2% smaller.
+- **Decompression (timed)**: 1 KB of it is 81 matches of 12 bytes on average, and 29 literals. Each look-up takes about 20 cycles. More symbols per look-up don't help there, so the matches have to get cheaper, most of all those from far away.
+- **Compression (exact)**: level 7's output is larger than level 6's, and level 9's is 0.7% larger than that of libdeflate + PRs -11. Level 1's output is 2.6% larger than that of libdeflate + PRs -1, and 3.9% larger on ARM.
 
 ## Ideas that look promising
 

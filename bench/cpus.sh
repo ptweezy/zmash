@@ -5,11 +5,12 @@
 # five on the slowest CPUs. "files" is only done when asked for: the table of the smallest output, file by file, is the same for all CPUs.
 # It takes about ten minutes on four cores, and cpus.py adds it as "files". "memory" is how much memory each library has in use, only when
 # asked for, too, and only on Linux. It takes about two minutes, and cpus.py adds it as "memory".
-# "dna" is sequencing data, only when asked for, in about two minutes: it needs 'dna.py ~/bench-data', and 'dna.py table' shows the numbers.
+# "dna" is sequencing data, only when asked for, in about two minutes: it needs 'dna.py ~/bench-data'. 'dna.py table' shows the numbers, and
+# cpus.py adds them as "dna".
 # The other libraries and the test data come from 'TAGS="gccn clangn" setup.sh ~/bench-data all' (or the folder that BENCH_DATA names).
 # It names those that are missing, and does without them.
 #   BUILT=1  uses what was built last time.  BUILD_ONLY=1  stops after building.  CPU=N  runs on this one (Linux, default 2)
-#   PROCESSES=N  see below. On a Cortex-A72, 16 of them are better for "decompress".
+#   PROCESSES=N  see below. On a Cortex-A72, 16 of them are better for "decompress" and "dna".
 # Example: bench/cpus.sh >raw.tsv; bench/cpus.py add zen5 raw.tsv; bench/cpus.py
 set -eu
 cd "$(dirname "$0")/.."; R=$PWD; PATH=$HOME/.cargo/bin:$PATH; what=${1:-all}
@@ -84,8 +85,8 @@ if wants files; then
 	done
 fi
 if wants dna; then
-	# BAM files, and FASTQ files from bgzip, consist of blocks that have 65280 bytes of data at most. Other FASTQ files are in one piece.
-	data=dna processes=${PROCESSES:-1} libs=$to/zmash.$X levels=()
+	# BAM files, and some FASTQ files, consist of blocks. samtools and bgzip put up to 65280 bytes of data into one. Other FASTQ files are in one piece.
+	data=dna libs=$to/zmash.$X levels=()
 	add libdeflate-prs; add libdeflate; add isal; add zlib-ng zlib-ng=1,2,3,6,9; add zlib zlib=1,6,9
 	z=$(find_it zlib) l=$(find_it libdeflate)
 	t nc -m c -r 5 -T 6 -s 65280 -B 2097152 "${levels[@]}"
