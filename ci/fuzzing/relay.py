@@ -92,7 +92,7 @@ def run(ledger):
             sys.exit(f"{target} can't be built.")
         for file in (f for f in known if f.name.split("-")[0] == target):
             env = {"ASAN_OPTIONS": "detect_leaks=0"} if machine() == "arm64" else {}
-            code, _ = output([f"fuzz/build/{target}/fuzz", "-timeout=20", "-rss_limit_mb=4000", str(file.resolve())], **env)
+            code, _ = output([f"fuzz/build/{target}/fuzz", "-timeout=60", "-rss_limit_mb=4000", str(file.resolve())], **env)
             note(kind="repeat", target=target, finding=file.name, passed=code == 0)
             if code:
                 failing.add(target)

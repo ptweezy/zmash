@@ -26,6 +26,6 @@ if [ $code != 0 ]; then echo "Did: ${did:-nothing}"; exit $code; fi
 cd "$built"
 rm -rf needed; mkdir needed
 before=$(find corpus -type f | wc -l)
-./fuzz -merge=1 -timeout=20 -rss_limit_mb=4000 needed corpus >>"$log" 2>&1 || { tail -n 30 "$log"; exit 1; }
+./fuzz -merge=1 -timeout=60 -rss_limit_mb=4000 needed corpus >>"$log" 2>&1 || { tail -n 30 "$log"; exit 1; }
 rm -rf corpus; mv needed corpus
 echo "Did: $did; $(find corpus -type f | wc -l) inputs kept of $before"

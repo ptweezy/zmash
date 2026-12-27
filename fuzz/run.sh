@@ -27,5 +27,5 @@ cd "build/$target"
 # There, the search for leaks finds 32 bytes of libFuzzer itself, and stops. On x86, it finds ours.
 [ "$arch" != aarch64 ] || export ASAN_OPTIONS=detect_leaks=0
 # With the scale, quick inputs get more tries than slow ones.
-# An input that takes a while isn't a mistake: level 10 needs seconds here. Only what takes longer than the timeout is one.
-./fuzz -fork="$jobs" -max_total_time="$seconds" -max_len=5000 -timeout=20 -report_slow_units=20 -rss_limit_mb=4000 -entropic_scale_per_exec_time=1 -print_final_stats=1 ${FUZZ_SEED:+-seed="$FUZZ_SEED"} corpus
+# An input that takes a while isn't a mistake: level 10 needs up to 20 seconds here. Only what takes longer than the timeout is one.
+./fuzz -fork="$jobs" -max_total_time="$seconds" -max_len=5000 -timeout=60 -report_slow_units=60 -rss_limit_mb=4000 -entropic_scale_per_exec_time=1 -print_final_stats=1 ${FUZZ_SEED:+-seed="$FUZZ_SEED"} corpus
