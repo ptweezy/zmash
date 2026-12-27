@@ -135,7 +135,7 @@ A project that has zmash as a dependency doesn't get the compiler settings of th
 
 ## Contributing
 
-AI-assisted contributions are welcome, and [AGENTS.md](AGENTS.md) tells agents how to make them. But this project doesn't accept commits with a "Co-Authored-By" line, or one like it, that names the agent, because it doesn't want to advertise specific agents. [A check](ci/commits.py) looks for such lines in every pull request.
+AI-assisted contributions are welcome, and [AGENTS.md](AGENTS.md) tells agents how to make them. But this project doesn't accept commits with a "Co-Authored-By" line, or one like it, that names the agent, because it doesn't want to advertise specific agents.
 
 ## Motivation
 
