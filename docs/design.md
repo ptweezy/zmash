@@ -1,6 +1,6 @@
 # zmash: design
 
-zmash is a DEFLATE, zlib and gzip library. The goal is to beat every existing library by a clear margin, in both directions, at every level and size. [The README](../README.md) has all goals, and says what is ready for use. This page explains how the library works, how it does beside the best other libraries in first measurements, and [what is planned](#what-is-planned).
+zmash is a DEFLATE, zlib and gzip library. The goal is to beat every existing library by a clear margin, in both directions, at every level and size. [The README](../README.md) has all goals, and shows how to use it. This page explains how the library works, how it does beside the best other libraries in first measurements, and [what is planned](#what-is-planned).
 
 ## Where it stands
 

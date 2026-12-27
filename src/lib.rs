@@ -1,4 +1,4 @@
-//! DEFLATE (RFC 1951), zlib (RFC 1950) and gzip (RFC 1952). This is an early work in progress, and the interface may change.
+//! DEFLATE (RFC 1951), zlib (RFC 1950) and gzip (RFC 1952). The interface can still change before version 1.0.
 //!
 //! ```
 //! use zmash::{Compressor, Decompressor, Format};
