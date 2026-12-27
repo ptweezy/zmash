@@ -627,6 +627,10 @@ fn samples_that_mislead() {
             }
         }
     }
+    // With stacked borrows, Miri takes more than half an hour for the matches below.
+    if cfg!(miri) {
+        return;
+    }
     // The last symbols of both codes only come where nobody looks.
     let mut input: Vec<u8> = (0..WINDOW_SIZE).map(|_| r.next() as u8).collect();
     let (mut all, mut tokens, is_counted) = (vec![], 0, counted(5000));
