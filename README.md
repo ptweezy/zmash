@@ -130,8 +130,6 @@ A project that has zmash as a dependency doesn't get the compiler settings of th
 
 AI-assisted contributions are welcome, and [AGENTS.md](AGENTS.md) tells agents how to make them. But this project doesn't accept commits with a "Co-Authored-By" line, or one like it, that names the agent, because it doesn't want to advertise specific agents. [A check](ci/commits.py) looks for such lines in every pull request.
 
-Everything is written in American English.
-
 ## Motivation
 
 - Speeding up DNA research. Sequencing data is mostly stored and exchanged in formats that use DEFLATE, such as gzipped FASTQ files and BAM, so many of the programs that work with it spend time on compressing and decompressing.
