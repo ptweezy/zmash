@@ -49,35 +49,36 @@ def machines(job):
     return " ".join(image["name"] for image in IMAGES if image["job"] == job)
 
 
-# Name of the job: the machine, minutes until it is stopped, how many things it does at the same time, and what each script gets
+# Name of the job: the machine, minutes until it is stopped, how many things it does at the same time, and what each script gets.
+# On the fastest machines, a job takes a quarter to a third of these minutes, and on the slowest ones twice as long.
 JOBS = {
-    "windows-x86_64": ("windows-2025", 35, 1, {
+    "windows-x86_64": ("windows-2025", 70, 1, {
         "windows.sh": "x86_64-pc-windows-msvc i686-pc-windows-msvc x86_64-win7-windows-msvc i686-win7-windows-msvc",
         "msvc.sh": "x64 x86"}),
-    "windows-mingw": ("windows-2025", 40, 1, {
+    "windows-mingw": ("windows-2025", 80, 1, {
         "windows.sh": """
             x86_64-pc-windows-gnu i686-pc-windows-gnu x86_64-pc-windows-gnullvm x86_64-win7-windows-gnu i686-win7-windows-gnu
             x86_64-pc-cygwin"""}),
-    "windows-arm64": ("windows-11-arm", 40, 1, {
+    "windows-arm64": ("windows-11-arm", 80, 1, {
         "windows.sh": """
             aarch64-pc-windows-msvc arm64ec-pc-windows-msvc aarch64-pc-windows-gnullvm x86_64-pc-windows-msvc i686-pc-windows-msvc""",
         "msvc.sh": "arm64 arm64ec"}),
-    "mac-15": ("macos-15", 25, 1, {"apple.sh": "aarch64-apple-darwin" + SIMULATORS}),
-    "mac-26": ("macos-26", 30, 1, {"apple.sh": "aarch64-apple-darwin aarch64-apple-ios-macabi x86_64-apple-darwin" + SIMULATORS}),
-    "mac-x86_64": ("macos-15-intel", 45, 1, {
+    "mac-15": ("macos-15", 50, 1, {"apple.sh": "aarch64-apple-darwin" + SIMULATORS}),
+    "mac-26": ("macos-26", 60, 1, {"apple.sh": "aarch64-apple-darwin aarch64-apple-ios-macabi x86_64-apple-darwin" + SIMULATORS}),
+    "mac-x86_64": ("macos-15-intel", 90, 1, {
         "apple.sh": """
             x86_64-apple-darwin x86_64h-apple-darwin x86_64-apple-ios-macabi x86_64-apple-ios x86_64-apple-tvos
             x86_64-apple-watchos-sim"""}),
-    "vm-bsd": ("ubuntu-26.04", 35, 2, {"vm.py": machines("vm-bsd")}),
-    "vm-other": ("ubuntu-26.04", 35, 2, {"vm.py": machines("vm-other")}),
+    "vm-bsd": ("ubuntu-26.04", 70, 2, {"vm.py": machines("vm-bsd")}),
+    "vm-other": ("ubuntu-26.04", 70, 2, {"vm.py": machines("vm-other")}),
     # These are emulated, because GitHub has no machines with KVM for them.
-    "vm-arm64": ("ubuntu-26.04", 45, 3, {"vm.py": machines("vm-arm64")}),
-    "vm-riscv64": ("ubuntu-26.04", 45, 3, {"vm.py": machines("vm-riscv64")}),
-    "vm-powerpc64": ("ubuntu-26.04", 55, 2, {"vm.py": machines("vm-powerpc64")}),
-    "linux-x86_64": ("ubuntu-26.04", 30, 4, {"container.sh": LINUX + LINUX_X86}),
-    "linux-arm64": ("ubuntu-26.04-arm", 25, 4, {"container.sh": LINUX}),
-    "compilers-x86_64": ("ubuntu-26.04", 30, 4, {"compilers.sh": COMPILERS + COMPILERS_X86}),
-    "compilers-arm64": ("ubuntu-26.04-arm", 25, 4, {"compilers.sh": COMPILERS}),
+    "vm-arm64": ("ubuntu-26.04", 90, 3, {"vm.py": machines("vm-arm64")}),
+    "vm-riscv64": ("ubuntu-26.04", 90, 3, {"vm.py": machines("vm-riscv64")}),
+    "vm-powerpc64": ("ubuntu-26.04", 110, 2, {"vm.py": machines("vm-powerpc64")}),
+    "linux-x86_64": ("ubuntu-26.04", 60, 4, {"container.sh": LINUX + LINUX_X86}),
+    "linux-arm64": ("ubuntu-26.04-arm", 50, 4, {"container.sh": LINUX}),
+    "compilers-x86_64": ("ubuntu-26.04", 60, 4, {"compilers.sh": COMPILERS + COMPILERS_X86}),
+    "compilers-arm64": ("ubuntu-26.04-arm", 50, 4, {"compilers.sh": COMPILERS}),
 }
 
 
