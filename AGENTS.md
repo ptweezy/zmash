@@ -1,6 +1,6 @@
 # For coding agents
 
-zmash is a DEFLATE, zlib and gzip library in Rust. [Its goals](README.md#goals), in this order: the smallest output of all libraries with every file, at least twice their speed, and at most half of their memory. When one of these is reached everywhere, the next step takes its place. Whatever gets there has to keep the binary small and the code memory-safe, and to work on all CPUs. Most of them are numbers that a script can check. If you are here for another reason than to make it better, [the rules](#rules) are what matters.
+zmash is a DEFLATE, zlib and gzip library in Rust. [Its goals](README.md#goals), in this order: output that is smaller than the smallest of any library with every file, twice the speed of the fastest one, and half of the memory of the most frugal one. The library to beat is always the best one there is, including zmash itself, so every improvement raises the goals. It also has to keep the binary small and the code memory-safe, and to work on all CPUs. Most of them are numbers that a script can check. If you are here for another reason than to make it better, [the rules](#rules) are what matters.
 
 ## From a target to a pull request
 

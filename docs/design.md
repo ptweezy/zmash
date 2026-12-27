@@ -18,7 +18,7 @@ How many times as fast zmash is as the best other library, on each CPU. "Best ot
 
 [The results](../RESULTS.md) have the same numbers as a table, and a list of [what to improve next](../RESULTS.md#what-to-improve-next). "libdeflate + PRs" is libdeflate with all open pull requests that make it faster, which no release has: [#478](https://github.com/ebiggers/libdeflate/pull/478), [#486](https://github.com/ebiggers/libdeflate/pull/486), [#488](https://github.com/ebiggers/libdeflate/pull/488), [#501](https://github.com/ebiggers/libdeflate/pull/501) and [#504](https://github.com/ebiggers/libdeflate/pull/504).
 
-The goals rise. For the speed of each test, the goal is the first of these steps that isn't reached on every CPU: a win of more than 3%, and then 1.5, 2, 3, 5, 10, 20 and 50 times the speed of the best other library whose output is as small. The goal for memory is half of what the best of them needs, and for the output, the smallest of all libraries with every single file.
+The library to beat is always the best one there is, including zmash itself. So the goals are twice the speed of the fastest library whose output is as small, half of the memory of the most frugal one, and output that is smaller than the smallest of all with every single file. Every improvement raises them. [The list](../RESULTS.md#what-to-improve-next) has the goal for the speed of each test.
 
 ### Speed and size of every level
 

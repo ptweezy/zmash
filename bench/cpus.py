@@ -8,7 +8,7 @@
   cpus.py                   writes RESULTS.md, the marked parts of README.md, docs/design.md and docs/targets.md, and the pictures docs/average*.svg,
                             docs/cpus*.svg and docs/levels*.svg
 
-For a new version: run cpus.sh on every machine, add its numbers, run this again. "What to improve next" then has a new order, and so have the targets.
+For a new version: run cpus.sh on every machine, add its numbers, run this again. "What to improve next" then has a new order and new goals, and so have the targets.
 """
 import math, re, statistics, sys
 from collections import defaultdict
@@ -39,7 +39,6 @@ SOME = "zen5", "zen4", "alderlake", "granite", "m4", "n2", "pi5"
 US = "zmash"
 NAMES = {"ect": "ECT", "zopfli": "Zopfli", "zultra": "Zultra", "7zip": "7-Zip", "isa-l": "ISA-L", "libdeflate+PRs": "libdeflate + PRs", "crc32fast+simd-adler32": "crc32fast, simd-adler32", "crc-fast": "crc-fast", "dougallj": "dougallj's zlib"}
 WIN, SAME = 1.03, 1.001  # less than 3% can come from where the code lies in memory; 0.1% more output still counts as the same size
-STEPS = WIN, 1.5, 2, 3, 5, 10, 20, 50  # times as fast as the best other library: the goal of a test is the first one that isn't reached on every CPU
 SIZES = {64: "64 bytes", 256: "256 bytes", 1024: "1 KB", 4096: "4 KB", 65536: "64 KB", 0: "1 MB", -64: "1 to 64 bytes", -1024: "1 to 1024 bytes"}
 LEVELS = range(1, 11)
 
@@ -56,11 +55,6 @@ ROWS = (
 def known(data):
     """The rows that one of these CPUs has a number for"""
     return [row for row in ROWS if any(beside(numbers, *row[2:]) for numbers in data.values())]
-
-
-def next_step(least):
-    """The goal for something that is LEAST times as fast as the best other library on the CPU where it does worst"""
-    return next((step for step in STEPS if least < step), STEPS[-1])
 
 
 def add(name, files):
@@ -225,61 +219,53 @@ def in_words(group, name, test, size):
     return what + (", files of 1 MB" if test == "c" and size == 0 else "")
 
 
-def gaps(data):
-    """The lead of everything on each CPU, and the goal for it: {what: [(factor, goal, cpu, beside whom)]}"""
+def leads(data):
+    """How many times as fast zmash is as the best other library, the worst CPU first: {what: [(factor, cpu, which library that is)]}"""
     out = defaultdict(list)
-    for group, name, test, size, level in known(data):
-        them = [(*x, cpu) for cpu, numbers in data.items() if (x := beside(numbers, test, size, level))]
-        aim = next_step(min(f for f, _, _ in them))
-        out[in_words(group, name, test, size)] += [(f, aim, cpu, who) for f, who, cpu in them]
     for cpu, numbers in data.items():
+        for group, name, test, size, level in ROWS:
+            x = beside(numbers, test, size, level)
+            if x and x[0] < math.inf:
+                out[in_words(group, name, test, size)].append((x[0], cpu, x[1]))
         # The other way round: the best levels of the others that are faster than everything of ours that is as small
         for size in (0, 4096, 1024, 256, 64, *files_in(data)):
-            behind = [(f, WIN, cpu, f"{called(lib, l)}, ratio {ratio:.2f}") for f, lib, l, ratio, _ in others_ahead(numbers["c", size], WIN)]
+            behind = [(f, cpu, f"{called(lib, l)}, ratio {ratio:.2f}") for f, lib, l, ratio, _ in others_ahead(numbers["c", size], WIN)]
             if behind:
                 what = f"`{size}` alone" if isinstance(size, str) else SIZES[size] if size else "files of 1 MB"
                 out[f"Compression, {what}: others are faster, with larger output"].append(min(behind))
-    return out
+    return {what: sorted(them) for what, them in out.items()}
+
+
+def goal(factor):
+    """Twice as fast as the fastest library. That's zmash itself wherever it is faster than the best other one, so its own numbers raise the goal"""
+    return 2 * max(1, factor)
 
 
 def improve(data):
-    rows = []
-    for what, them in gaps(data).items():
-        below = sorted(x for x in them if x[0] < x[1])  # the worst CPU comes first
-        if below:
-            rows.append((below[0], what, below, len(them)))
-    rows.sort(key=lambda r: r[0][0])
-    kinds = {"Losses: another library is faster": [], "Ties: within 3% of the best other library": [], "Wins, and the next step for each": []}
-    for first, what, below, count in rows:
-        f = first[0]
-        kind = list(kinds)[0 if f < 1 / WIN else 1 if f <= WIN else 2]
-        kinds[kind].append((what, first, below, count))
+    kinds = {"Losses: another library is faster": [], "Ties: within 3% of the best other library": [], "Wins: zmash itself is the library to beat": []}
+    for what, them in sorted(leads(data).items(), key=lambda x: x[1][0][0]):
+        f = them[0][0]
+        kinds[list(kinds)[0 if f < 1 / WIN else 1 if f <= WIN else 2]].append((what, them))
     out, k = [], 0
-    for title, them in kinds.items():
-        if not them:
+    for title, tests in kinds.items():
+        if not tests:
             continue
-        table = ["| | What | Where it is worst | Now | Goal | Best other library there | Below the goal on |", "|---:|---|---|---:|---:|---|---|"]
-        for what, (f, aim, cpu, who), below, count in them:
+        lines = ["| | What | Where it is worst | Now | Goal | Best other library there | Next weakest |", "|---:|---|---|---:|---:|---|---|"]
+        for what, ((f, cpu, who), *more) in tests:
             k += 1
-            others = ", ".join(CPUS[c][0] for _, _, c, _ in below[1:])
-            if len(below) == len(data):
-                others = "every CPU"
-            elif len(below) == 1:
-                others = "only there"
-            elif len(below) > 4:
-                others = f"{len(below)} of {len(data)} CPUs"
-            table.append(f"| {k} | {what} | {CPUS[cpu][0]} | **{times(f)}** | {'a win' if aim == WIN else f'{aim:g}×'} | {who or '-'} | {others} |")
-        text = "\n".join(table)
-        out.append(f"### {title}\n\n{text}" if "Wins" not in title else f"### {title}\n\n<details><summary>{len(them)} of them</summary>\n\n{text}\n\n</details>")
+            others = ", ".join(f"{CPUS[c][0]} {times(x)}" for x, c, _ in more[:2]) or "-"
+            lines.append(f"| {k} | {what} | {CPUS[cpu][0]} | **{times(f)}** | {times(goal(f))} | {who} | {others} |")
+        text = "\n".join(lines)
+        out.append(f"### {title}\n\n{text}" if "Wins" not in title else f"### {title}\n\n<details><summary>{len(tests)} of them</summary>\n\n{text}\n\n</details>")
     return "\n\n".join(out)
 
 
-def reached(data):
-    """In how many cases the goals for speed and memory are reached, wherever another library has output as small"""
+def to_beat(data):
+    """How often zmash itself is the best of all libraries whose output is as small"""
     fast = lambda test, levels: [x[0] for d in data.values() for t, size in list(d) if t == test and size in SIZES for l in levels if (x := beside(d, t, size, l)) and x[0] < math.inf]
     less = [least[0] / kb for them in in_use().values() for (lib, _), (kb, output) in them.items() if lib == US and (least := as_small(them, output))]
-    rows = ("Compression: twice as fast", fast("c", LEVELS)), ("Decompression: twice as fast", fast("d", [None])), ("Memory: half as much", less)
-    return table(["Goal", "Reached in", "At least as good as the best other library in"], [[what, *(f"{sum(f >= aim for f in them)} of {len(them)} cases" for aim in (2, 1))] for what, them in rows])
+    rows = ("Speed of compression", fast("c", LEVELS)), ("Speed of decompression", fast("d", [None])), ("Memory", less)
+    return table(["The library to beat", "is zmash itself", "is another one"], [[what, f"{sum(f >= 1 for f in them)} of {len(them)} cases", str(sum(f < 1 for f in them))] for what, them in rows])
 
 
 # ---- the targets for contributors
@@ -761,7 +747,7 @@ def main():
     }  # fmt: skip
     fill(ROOT / "docs/design.md", parts)
     parts = {
-        "average": average + picture("average", AVERAGE, "docs/"), "goals": reached(data), "improve": improve(data), "cpus": grids("docs/"), "factors": "\n\n".join(factors(those) for _, _, those in both(data)), "levels": picture("levels", lines_words, "docs/") + "\n\n" + picture("levels-more", lines_words, "docs/"),
+        "average": average + picture("average", AVERAGE, "docs/"), "goals": to_beat(data), "improve": improve(data), "cpus": grids("docs/"), "factors": "\n\n".join(factors(those) for _, _, those in both(data)), "levels": picture("levels", lines_words, "docs/") + "\n\n" + picture("levels-more", lines_words, "docs/"),
         "level table": all_levels(data), "files": files_alone(data), "smallest": smallest(), "memory": memory(), "decoding table": decoding(data, 0), "small decoding table": "\n\n".join(f"{SIZES[s]}:\n\n{decoding(data, s)}" for s in (64, 1024, 4096)), "machines": machines(data),
     }  # fmt: skip
     fill(ROOT / "RESULTS.md", parts)

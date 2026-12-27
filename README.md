@@ -11,11 +11,11 @@ A DEFLATE, zlib and gzip library in Rust.
 
 ## Goals
 
-These three never end. When one is reached everywhere, the next step takes its place:
+The library to beat is always the best one there is, including zmash itself. So every improvement raises the goals:
 
-- **Output:** smaller than with any other library, for every single file
-- **Speed:** at least twice as fast as every other library with output as small, at every level and size, and in decompression
-- **Memory:** at most half of what other libraries need for output as small
+- **Output:** smaller than the smallest of any library, for every single file
+- **Speed:** twice as fast as the fastest library with output as small, at every level and size, and in decompression
+- **Memory:** half as much as the most frugal library with output as small
 
 These stay as they are:
 
@@ -23,7 +23,7 @@ These stay as they are:
 - Memory-safe
 - As portable as possible, with all solutions applying as widely as possible on all CPUs
 
-[The results](RESULTS.md#what-to-improve-next) show how close the goals are, and [the targets](docs/targets.md) what to work on next.
+[The results](RESULTS.md#what-to-improve-next) show which library is the one to beat, and [the targets](docs/targets.md) what to work on next.
 
 ## Direct Comparisons at Every Level
 
