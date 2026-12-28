@@ -140,9 +140,10 @@ for cpu, machine in LINUX.items():
         # These tests take so long with it that there would be no time for others.
         rounds("MemorySanitizer", 4, "ci/exhaustive/sanitizers.sh memory --skip decompress::small --skip exhaustive::stored_blocks "
                "--skip exhaustive::every_prefix_and_room --skip big::", WORK="0.3", SEEDS="100"),
-        rounds("ThreadSanitizer", 2, "ci/exhaustive/sanitizers.sh thread interface::threads"),
-        # It takes 45 minutes on the newest CPUs that GitHub has, and up to twice as long on others.
-        once("Valgrind", "ci/exhaustive/sanitizers.sh valgrind", 45), tools="src valgrind")
+        rounds("ThreadSanitizer", 2, "ci/exhaustive/sanitizers.sh thread interface::threads"), tools="src")
+    # Each half takes 10 to 20 minutes on GitHub's ARM CPUs, and 30 to 45 on the others.
+    for half, tests in enumerate(("exhaustive:: ends::", "--skip exhaustive:: --skip ends::"), 1):
+        job(f"valgrind-{cpu}-{half}", machine, once("Valgrind", f"ci/exhaustive/sanitizers.sh valgrind {tests}", 40), tools="valgrind")
     job(f"limits-{cpu}", machine,
         timed("Sizes around 2^29, 2^31 and 2^32", 12, f"JOBS=0 {CARGO} limits:: -- --ignored --nocapture --test-threads=1"),
         *[timed("The same in 32 bits", 6, "JOBS=0 tests/i686.sh limits:: -- --ignored --nocapture --test-threads=1")] * (cpu == "x86_64"),

@@ -2,7 +2,8 @@
 # sanitizers.sh address|memory|thread [ARGUMENT of the test program...] - builds the library, the tests and Rust's own libraries
 #   with one of the compiler's sanitizers, and runs the tests
 # sanitizers.sh c - tests/capi.c and tests/portable.c, built with sanitizers and with a library that has them, too
-# sanitizers.sh valgrind - the same programs with the normal library, and all tests in Rust with as little work as in Miri, in valgrind
+# sanitizers.sh valgrind [ARGUMENT of the test program...] - the same programs with the normal library, and the tests in Rust with as
+#   little work as in Miri, in valgrind
 # All of them need rustup's component rust-src, and clang. The compiler is the one that builds releases.
 # With ORIGINS=1, MemorySanitizer also says where memory without a value comes from, but it takes twice as long.
 set -euo pipefail
@@ -54,6 +55,7 @@ c)
 	done
 	echo "Did: 2 programs with 4 kinds of builds, ${ROUNDS:-1000} rounds of portable.c each";;
 valgrind)
+	shift
 	cargo build -q --release -p zmash-capi
 	build valgrind target/release/libzmash.a cc -std=c99 -g -O2 -Icapi/include
 	valgrind="valgrind -q --error-exitcode=9 --track-origins=yes --suppressions=$PWD/ci/exhaustive/valgrind.supp"
@@ -61,7 +63,7 @@ valgrind)
 	# Rust's test framework can have memory left at the end, so nothing looks for leaks here.
 	runner=CARGO_TARGET_$(tr a-z- A-Z_ <<<"$target")_RUNNER
 	env "$runner=$valgrind --leak-check=no --trace-children=yes" SMALL=1 JOBS="$(nproc)" PATIENCE=2000 \
-		cargo test -q --release --test all -- --skip small_stack --skip big::
+		cargo test -q --release --test all -- --skip small_stack --skip big:: "$@"
 	echo "Did: 2 programs in C with ${ROUNDS:-300} rounds, and the tests in Rust with little work";;
-*) sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 2;;
+*) sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 2;;
 esac
