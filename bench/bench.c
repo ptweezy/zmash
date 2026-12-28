@@ -18,9 +18,9 @@
  *   -V A.so,...      decoders that check the compressors' output, too. The judge (judge.h) always does.
  *   -r ROUNDS        how often everything is timed (default 7)
  *   -T SECONDS       about how long all rounds may take together. Slow libraries then get fewer of them.
- *   -a               all libraries get the same rounds (one is enough if the time is up), and one more column has the times
- *                    of all rounds, with commas between. Whoever compares two libraries round by round isn't misled by a
- *                    CPU that changes its speed.
+ *   -a               all libraries get the same rounds (at least three, also if the time is up), and one more column has
+ *                    the times of all rounds, with commas between. Whoever compares two libraries round by round isn't misled
+ *                    by a CPU that changes its speed.
  *   -x 1|2|3|4       makes the libraries believe that the CPU only has this x86-64 level: SSE2, SSE4.2 and PCLMULQDQ,
  *                    AVX2 and BMI2, or AVX-512 without its newer extensions. That works for those that ask CPUID at run
  *                    time (XGETBV still tells about AVX-512), on Linux and a CPU with the feature cpuid_fault. The C
@@ -244,8 +244,8 @@ static void plan(run *r, int n, double time)
 	if (all_times) {
 		double all = 0;
 		for (int i = 0; i < n; i++) all += r[i].first;
-		int can = time && time < all * rounds ? (int)(time / all) : rounds;
-		for (int i = 0; i < n; i++) r[i].planned = can ? can : 1;
+		int can = time && time < all * rounds ? (int)(time / all) : rounds, least = R_MIN(3, rounds);
+		for (int i = 0; i < n; i++) r[i].planned = can > least ? can : least;
 		return;
 	}
 	for (int again = 0; time && again < 20; again++) {

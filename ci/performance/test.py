@@ -142,7 +142,7 @@ class Compare(Folder):
         data = lambda *args: (compare.data_for(*args)[0], "".join(path[-1] for path in compare.data_for(*args)[1]))
         with mock.patch.object(compare, "DATA", str(self.at)):
             self.assertEqual([data(64, 200), data(1024, 200), data(262144, 200)], [(size, "abcdefghijkl") for size in (16384, 262144, 262144)])
-            self.assertEqual([data(1024, 1), data(262144, 7), data(262144, 0.1)], [(20480, "abcdefghijkl"), (262144, "acegik"), (262144, "aei")])
+            self.assertEqual([data(1024, 1), data(262144, 35), data(262144, 0.1)], [(4096, "abcdefghijkl"), (262144, "acegik"), (262144, "aei")])
 
         def bench(run, seconds, process, to):
             clock[0] += 100 if run.name == "slow" else 0.1

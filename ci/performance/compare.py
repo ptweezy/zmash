@@ -71,8 +71,9 @@ def check_data():
 
 def data_for(size, speed):
     """(bytes of each file, files) for a level that does `speed` MB/s. If it is so slow that a round with both versions takes
-    longer than half a second, it gets less of each file, and if a piece of `size` bytes is still too much, fewer files."""
-    files, enough = corpus("s1/*"), 0.25e6 * speed
+    longer than a tenth of a second, it gets less of each file, and if a piece of `size` bytes is still too much, fewer files.
+    Otherwise, a process would only have the time for one round, and on a machine that is shared with others, one says little."""
+    files, enough = corpus("s1/*"), 0.05e6 * speed
     bytes = max(1, min(262144 // size, 256, int(enough / max(1, len(files)) / size))) * size
     n = min(len(files), max(3, int(enough / bytes)))
     return bytes, [files[i * len(files) // n] for i in range(n)]
@@ -487,7 +488,7 @@ def compare(options, versions, to, both=False, own=()):
     if seems:
         print("Once more:", "; ".join(seems), flush=True)
         todo = [r for r in todo if r in seems.values()]
-        again = measure(todo, versions, SECOND_LOOK, min(seconds / 2, 15 * len(todo)), to)
+        again = measure(todo, versions, SECOND_LOOK, min(seconds / 2, 30 * len(todo)), to)
         results.update((case, again[case]) for case in seems)
         slower = {case: said for case in seems if (said := results[case].slower(SLOWER, SURE))}
         faster = {case: said for case in seems if both and (said := results[case].faster(SLOWER, SURE))}

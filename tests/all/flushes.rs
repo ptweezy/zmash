@@ -188,28 +188,32 @@ fn short_after_long() {
 fn messages_behind_a_table() {
     all_cases(levels(), |t| {
         let Some(mut c) = new(t, Format::Raw) else { return };
-        let mut record = vec![0; 1000];
-        t.rng.fill(&mut record);
-        let mut table = Vec::new();
-        for _ in 0..60 {
-            let at = t.rng.below(record.len());
-            record[at] = t.rng.byte();
-            table.extend(&record);
+        // Some messages take so little room that a few bytes more are already over the limit. So several tables count together.
+        let [mut without, mut with] = [0; 2];
+        for _ in 0..3 {
+            let mut record = vec![0; 1000];
+            t.rng.fill(&mut record);
+            let mut table = Vec::new();
+            for _ in 0..60 {
+                let at = t.rng.below(record.len());
+                record[at] = t.rng.byte();
+                table.extend(&record);
+            }
+            // JSON or text, whichever makes more of a difference
+            let kind = if t.case < 4 { 12 } else { 3 };
+            let messages = data::make(&mut t.rng, kind, 1000 * (100 / subject::less(t.case as u32)));
+            for (total, first) in [(&mut without, &[][..]), (&mut with, &table)] {
+                c.reset(Format::Raw, None);
+                let mut size_of = |plain: &[u8]| {
+                    let mut out = vec![0; c.compress_bound(plain.len())];
+                    let p = c.compress(plain, &mut out, Flush::Sync);
+                    assert_eq!((p.read, p.status), (plain.len(), Status::NeedsInput));
+                    p.written
+                };
+                size_of(first);
+                *total += messages.chunks(1000).map(size_of).sum::<usize>();
+            }
         }
-        // JSON or text, whichever makes more of a difference
-        let kind = if t.case < 4 { 12 } else { 3 };
-        let messages = data::make(&mut t.rng, kind, 1000 * (100 / subject::less(t.case as u32)));
-        let [without, with] = [&[], &table[..]].map(|first| {
-            c.reset(Format::Raw, None);
-            let mut size_of = |plain: &[u8]| {
-                let mut out = vec![0; c.compress_bound(plain.len())];
-                let p = c.compress(plain, &mut out, Flush::Sync);
-                assert_eq!((p.read, p.status), (plain.len(), Status::NeedsInput));
-                p.written
-            };
-            size_of(first);
-            messages.chunks(1000).map(size_of).sum::<usize>()
-        });
         assert!(with.abs_diff(without) <= without * 3 / 100, "level {}: {with} bytes instead of {without}", t.case);
     });
 }

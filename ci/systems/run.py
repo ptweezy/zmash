@@ -150,7 +150,7 @@ def table(all_notes):
 
 def run(name):
     _, minutes, at_once, _ = JOBS[name]
-    # A virtual machine that hangs is stopped before GitHub stops the whole job. So the log shows how far it got.
+    # A container or virtual machine that hangs is stopped before GitHub stops the whole job. So the log shows how far it got.
     end = time.time() + 60 * (minutes - 10)
 
     def one(script, thing):

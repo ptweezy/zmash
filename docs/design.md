@@ -18,7 +18,7 @@ The charts show how many times as fast zmash is as the best other library, on ea
 
 [The results](../RESULTS.md) have the same numbers as a table, and a list of [what to improve next](../RESULTS.md#what-to-improve-next). "libdeflate + PRs" is the newest source of libdeflate with all open pull requests that make it faster: [#478](https://github.com/ebiggers/libdeflate/pull/478), [#486](https://github.com/ebiggers/libdeflate/pull/486), [#501](https://github.com/ebiggers/libdeflate/pull/501), [#504](https://github.com/ebiggers/libdeflate/pull/504), [#505](https://github.com/ebiggers/libdeflate/pull/505), [#509](https://github.com/ebiggers/libdeflate/pull/509) and [#511](https://github.com/ebiggers/libdeflate/pull/511), and on Macs also [#488](https://github.com/ebiggers/libdeflate/pull/488), because #511 alone is faster elsewhere. No release has any of these yet.
 
-The library to beat is always the best one there is, including zmash itself. So the goals are twice the speed of the fastest library whose output is as small, half of the memory of the most frugal one, and output smaller than the smallest of all for every single file. Every improvement raises them. [The list](../RESULTS.md#what-to-improve-next) has the goal for the speed of each test.
+The library to beat is always the best one there is, including zmash itself. So the goals are twice the speed of the fastest library whose output is as small, half of the memory of the most frugal one, and output smaller than the smallest of all for every single file. [The list](../RESULTS.md#what-to-improve-next) has the goal for the speed of each test.
 
 ### Speed and size of every level
 

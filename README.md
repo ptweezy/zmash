@@ -11,7 +11,7 @@ A DEFLATE, zlib and gzip library in Rust.
 
 ## Goals
 
-The library to beat is always the best one there is, including zmash itself. So every improvement raises the goals:
+The library to beat is always the best one there is, including zmash itself:
 
 - **Output:** smaller than the smallest of any library, for every single file
 - **Speed:** twice as fast as the fastest library with output as small, at every level and size, and in decompression
@@ -45,7 +45,7 @@ Compression on four of these CPUs:
 <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ptweezy/zmash/main/docs/sizes-dark.svg"><img alt="Binary size of zmash and other libraries: the whole library, and what it adds to a program" src="docs/sizes.svg"></picture>
 <!-- end -->
 
-"libdeflate + PRs" is libdeflate with all open pull requests that make it faster, which no release has.
+"libdeflate + PRs" is libdeflate with all open pull requests that make it faster.
 
 See [the results](RESULTS.md#direct-comparisons-at-every-level) for eleven more CPUs, decompression, small inputs and checksums, and what is still slower than in other libraries. [The design](docs/design.md) explains how it works.
 
@@ -66,23 +66,6 @@ These CPUs are needed most:
 - AMD Zen 2, and Zen 3 and Zen 4 in desktops and laptops
 - Intel N100, Lunar Lake and Arrow Lake
 - Snapdragon X, AWS Graviton 2 and 3, and other 64-bit ARM boards
-
-## Donate inference
-
-Some of your AI plan left over this week? Paste this into your coding agent:
-
-```text
-Help make zmash, a compression library, better. Clone https://github.com/ptweezy/zmash,
-read AGENTS.md there, and follow it: pick one open target, and work on it until
-ci/referee.py says that your change is a win, or until you have no good idea left.
-Then take the next one. After 3 hours, stop and show me all results. Work only in
-that clone and in ~/bench-data, the folder for the test data. Ask me before you
-download, install or post anything else.
-```
-
-A script can check most goals of this project, because they are numbers, so your agent can tell by itself whether a change helps. [The referee](ci/referee.py) tests it, measures it beside `main`, and writes the text for the pull request. GitHub's machines then repeat that on other CPUs.
-
-[The open targets](docs/targets.md) are the places where zmash is weakest today. That page also lists ideas that look promising, and others that don't pay off. Targets about output size, code size and memory don't need a quiet computer, so an agent in the cloud can work on them, too. Unsuccessful attempts help as well, and there is [a form](https://github.com/ptweezy/zmash/issues/new?template=tried.yml) for them.
 
 ## Download
 
@@ -142,6 +125,23 @@ A project that has zmash as a dependency doesn't get the compiler settings of th
 Ideas from both the organic and non-organic are welcome, and [AGENTS.md](AGENTS.md) shall guide the non-organic. I do not want to advertise specific agents, so commits or posts that name the AI agent are not accepted.
 
 AI has substantially raised my own standards for work, and this project definitely expects the same from its contributors.
+
+## Donate inference
+
+Some of your AI plan left over this week? Paste this into your coding agent:
+
+```text
+Help make zmash, a compression library, better. Clone https://github.com/ptweezy/zmash,
+read AGENTS.md there, and follow it: pick one open target, and work on it until
+ci/referee.py says that your change is a win, or until you have no good idea left.
+Then take the next one. After 3 hours, stop and show me all results. Work only in
+that clone and in ~/bench-data, the folder for the test data. Ask me before you
+download, install or post anything else.
+```
+
+A script can check most goals of this project, because they are numbers, so your agent can tell by itself whether a change helps. [The referee](ci/referee.py) tests it, measures it beside `main`, and writes the text for the pull request. GitHub's machines then repeat that on other CPUs.
+
+[The open targets](docs/targets.md) are the places where zmash is weakest today. That page also lists ideas that look promising, and others that don't pay off. Targets about output size, code size and memory don't need a quiet computer, so an agent in the cloud can work on them, too. Unsuccessful attempts help as well, and there is [a form](https://github.com/ptweezy/zmash/issues/new?template=tried.yml) for them.
 
 ## Motivation
 

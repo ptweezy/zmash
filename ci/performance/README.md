@@ -46,8 +46,9 @@ changed, it says so and is done.
   rounds of a process. The machines are shared with others and change their speed all the time, but that mostly hits both.
   With the best time of each version instead, as in the other benchmarks here, the same code differs by up to 14%.
 - **Eight processes**, not one. How fast code runs also depends on where a process gets its memory, so more rounds in the same
-  process don't help. The result is the mean of the middle half of the processes. Slow levels only get four of them, and less
-  data, so that nobody has to wait longer than ten minutes.
+  process don't help. The result is the mean of the middle half of the processes. Slow levels get fewer of them, but
+  at least four, so that nobody has to wait longer than ten minutes. They also get less data, so that each process can time every
+  file at least three times.
 - **The functions have a different random order in each process.** Where the linker puts them makes a case up to 4% faster or slower
   (in one of the other libraries: 23%), and almost every change moves some of them. If each version had only one order, up to 1 in 4
   harmless changes would look 2% slower somewhere. This way, both versions get the good and the bad places.

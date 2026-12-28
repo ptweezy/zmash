@@ -7,8 +7,10 @@ set -eu
 id=
 [ ! -f /etc/os-release ] || id=$(. /etc/os-release && echo "$ID${VERSION_ID:-}")
 case $id in debian[89] | ubuntu14.04 | alpine3.6* | amzn2 | amzn2018.03 | '') cmake=;; *) cmake=cmake;; esac # Theirs is older than 3.10.
-again() { # COMMAND...: a few times, because mirrors aren't always there
-	for wait in 5 15 30 60 0; do ! "$@" >/tmp/log 2>&1 || return 0; sleep $wait; done
+limit= # An old BusyBox wants other arguments.
+! timeout 5 true 2>/dev/null || limit="timeout 600"
+again() { # COMMAND...: a few times, because mirrors aren't always there, and some stop in the middle of a file
+	for wait in 5 15 30 60 0; do ! $limit "$@" >/tmp/log 2>&1 || return 0; sleep $wait; done
 	tail -30 /tmp/log; ! grep "Unable to locate package" /tmp/log || return 1; return 75
 }
 if command -v apt-get >/dev/null; then
