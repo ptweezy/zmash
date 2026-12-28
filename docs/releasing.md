@@ -50,8 +50,8 @@ can change them.
 
        git commit -a -m "Version 0.2.0" && git push
 
-4. **Push the tag**, and nothing else with it. (GitHub doesn't start anything if more than three tags arrive at once.) If you have
-   a key for signing, use `git tag -s`.
+4. **Push the tag**, and nothing else with it. GitHub doesn't start anything if more than three tags arrive at once, or if the
+   message of the commit has `[skip ci]` in it. If you have a key for signing, use `git tag -s`.
 
        git tag -a v0.2.0 -m "Version 0.2.0" && git push origin v0.2.0
 
