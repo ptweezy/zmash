@@ -122,7 +122,7 @@ A project that has zmash as a dependency doesn't get the compiler settings of th
 
 ## Fuzzing
 
-Fuzzers test the newest code continuously, on x86-64 and ARM: see [what they have found](https://github.com/ptweezy/zmash/tree/fuzzing) and [the current run](https://github.com/ptweezy/zmash/actions/workflows/fuzzing.yml).
+Fuzzers test the newest code continuously, on x86-64 and ARM. [The `fuzzing` branch](https://github.com/ptweezy/zmash/tree/fuzzing) has coverage, findings and how to reproduce them, and [GitHub Actions](https://github.com/ptweezy/zmash/actions/workflows/fuzzing.yml) has live logs.
 
 ## Contributing
 
