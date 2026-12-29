@@ -1,6 +1,6 @@
 # zmash: design
 
-zmash is a DEFLATE, zlib and gzip library. The goal is to beat every existing library by a clear margin, in both directions, at every level and size. [The README](../README.md) has all goals, and shows how to use it. This page explains how the library works, how it compares with the best other libraries in first measurements, and [what is planned](#what-is-planned).
+zmash is a DEFLATE, zlib and gzip library. The goal is to beat every existing library by a clear margin, in both directions, at every level and size. [The README](../README.md) has all goals, and shows how to use it. This page explains how the library works, and how it compares with the best other libraries in first measurements.
 
 ## Where it stands
 
@@ -291,19 +291,6 @@ On 64-bit ARM, up to 255 bytes go in blocks of 32, and what is more than whole b
 64-bit ARM CPUs without CRC32 instructions, which are rare, only have a table of 16 entries for CRC-32.
 
 Some targets are certain to have SIMD with 16 bytes, but nothing in the library is made for their checksums: WebAssembly, 32-bit x86, little-endian POWER, LoongArch and s390x. There, two loops in plain Rust are written so that the compiler makes vectors of them. The CRC-32 folds 16 bytes at a time in the same way, because all terms are farther apart than that. The Adler-32 adds up the bytes in 16 columns of 16 bits, and also these sums, before each row. After up to 22 rows, the columns are weighted, one after the other. So no byte is multiplied.
-
-## What is planned
-
-- **Smaller output than any other library with every file**, at the highest level.
-- **One search for levels 4 to 9.** Each chunk of 8 KB is searched in 32 parts at once (section 4), and what comes behind a part isn't known yet. If the end of each part is done again as soon as the start of the next one is known, each of the levels 4 to 8 gets about as small as the next one: 0.27% less output with files of 1 MB in an experiment, and 1.14 to 1.21 times the speed at the same size. With a match of each length on the same way, level 9 could be about 1.5 times as fast.
-- **Small outputs without a copy.** An output of up to 64 KB, like each block of a BAM file, is decoded into a buffer of its own first. Decoding right into the caller's memory is 3 to 6% faster in an experiment.
-- **Less code**, so that the library stays below its limit with everything in it (see [The library](#the-library)).
-- **Tiny inputs without leaving the registers.** Up to 64 bytes fit in one to four of them, depending on the CPU. A method that compares the block with all its shifted copies at once needs no hash table at all, and then writes static codes. It is expected to be 2.7 times as fast as libdeflate + PRs on Alder Lake, 3.0 times on the M4, and 5 times with AVX-512.
-- **CRC-32: add instead of multiply.** The 512th power of the multiple with five terms is a multiple, too, and there all distances are whole blocks of 64 bytes, up to 19,200 bytes. Folding with it needs no shifts at all, only loads and XORs. Beside the usual multiplications, it uses both parts of the CPU at once. For inputs of 128 KB and more, 126 GB/s are expected on Zen 5, 1.5 times what the multiplier alone can do.
-- **AVX-512** for the encoder and the decoder, where a whole level or the whole decoder gets clearly faster for the code that it takes.
-- **A zlib-compatible interface**, in a library of its own.
-- **The full benchmark** on all machines, beside every other library.
-- **Releases** for as many platforms as possible.
 
 ## The library
 

@@ -141,7 +141,7 @@ download, install or post anything else.
 
 A script can check most goals of this project, because they are numbers, so your agent can tell by itself whether a change helps. [The referee](ci/referee.py) tests it, measures it beside `main`, and writes the text for the pull request. GitHub's machines then repeat that on other CPUs.
 
-[The open targets](docs/targets.md) are the places where zmash is weakest today. That page also lists ideas that look promising, and others that don't pay off. Targets about output size, code size and memory don't need a quiet computer, so an agent in the cloud can work on them, too. Unsuccessful attempts help as well, and there is [a form](https://github.com/ptweezy/zmash/issues/new?template=tried.yml) for them.
+[The open targets](docs/targets.md) are the places where zmash is weakest today. Targets about output size, code size and memory don't need a quiet computer, so an agent in the cloud can work on them, too.
 
 ## Motivation
 
