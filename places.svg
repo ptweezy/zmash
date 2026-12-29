@@ -1,23 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 950 160" font-family="system-ui,sans-serif" font-size="12">
 <style>text{fill:#59636e}.b{fill:#1f2328;font-weight:600}path{fill:none;stroke-width:2}.x86_64{stroke:#2a78d6}.arm64{stroke:#c4501b}.a{stroke:#d1d9e0;stroke-width:1}@media(prefers-color-scheme:dark){text{fill:#9198a1}.b{fill:#f0f6fc}.x86_64{stroke:#5b9ff0}.arm64{stroke:#ef8a5a}.a{stroke:#3d444d}}</style>
-<g transform="translate(5 0)"><text class="b" y="14">decompress</text><text y="31">4,952 to 12,557</text><path class="a" d="M0 130H170"/><text y="147">0</text><text x="170" y="147" text-anchor="end">8.1 h</text>
-<path class="x86_64" d="M28.4 90.9L56.8 88.7L85.1 44.1L113.4 47.9L141.6 44.0L170.0 87.1"/>
-<path class="arm64" d="M28.3 130.0L56.5 94.0L84.8 91.7L113.0 93.0L141.3 92.9L169.4 92.8"/>
+<g transform="translate(5 0)"><text class="b" y="14">decompress</text><text y="31">4,952 to 12,557</text><path class="a" d="M0 130H170"/><text y="147">0</text><text x="170" y="147" text-anchor="end">9.4 h</text>
+<path class="x86_64" d="M24.3 90.9L48.7 88.7L72.9 44.1L97.2 47.9L121.4 44.0L145.7 87.1L170.0 44.3"/>
+<path class="arm64" d="M24.2 130.0L48.5 94.0L72.7 91.7L96.9 93.0L121.1 92.9L145.3 92.8L169.5 92.0"/>
 </g>
-<g transform="translate(195 0)"><text class="b" y="14">pieces</text><text y="31">4,363 to 11,757</text><path class="a" d="M0 130H170"/><text y="147">0</text><text x="170" y="147" text-anchor="end">7.0 h</text>
-<path class="x86_64" d="M28.3 86.7L56.6 82.5L85.0 44.0L113.2 47.8L141.5 46.1L169.9 78.8"/>
-<path class="arm64" d="M28.5 130.0L56.7 88.8L85.0 89.9L113.2 89.3L141.5 87.8L170.0 89.5"/>
+<g transform="translate(195 0)"><text class="b" y="14">pieces</text><text y="31">4,363 to 11,781</text><path class="a" d="M0 130H170"/><text y="147">0</text><text x="170" y="147" text-anchor="end">8.2 h</text>
+<path class="x86_64" d="M24.3 86.8L48.6 82.6L72.9 44.3L97.1 48.1L121.3 46.4L145.7 79.0L169.9 44.0"/>
+<path class="arm64" d="M24.4 130.0L48.7 88.9L72.9 90.0L97.1 89.4L121.3 87.9L145.8 89.6L170.0 89.3"/>
 </g>
-<g transform="translate(385 0)"><text class="b" y="14">compress</text><text y="31">14,052 to 27,644</text><path class="a" d="M0 130H170"/><text y="147">0</text><text x="170" y="147" text-anchor="end">7.6 h</text>
-<path class="x86_64" d="M27.3 104.3L55.1 82.1L82.9 45.7L110.9 45.9L138.9 44.0L167.7 79.5"/>
-<path class="arm64" d="M27.5 130.0L55.9 88.6L84.3 88.2L113.3 88.2L142.0 87.3L170.0 87.9"/>
+<g transform="translate(385 0)"><text class="b" y="14">compress</text><text y="31">14,052 to 27,653</text><path class="a" d="M0 130H170"/><text y="147">0</text><text x="170" y="147" text-anchor="end">8.9 h</text>
+<path class="x86_64" d="M23.3 104.3L47.1 82.2L70.9 45.8L94.9 45.9L118.9 44.1L143.5 79.5L167.5 44.0"/>
+<path class="arm64" d="M23.6 130.0L47.9 88.6L72.2 88.2L97.0 88.3L121.5 87.4L145.5 87.9L170.0 86.8"/>
 </g>
-<g transform="translate(575 0)"><text class="b" y="14">flushes</text><text y="31">14,618 to 31,300</text><path class="a" d="M0 130H170"/><text y="147">0</text><text x="170" y="147" text-anchor="end">7.1 h</text>
-<path class="x86_64" d="M28.2 94.6L56.4 84.1L84.9 44.9L113.3 44.5L141.4 44.0L169.8 81.9"/>
-<path class="arm64" d="M28.1 130.0L56.5 96.9L85.0 95.3L113.5 95.4L141.7 95.3L170.0 95.0"/>
+<g transform="translate(575 0)"><text class="b" y="14">flushes</text><text y="31">14,618 to 31,539</text><path class="a" d="M0 130H170"/><text y="147">0</text><text x="170" y="147" text-anchor="end">8.3 h</text>
+<path class="x86_64" d="M24.2 95.1L48.4 84.7L72.8 46.1L97.1 45.7L121.3 45.2L145.6 82.5L169.9 44.0"/>
+<path class="arm64" d="M24.1 130.0L48.5 97.3L72.9 95.8L97.3 95.9L121.5 95.8L145.8 95.5L170.0 95.8"/>
 </g>
-<g transform="translate(765 0)"><text class="b" y="14">checksum</text><text y="31">1,017 to 5,941</text><path class="a" d="M0 130H170"/><text y="147">0</text><text x="170" y="147" text-anchor="end">1.0 h</text>
-<path class="x86_64" d="M28.3 58.1L56.7 130.0L85.0 44.0L113.3 48.8L141.7 49.4L170.0 130.0"/>
-<path class="arm64" d="M28.2 129.9L56.5 130.0L84.7 126.3L112.9 130.0L141.2 130.0L169.4 130.0"/>
+<g transform="translate(765 0)"><text class="b" y="14">checksum</text><text y="31">1,017 to 5,965</text><path class="a" d="M0 130H170"/><text y="147">0</text><text x="170" y="147" text-anchor="end">1.2 h</text>
+<path class="x86_64" d="M24.3 58.5L48.6 130.0L72.9 44.4L97.1 49.2L121.4 49.8L145.7 130.0L170.0 44.0"/>
+<path class="arm64" d="M24.2 129.9L48.4 130.0L72.6 126.3L96.8 130.0L121.1 130.0L145.2 130.0L169.4 130.0"/>
 </g>
 </svg>
