@@ -120,6 +120,10 @@ The interface can still change before version 1.0. zmash needs Rust 1.100 or new
 
 A project that has zmash as a dependency doesn't get the compiler settings of this repository. Without them, zmash is just as fast, except that checksums of less than 300 bytes can take a few CPU cycles longer. But it takes more space: a program for x86-64 that compresses and decompresses grows by 106 KB instead of 84. For the smallest code, take the `[profile.release]` section of [Cargo.toml](Cargo.toml) and the `[build]` section of [.cargo/config.toml](.cargo/config.toml). With only the `[build]` section, it's 89 KB. All of this applies to every crate of your project, and a future compiler may refuse the options for LLVM.
 
+## Fuzzing
+
+Fuzzers test the newest code continuously, on x86-64 and ARM: see [what they have found](https://github.com/ptweezy/zmash/tree/fuzzing) and [the current run](https://github.com/ptweezy/zmash/actions/workflows/fuzzing.yml).
+
 ## Contributing
 
 Ideas from both the organic and non-organic are welcome, and [AGENTS.md](AGENTS.md) shall guide the non-organic. I do not want to advertise specific agents, so commits or posts that name the AI agent are not accepted.
