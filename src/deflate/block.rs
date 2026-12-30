@@ -22,6 +22,7 @@ use crate::cpu::hidden;
 #[cfg(test)]
 use crate::mem::{Junk, Reused, spoil};
 use crate::mem::{Plain, keep, seen_as};
+use core::mem::offset_of;
 
 zeroable! {
     /// The matches of one piece of the input, in its order, which don't overlap. The match finder fills them in, in its own memory.
@@ -116,6 +117,13 @@ zeroable! {
     }
 }
 plain_struct! { Blocks { pieces: [Piece; PIECES], table: Table } }
+// See `Small`: vectors are written to these, too.
+const _: () = assert!(
+    size_of::<usize>() == 4
+        || offset_of!(Blocks, table) % 16 == 0
+            && offset_of!(Work, recent) % 16 == 0
+            && offset_of!(Work, counter) % 16 == 0
+);
 impl Work {
     /// Memory for a match finder. What is in there when it's done doesn't matter.
     #[inline(always)]
