@@ -142,7 +142,7 @@ simd! {
                         while to > start {
                             no_unrolling();
                             let part = (to - 1) / ROWS * ROWS;
-                            if (to == end || to % PART == 0) && !(last && few) {
+                            if (to == end || to % PART == 0) && !(last & few) {
                                 prof!(offsets, rows::fill_in(cpu.into(), &mut work.rows, input, from, part / PART * PART));
                             }
                             cut = prof!(find, ways::find(cpu.into(), work, part, to, cut));

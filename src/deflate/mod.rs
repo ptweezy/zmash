@@ -392,8 +392,7 @@ impl Compressor {
     /// [`compress_bound`] bytes. What is behind the stream in `output` can change, too.
     pub fn compress(&mut self, format: Format, input: &[u8], output: &mut [u8]) -> Result<usize, CompressError> {
         // One stored block doesn't need a stream around it. For small inputs, that would take several times as long.
-        if self.level == 0
-            && format == Format::Raw
+        if (self.level == 0) & (format == Format::Raw)
             && let Ok(len) = u16::try_from(input.len())
             && let Some((head, room)) = output.get_mut(..5 + input.len()).and_then(|room| room.split_first_chunk_mut())
         {
@@ -488,8 +487,8 @@ impl Compressor {
         };
         // It forgets most of a large dictionary. So from level 4 on, the others do what comes behind one, although they take 3 to 30 times
         // as long for 100 bytes.
-        let others = || if seen == NOBODY && from > 2 * small::MOST { 4 } else { PASSES };
-        let small = new < limit && seen >= self.ready && self.level < others();
+        let others = if (seen == NOBODY) & (from > 2 * small::MOST) { 4 } else { PASSES };
+        let small = (new < limit) & (seen >= self.ready) & (self.level < others);
         self.seen = if small {
             // Behind a first message that isn't short, the others find more.
             SMALL + (seen == NOBODY && new >= TAKES) as u8

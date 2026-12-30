@@ -144,7 +144,7 @@ impl Longs {
                 let goes_on;
                 (long, goes_on) = grow(cpu, window, place, offset, long, [min, max]);
                 steps += 1;
-                if !goes_on || steps > STEPS {
+                if !goes_on | (steps > STEPS) {
                     break;
                 }
                 let last = u32::from_le_bytes(*newest);

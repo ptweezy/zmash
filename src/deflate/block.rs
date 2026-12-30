@@ -376,7 +376,7 @@ impl<'a, 'o> Stream<'a, 'o> {
             }
             // Another match finder takes over if it is the better one for data like this, and if enough is left to pay for the change.
             // It does the same piece again.
-            if long != self.long && self.segment.input.len() - end > HAND_OVER {
+            if (long != self.long) & (self.segment.input.len() - end > HAND_OVER) {
                 if !long {
                     // For this one, the segment ends here. What is going to be stored is left to the next one.
                     self.write(ALL, 0);
@@ -556,7 +556,7 @@ impl<'a, 'o> Stream<'a, 'o> {
                 (a.rows, a.size) = (a.rows | b.rows, a.size + b.size - most);
                 (a.gain, next.gain) = (UNKNOWN, UNKNOWN);
             } else {
-                if self.waiting == 0 || self.waiting == 1 && room != ALL && self.list.has_room(words + room) {
+                if (self.waiting == 0) | (self.waiting == 1 && room != ALL && self.list.has_room(words + room)) {
                     break;
                 }
                 self.write_block();

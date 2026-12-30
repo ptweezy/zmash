@@ -343,7 +343,7 @@ fn strings(window: &Window, [from, limit]: [usize; 2], places: &mut [u8; 256], c
         let differs = string ^ load(old);
         if differs != 0 && differs << 8 == 0 && old < i {
             let before = core::mem::replace(&mut distance, i - old);
-            count += if distance == before || distance & 7 >> care == 0 { 1 } else { other };
+            count += if (distance == before) | (distance & 7 >> care == 0) { 1 } else { other };
         }
     }
     if wide > 52 {
