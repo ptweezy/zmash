@@ -85,8 +85,8 @@ pub(super) fn adler_sse(adler: u32, data: &[u8]) -> u32 {
     finish(adler, data, _mm_add_epi32(_mm_unpacklo_epi32(s1, d), _mm_unpackhi_epi32(s1, d)))
 } }
 
-/// `finish` for longer vectors: `s1` has the byte sum in the even lanes, and `d` what else is added to b. As a function, it is there
-/// only once. All callers have `data` where it goes to.
+/// `finish` for longer vectors: all lanes of `s1` together are the byte sum, and those of `d` what else is added to b. As a function, it
+/// is there only once. All callers have `data` where it goes to.
 #[target_feature(enable = "avx2")]
 #[inline(never)]
 fn finish256(adler: u32, data: &[u8], s1: __m256i, d: __m256i) -> u32 {
@@ -221,12 +221,13 @@ adler_vnni, 128, 1,
     (p, s)
 } }
 
-/// `finish` for 64-byte vectors: `s1` has the byte sum in the even lanes, and `d` what else is added to b.
+/// The same for vectors of 64 bytes. Short inputs wait for all of this, so `s1` and `d` get together before they are halved.
 #[target_feature(enable = "avx512f,avx2")]
-#[inline]
+#[inline(never)]
 fn finish512(adler: u32, data: &[u8], s1: __m512i, d: __m512i) -> u32 {
-    let halves = |x| _mm256_add_epi32(_mm512_castsi512_si256(x), _mm512_extracti64x4_epi64::<1>(x));
-    finish256(adler, data, halves(s1), halves(d))
+    let x = _mm512_add_epi32(_mm512_unpacklo_epi32(s1, d), _mm512_unpackhi_epi32(s1, d));
+    let x = _mm256_add_epi32(_mm512_castsi512_si256(x), _mm512_extracti64x4_epi64::<1>(x));
+    finish(adler, data, _mm_add_epi32(_mm256_castsi256_si128(x), _mm256_extracti128_si256::<1>(x)))
 }
 
 simd_fn! { Avx512 = "avx512f,avx512bw,avx512dq,avx512vl,avx512vbmi,avx512vbmi2,avx512vnni,avx2,vpclmulqdq,pclmulqdq,sse4.1,bmi1,bmi2,lzcnt,popcnt";
