@@ -234,7 +234,7 @@ impl Middle {
         }
         // With a branch, there would be two copies of what comes next.
         self.goes_on = pick(known, 0, self.goes_on);
-        stream.learns = true;
+        (stream.learns, stream.price) = (true, 500);
         self.lists.count = 0;
         // There's nothing in front of the first bytes of a stream to compare. So they aren't part of any chunk.
         let mut next = from.max(find::FRONT).min(input.len());

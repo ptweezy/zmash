@@ -582,13 +582,18 @@ fn blocks_that_hardly_shrink_are_stored() {
 /// gets larger than stored bytes.
 #[test]
 fn samples_that_mislead() {
+    for price in block::SAMPLED {
+        samples_that_mislead_with(price);
+    }
+}
+fn samples_that_mislead_with(price: u32) {
     let mut r = Random(8);
     let mut scratch = Parts::new();
     let mut compress = |input: &[u8], all: &[[usize; 3]], ends: &mut dyn Iterator<Item = usize>, name: &str| {
         let mut out = vec![0; compress_bound(Format::Raw, input.len())];
         let mut writer = BitWriter::new(&mut out);
         let mut stream = Stream::new(input, &mut writer, &mut scratch);
-        stream.price = block::SAMPLED;
+        stream.price = price;
         for end in ends.chain([input.len()]) {
             // All matches are in the last piece.
             let all = if end == input.len() { all } else { &[] };
@@ -598,12 +603,13 @@ fn samples_that_mislead() {
         check(&out[..n], input, name);
         n
     };
-    // Which of so many tokens or literals are in a sample
+    // Which of so many tokens or literals are in a sample. With the higher price, it always is the smaller one.
+    let larger = price == block::SAMPLED[1];
     let counted = |n: usize| {
         let (mut counted, mut next) = (vec![false; n + 3], 0);
         while next < n {
             counted[next..next + 3].fill(true);
-            next += if n + 6 < 8000 { 11 } else { 17 } + (next >> 8 & 2);
+            next += if larger && n + 6 < 8000 { 11 } else { 17 } + (next >> 8 & 2);
         }
         counted
     };
@@ -650,87 +656,6 @@ fn samples_that_mislead() {
         tokens += 2 + (len == MAX_MATCH) as usize;
     }
     compress(&input, &all, &mut [WINDOW_SIZE].into_iter(), "matches");
-}
-
-/// At levels 1 and 2, a block has the codes of the one before it if new ones hardly save anything. That is so for most blocks if all of them
-/// are alike and large enough for samples, but not if the letters change.
-#[test]
-fn the_same_codes_again() {
-    if cfg!(miri) {
-        return; // It takes many bytes until there is more than one block.
-    }
-    simd_and_plain(|| {
-        for level in [1, 2] {
-            let mut c = Compressor::new(level).unwrap();
-            for change in [false, true] {
-                // The most blocks with the codes of the one before, in percent. It depends on the finder which data has samples.
-                let mut most = 0;
-                for letters in [4, 8, 16, 32] {
-                    let mut r = Random(9);
-                    let mut part = |i: usize| -> Vec<u8> {
-                        (0..80_000).map(|_| (i * letters + r.below(letters).min(r.below(letters))) as u8).collect()
-                    };
-                    let input: Vec<u8> = (0..16).flat_map(|i| part(if change { i } else { 0 })).collect();
-                    block::AGAIN.set([0; 2]);
-                    let packed = c.compress_to_vec(Format::Raw, &input);
-                    let [blocks, same] = block::AGAIN.get();
-                    check(&packed, &input, &format!("level {level}, {letters} letters, {same} of {blocks} blocks"));
-                    most = most.max(100 * same / blocks);
-                }
-                assert!(if change { most <= 40 } else { most >= 75 }, "level {level}, {change}: {most}%");
-            }
-        }
-    });
-}
-
-/// If a block is better stored than with its codes, which are those of samples, these never get into the table. So the next block can't have
-/// them, too: how well they fit would depend on what is in memory there.
-#[test]
-fn no_codes_of_stored_blocks() {
-    if cfg!(miri) {
-        return; // Only large pieces have samples.
-    }
-    let mut r = Random(11);
-    let (mut stored, mut coded) = (0, 0);
-    // Noise in which some short matches come from far away. The more there are, the more it looks as if codes would save something, but the
-    // offsets have many extra bits.
-    for step in (16..100).step_by(4) {
-        let noise = 3 * WINDOW_SIZE / 2;
-        let mut input: Vec<u8> = (0..noise).map(|_| r.next() as u8).collect();
-        let all: Vec<[usize; 3]> = (WINDOW_SIZE..noise - step)
-            .step_by(step)
-            .map(|at| (at, 20_000 + r.below(10_000)))
-            .map(|(at, offset)| [at, at + 4, offset])
-            .collect();
-        for &[at, end, offset] in &all {
-            input.copy_within(at - offset..end - offset, at);
-        }
-        // Letters of 4 bits each, which are common in no block before
-        input.extend((0..WINDOW_SIZE).map(|_| 200 + r.below(16) as u8));
-        let pack = |junk: &mut Junk| {
-            let (mut parts, mut out) = (Parts::new(), vec![0; compress_bound(Format::Raw, input.len())]);
-            Reused::get(&mut parts.large).unwrap().work.spoil(junk);
-            let mut writer = BitWriter::new(&mut out);
-            let mut stream = Stream::new(&input, &mut writer, &mut parts);
-            stream.price = block::SAMPLED;
-            for (all, end) in [(&[][..], WINDOW_SIZE), (&all[..], noise), (&[], input.len())] {
-                stream.add(&list_of(0, all, 0), end).unwrap();
-            }
-            let n = stream.finish();
-            out.truncate(n);
-            check(&out, &input, "noise and letters");
-            out
-        };
-        // With zeros, all codewords would look as if they had no bits.
-        let packed = pack(&mut |bytes| bytes.fill(0));
-        *if packed[0] & 6 == 0 { &mut stored } else { &mut coded } += 1;
-        assert!(packed.len() < noise + WINDOW_SIZE * 5 / 8, "{step}: {} bytes", packed.len());
-        assert!(
-            pack(&mut junk(&mut Random::new(step as u64), &input)) == packed,
-            "{step}: it matters what was in memory"
-        );
-    }
-    assert!(stored > 0 && coded > 0, "{stored} blocks stored, {coded} coded");
 }
 
 /// The number of stored blocks is exact below 4 GB, and never too small.
@@ -1337,7 +1262,7 @@ fn history() {
             std::println!("level {level}, segments of {size}: {} bytes, not {whole}", packed.len());
             // It depends on where the segments end whether the long match gets a block of its own, or one together with the rest. At levels 1
             // and 2, a block has to save more.
-            let block = if level % ALONE <= 2 { block::SAMPLED as usize / 8 } else { 60 };
+            let block = if level % ALONE <= 2 { block::SAMPLED[0] as usize / 8 } else { 60 };
             bad |= packed.len() > whole + block + ends.len() * 30;
         }
         assert!(!bad, "level {level}");

@@ -23,8 +23,6 @@ zeroable! {
         /// The lengths of the precode's codewords as they are sent
         pub(super) precode_lens: u64,
         count: usize,
-        /// The size of all that, without the 3 bits that every block starts with
-        pub(super) bits: u64,
         /// How often each symbol of the precode comes: the lengths themselves, and 16 to 18, which repeat a length
         counts: [u32; 40],
         /// The symbol where tokens have the number of an entry, and its extra bits where they have those of an offset
@@ -76,8 +74,7 @@ impl Header {
         self.precode_lens = lens;
         let counts = &self.counts;
         bits += (2 * counts[16] + 3 * counts[17] + 7 * counts[18]) as u64;
-        self.bits = bits + 5 + 5 + 4 + self.precode_bits;
-        self.bits
+        bits + 5 + 5 + 4 + self.precode_bits
     }
 
     /// Starts a block, which can be the last one, with this header. The first entries for matches in the table are used for it.

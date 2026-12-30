@@ -183,8 +183,10 @@ zeroable! {
 }
 
 /// [`Stream::price`] for large segments at levels 1 and 2, where a part of the tokens and literals in a piece is enough if there are so
-/// [`MANY`]. By chance, two samples of the same data look a bit different, so it's higher than without them.
-pub(crate) const SAMPLED: u32 = 2000;
+/// [`MANY`]. By chance, two samples of the same data look a bit different, so it's higher than without them. The second one is for
+/// segments of at least 96 KB, as in long streams. They often fill the list, so that blocks end earlier than they should. More blocks
+/// elsewhere make up for the size of that, but they need larger samples.
+pub(crate) const SAMPLED: [u32; 2] = [2700, 2350];
 pub(crate) const MANY: usize = 3000;
 
 /// The largest stored block
@@ -289,9 +291,6 @@ pub(crate) struct Stream<'a, 'o> {
     pub(crate) changed: bool,
     /// So many pieces wait, in the order of the input. The next one starts where they end.
     waiting: usize,
-    /// How many bits the header in memory has, if its codes have codewords for all symbols because they come from samples, or 0. So the
-    /// next block can have the same one.
-    again: u64,
     /// How much of the input is in blocks that are written. What is between this and the first piece is going to be stored,
     /// in blocks as large as possible.
     pub(crate) written: usize,
@@ -329,7 +328,7 @@ impl<'a, 'o> Stream<'a, 'o> {
             constants,
             learns: false,
             changed: false,
-            price: 350,
+            price: 900,
             long: false,
             any_long: false,
             least: u32::MAX,
@@ -338,7 +337,6 @@ impl<'a, 'o> Stream<'a, 'o> {
             start,
             written,
             waiting: 0,
-            again: 0,
         }
     }
 
@@ -459,13 +457,15 @@ impl<'a, 'o> Stream<'a, 'o> {
             return [true; 2];
         }
         // If the list is full, blocks get written, and the piece goes on behind what is left. Only one that is too large for the whole list
-        // gets cut.
+        // gets cut. At levels 4 to 8, 12K words stay free: what waits also says whether the data has changed, and so which strings get
+        // looked up. That is tuned for blocks of up to 32K words.
         let (mut made, mut direct) = (0, 0);
         loop {
             let room = made + most_words(maker.end - maker.at);
+            let free = self.learns as usize * (12 << 10);
             let words = self.next().word as usize + room;
-            if self.waiting == PIECES - 1 || !self.list.has_room(words) {
-                self.write(room, made);
+            if self.waiting == PIECES - 1 || !self.list.has_room(words + free) {
+                self.write(room.max(free), made);
             }
             let word = self.next().word as usize;
             let (next, more) = prof!(list, maker.fill(self.list, word + made));
@@ -483,12 +483,12 @@ impl<'a, 'o> Stream<'a, 'o> {
         count!(matches, maker.matches.count);
         count!(starts, 1);
         let (words, input) = (part(&self.list.words, word..next), self.segment.input);
-        let is_all = self.waiting == 0 && self.again == 0 && maker.at == input.len();
+        let is_all = self.waiting == 0 && maker.at == input.len();
         let (bytes, tokens) = (maker.at - piece.at, made + direct);
         // A sample is enough for the codes of a large block, but not where even good codes hardly save anything. The more tokens there are,
         // the smaller is the part of them that has to be in it.
-        let sampled = (tokens >= MANY) & (self.price == SAMPLED) & !is_all;
-        let mut weight = if sampled { 4 + 2 * (tokens >= 8000) as u32 } else { 1 };
+        let sampled = (tokens >= MANY) & (self.price >= SAMPLED[1]) & !is_all;
+        let mut weight = if sampled { 4 + 2 * ((tokens >= 8000) | (self.price > SAMPLED[1])) as u32 } else { 1 };
         loop {
             piece.rows = prof!(count, counter.count(words, input, weight, &mut piece.counts));
             if is_all {
@@ -502,8 +502,8 @@ impl<'a, 'o> Stream<'a, 'o> {
             if end & 0x4000 != 0 && piece.size as usize > bytes * 900 + (1 << 18) {
                 self.table = 2;
             }
-            // Extra bits aren't in this size, and codes from a sample can be worse than they look. So it has to be 700 bits less.
-            if weight == 1 || (piece.size as usize + (700 << 8)) / 2048 < bytes {
+            // Extra bits aren't in this size, and codes from a sample can be worse than they look. So it has to be 350 bits less.
+            if weight == 1 || (piece.size as usize + (350 << 8)) / 2048 < bytes {
                 break;
             }
             weight = 1;
@@ -578,24 +578,12 @@ impl<'a, 'o> Stream<'a, 'o> {
     /// Writes the first piece as a block.
     fn write_block(&mut self) {
         let Work { header, blocks: Blocks { table, pieces }, .. } = &mut *self.work;
-        let [Piece { word, counts, size, .. }, Piece { word: next, .. }, ..] = pieces;
+        let [Piece { word, counts, .. }, Piece { word: next, .. }, ..] = pieces;
         counts[EOB] = 1;
         // No block can have the last two of both codes, even if its counts are those of samples, and nothing is behind them.
         counts[286..288].fill(0);
         counts[OFFSETS + 30..][..4].fill(0);
-        // The codes of the last block save most of the time that a block takes. They are good enough if new ones don't save more bits than the
-        // price that is in this size.
-        let mut sizes = [self.again, u64::MAX];
-        let is_same = self.again != 0 && {
-            sizes[0] += size_with(counts, table);
-            sizes[0] <= extra_size(counts) + *size as u64 / 256
-        };
-        if !is_same {
-            sizes = prof!(codes, header.choose_codes(table, counts, *next - *word));
-            self.again = if counts[SAMPLES] != 0 && sizes[0] < sizes[1] { header.bits } else { 0 };
-        }
-        #[cfg(test)]
-        AGAIN.set([AGAIN.get()[0] + 1, AGAIN.get()[1] + is_same as u32]);
+        let sizes = prof!(codes, header.choose_codes(table, counts, *next - *word));
         if !self.write_as(None, sizes) {
             // The size came from samples, and was wrong. So the block gets stored after all.
             #[cfg(test)]
@@ -633,8 +621,6 @@ impl<'a, 'o> Stream<'a, 'o> {
             store(part(self.segment.input, self.written..end), last && !coded_is_less, self.out);
         }
         if !coded_is_less {
-            // The table may not have been filled in for these codes, and then the next block can't be compared with them.
-            self.again = 0;
             return true;
         }
         let Work { header, blocks: Blocks { table, .. }, .. } = &mut *self.work;
@@ -828,8 +814,6 @@ std::thread_local! {
     pub(crate) static CHANCE: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
     /// How many blocks were larger than their samples have said, and got stored
     pub(crate) static MISLED: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
-    /// How many blocks have been written, and how many of them have the codes of the one before
-    pub(crate) static AGAIN: core::cell::Cell<[u32; 2]> = const { core::cell::Cell::new([0; 2]) };
 }
 
 /// This is true for one of `n` calls in unit tests that have set `CHANCE`, and otherwise never.
