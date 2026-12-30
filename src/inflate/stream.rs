@@ -183,7 +183,7 @@ impl StreamDecompressor {
             if self.new != 0 {
                 break Status::NeedsOutput;
             }
-            match self.make_output(&mut rest) {
+            match self.make_output(&mut rest, room.len()) {
                 Ok(Status::NeedsOutput) => {}
                 Ok(status) => break status,
                 Err(e) if room.len() == size => return Err(e),
@@ -197,7 +197,7 @@ impl StreamDecompressor {
     /// starts behind what has been read. `None` means that there is no more output without more input, or that the stream has
     /// ended: see [`result`](Self::result).
     pub fn next_chunk(&mut self, input: &mut &[u8]) -> Result<Option<&[u8]>, DecompressError> {
-        let status = self.make_output(input)?;
+        let status = self.make_output(input, 0)?;
         Ok((status == Status::NeedsOutput).then(|| self.take_chunk()))
     }
 
@@ -210,13 +210,13 @@ impl StreamDecompressor {
     }
 
     /// Decodes the start of `input` until there is output that hasn't been handed out, if there is none yet. `input` then starts behind
-    /// what has been read.
-    pub(super) fn make_output(&mut self, input: &mut &[u8]) -> Result<Status, DecompressError> {
+    /// what has been read. The caller has at least so much `room` for it.
+    fn make_output(&mut self, input: &mut &[u8], room: usize) -> Result<Status, DecompressError> {
         while self.new == 0 {
             match self.stop {
                 Ok(()) => return Ok(Status::Done),
                 Err(Truncated) if input.is_empty() => return Ok(Status::NeedsInput),
-                Err(Truncated | NoSpace) => self.stop = self.fill(input).unwrap_or(Err(NoMemory)),
+                Err(Truncated | NoSpace) => self.stop = self.fill(input, room).unwrap_or(Err(NoMemory)),
                 Err(e) => return Err(e),
             }
         }
@@ -256,7 +256,7 @@ impl StreamDecompressor {
     /// Decodes as much of `piece` as there is room for, when everything in the window has been handed out. `None` if there isn't
     /// enough memory.
     #[cfg_attr(target_arch = "x86_64", inline(never))]
-    fn fill(&mut self, piece: &mut &[u8]) -> Option<Result<(), DecompressError>> {
+    fn fill(&mut self, piece: &mut &[u8], room: usize) -> Option<Result<(), DecompressError>> {
         let Self { memory: Decompressor { engine, buffers }, place, bridge_end, window_end, read, .. } = self;
         let is_large = (piece.len() > TAIL) | (*window_end > SMALL - SPARE);
         let (bridge, window) = buffers.get(is_large)?;
@@ -267,8 +267,10 @@ impl StreamDecompressor {
             keep(window, window_end, WINDOW_SIZE);
             place.summed = WINDOW_SIZE;
         }
-        let max = window.len() - single::ROOM;
-        let mut out = Output::new(window, *window_end, max);
+        // An earlier stream may have left the larger window. How far this goes with a small piece doesn't depend on that: it stops where the smaller
+        // one would be full. Only if the caller has room for all of that, it doesn't have to, because the rest comes in the same call anyway.
+        let size = if is_large | (room >= SMALL) { window.len() } else { SMALL };
+        let mut out = Output::new(window, *window_end, size - single::ROOM);
         // There can be many small streams in a piece, one behind the other. The decoder would take what is behind the next one for a part of
         // it, and get ready for a long block. So behind a small one, this starts with less.
         let mut starts_with_less = out.at == 0 && replace(read, 0).wrapping_sub(1) < TAIL && piece.len() > TAIL;
@@ -292,7 +294,7 @@ impl StreamDecompressor {
             let data = if is_direct { *piece } else { padded(bridge, left, piece.get(..n)?)? };
             let stop = engine.run(place, data, rest, &mut out);
             if is_direct {
-                rest = Rest::Short;
+                rest = Rest::Last;
             }
             let used = if fits && stop == Err(Truncated) {
                 *bridge_end += n;
@@ -307,11 +309,8 @@ impl StreamDecompressor {
                 break stop;
             }
         };
-        let end = out.at;
-        self.new += end.saturating_sub(replace(window_end, end)); // It can start again: see `Place::header`.
-        // Behind a full smaller window, this goes on in the larger one, which an earlier stream may also have left: how much of the input a call
-        // takes doesn't depend on that. Nothing has to move there for so little, so what hasn't been handed out yet stays where it is.
-        if stop == Err(NoSpace) && end < SMALL { self.fill(piece) } else { Some(stop) }
+        self.new = out.at.saturating_sub(replace(window_end, out.at)); // It can start again: see `Place::header`.
+        Some(stop)
     }
 }
 
@@ -320,6 +319,9 @@ impl StreamDecompressor {
     /// Puts junk into all that an earlier stream may have changed. After that, there has to be a [`reset`](Self::reset).
     pub(super) fn spoil(&mut self, junk: &mut crate::mem::Junk) {
         self.memory.spoil(junk);
+    }
+    pub(super) fn has_large_window(&self) -> bool {
+        self.memory.buffers.many.is_some()
     }
     /// So many bytes of the input have been decoded in one part at last.
     pub(super) fn last_part(&self) -> usize {

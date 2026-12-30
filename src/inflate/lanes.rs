@@ -441,8 +441,8 @@ pub(super) fn are_there() -> bool {
 /// About how many symbols there are in the first block of a stream: as many as in those of zlib and many others
 const FIRST: u32 = 16384;
 
-/// Memory for the records, unless there is room for them in the output's buffer. If the larger one is there already, it serves for all
-/// outputs, so that nothing else is needed.
+/// Memory for the records, unless there is room for them in the output's buffer. If the larger one is there already, it also serves as the
+/// smaller one, so that nobody has both.
 type Stores<'a> = (&'a mut Option<Reused<Lanes>>, &'a mut Option<Reused<Less>>);
 
 /// Lets the output go on in a window, if it can have one, because the replay needs more room than there is.
@@ -652,7 +652,7 @@ impl Parallel {
         // where the first ones have been. If there isn't enough after all, the next round goes on where this one stops. The last one may have
         // had no output, which says nothing about this one, so there is always room for the longest group and the margin of the replay. That's also
         // needed for a round without any bits: if a block has nothing but its end, nobody expects more.
-        let is_behind = !HAS_X & lanes.is_none() & (max >= LARGE) & (max as u64 <= FULL * s.end);
+        let is_behind = !HAS_X & (max >= LARGE) & (max as u64 <= FULL * s.end);
         let front = max.saturating_sub(at + size_of::<[Number; NUMBERS]>() + 4480);
         let room = front.min(1 << 22) as u32 * 512 / self.ratio.max(1);
         let is_short = !HAS_X & lanes.is_none() & need_less(max) | is_behind & (room <= way.min(short));
@@ -660,9 +660,14 @@ impl Parallel {
         let (mut to, mut from) = (max, 0);
         let (mut store, window): (Store, &mut Window) = if is_short | is_behind {
             let store: &mut [Number] = if is_short {
-                let Some(less) = Reused::find(less) else { return Some(false) };
                 way = way.min(short);
-                &mut less.store
+                if let Some(lanes) = lanes {
+                    &mut lanes.store
+                } else if let Some(less) = Reused::find(less) {
+                    &mut less.store
+                } else {
+                    return Some(false);
+                }
             } else {
                 let Some((front, behind)) = data.split_last_chunk_mut::<{ size_of::<[Number; NUMBERS]>() }>() else {
                     return Some(false);
@@ -1267,7 +1272,7 @@ mod tests {
         text
     }
 
-    /// If the larger block is there already, it serves for all outputs, and no records go to the end of a buffer.
+    /// If the larger block is there already, nobody gets the smaller one, too. But what changes behind an output doesn't depend on that.
     #[test]
     fn one_block_for_records() {
         if HAS_X || !Loop::WORKS || Loop::cpu().is_none() || cfg!(miri) {
@@ -1284,8 +1289,9 @@ mod tests {
                 assert!(out[..size] == text[..size]);
                 assert!(FROM_LANES.get() > size / 2, "level {level}: {} of {size} bytes", FROM_LANES.get());
                 assert!(d.engine.parts.less.is_none(), "level {level}, {size} bytes");
-                let behind = &out[size..].get(super::super::single::MATCH_ROOM..).unwrap_or_default();
-                assert!(behind.iter().all(|&b| b == 7), "level {level}, {size} bytes, room for {room}");
+                let mut other = alloc::vec![7; room];
+                assert!(super::super::Decompressor::new().decompress(Format::Raw, &packed, &mut other).is_ok());
+                assert!(out == other, "level {level}, {size} bytes, room for {room}");
             }
         }
     }

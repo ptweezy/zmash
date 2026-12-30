@@ -372,7 +372,7 @@ impl Place {
     /// Copies what is there of a stored block, as far as there is room.
     fn stored(&mut self, s: &mut Input, out: &mut Output) -> Result<(), DecompressError> {
         let from = s.bytes();
-        let n = self.left.min(from.len()).min(out.max - out.at);
+        let n = self.left.min(from.len()).min(out.max.saturating_sub(out.at)); // (see `PAST`)
         part_mut(part_mut(out.data, out.at..), ..n).copy_from_slice(&from[..n]);
         out.at += n;
         s.pos += 8 * n as u64;
@@ -448,7 +448,10 @@ impl Engine {
                 p.stage = self.block(p, s).inspect_err(|_| (s.pos, p.is_last) = (start, false))?;
             }
             self.symbols(p, s, out)?;
-            debug_assert!(s.pos <= s.end && out.at <= out.max, "a block that isn't there as a whole, or doesn't fit");
+            debug_assert!(
+                s.pos <= s.end && out.at <= out.max + s.past,
+                "a block that isn't there as a whole, or doesn't fit"
+            );
             if out.at - p.summed >= 32768 {
                 p.sum_up(out.data, out.at); // while it is still in the cache
             }

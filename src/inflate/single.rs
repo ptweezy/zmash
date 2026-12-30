@@ -43,6 +43,10 @@ pub(super) const ROUND: usize = 3 + 32;
 pub(super) const MATCH_ROOM: usize = MAX_MATCH.next_multiple_of(64);
 /// With so much room behind the end of the output, everything goes the fast way.
 pub(super) const ROOM: usize = 7 + MATCH_ROOM;
+/// Which symbols are in a round of the loop depends on where it has begun, and so on earlier streams. But where the window of a stream is full
+/// doesn't: behind the first symbol that gets more than so many bytes past the end of the room. No round goes further, because none begins past
+/// that end, and in front of its last symbol, it has at most 6 literals.
+pub(super) const PAST: usize = 6;
 
 /// Decodes up to the end of the block. After `NoSpace`, it can go on with a larger `out.max`, and after `Truncated`, with more input if
 /// this was a piece: `s` and `out` are in front of a symbol that isn't decoded yet, which could be the end.
@@ -62,7 +66,7 @@ pub(super) fn decode(t: &Small, large: Option<&Large>, s: &mut Input, out: &mut 
         if s.pos > s.end {
             // From the last place that is known not to be past the end, only what is there as a whole counts.
             ((out.at, s.pos), s.near) = (s.before, 0);
-        } else if out.at > out.max {
+        } else if out.at > out.max + s.past {
             return Err(NoSpace);
         } else if pos & ENDED != 0 {
             return Ok(());
@@ -77,7 +81,7 @@ pub(super) fn decode(t: &Small, large: Option<&Large>, s: &mut Input, out: &mut 
 /// this is a cold function, it can keep all of its values in registers.)
 #[cfg_attr(target_arch = "aarch64", cold, inline(never))]
 pub(super) fn careful(t: &View, s: &mut Input, out: &mut Output) -> Result<bool, DecompressError> {
-    let (result, done) = step(t, s.peek(), s.end - s.pos, out.data, out.at, out.max);
+    let (result, done) = step(t, s.peek(), s.end - s.pos, out.data, out.at);
     s.pos += done as u16 as u64;
     out.at += (done >> 16) as usize;
     result.map(|()| done >> 16 == 0)
@@ -88,7 +92,7 @@ pub(super) fn careful(t: &View, s: &mut Input, out: &mut Output) -> Result<bool,
 /// Like [`careful`], it is cold for the registers of `fast`.)
 #[cfg_attr(target_arch = "aarch64", cold)]
 #[inline(never)]
-fn step(t: &View, b: u64, left: u64, out: &mut [u8], at: usize, max: usize) -> (Result<(), DecompressError>, u32) {
+fn step(t: &View, b: u64, left: u64, out: &mut [u8], at: usize) -> (Result<(), DecompressError>, u32) {
     let x = t.symbol(b);
     let is_literal = x.entry >> 6 & 3 == 1;
     let to = at + is_literal as usize;
@@ -97,7 +101,7 @@ fn step(t: &View, b: u64, left: u64, out: &mut [u8], at: usize, max: usize) -> (
         Truncated
     } else if x.len != 0 && (x.offset as usize).wrapping_sub(1) >= to {
         BadData
-    } else if at + bytes as usize > max {
+    } else if at + bytes as usize > out.len() {
         NoSpace
     } else {
         if is_literal {
@@ -422,7 +426,7 @@ fn fast_loop<C: Cpu>(cpu: C, t: &View, s: &mut Input, out: &mut Output) -> (u64,
         // A literal, a match and an index can take 7 + 48 + 12 bits, more than there are. If there may not be enough for the index, the
         // symbol is left to `careful`.
         let most = (left & 63) as u64 - LITLEN_BITS as u64;
-        let done = step(t, buf, most, out, at, out.len()).1;
+        let done = step(t, buf, most, out, at).1;
         if done >> 16 == 0 {
             break false;
         }

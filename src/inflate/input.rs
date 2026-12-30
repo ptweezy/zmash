@@ -1,4 +1,5 @@
 //! The compressed data as a stream of bits
+use super::single::PAST;
 
 /// So many bytes can be read behind the end of an input. Whoever stops at the last of them has gone past the end.
 pub(super) const PAD: usize = 32;
@@ -28,13 +29,17 @@ pub(super) struct Input<'a> {
     pub(super) near: usize,
     /// A place in the output and in `data` to go back to from there: the last one where somebody has asked
     pub(super) before: (usize, u64),
+    /// [`PAST`] in a stream, or else 0
+    pub(super) past: usize,
 }
 
 /// What comes behind the input that the decoder gets
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Rest {
-    /// Nobody knows how much.
+    /// This is a piece of a stream, and nobody knows how much.
     Unknown,
+    /// This is the last part of such a piece. What it has isn't enough to be worth other tables.
+    Last,
     /// Not enough to be worth other tables
     Short,
     /// Nothing. Then the [`PAD`] bytes are zeros.
@@ -59,7 +64,8 @@ impl<'a> Input<'a> {
         let len = data.len() - PAD;
         // The loops load 8 bytes at a time, and then only use bits from 7 of them.
         let near = if rest == Rest::Nothing && !ASKS { data.len() } else { (len + 1).max(8) };
-        Input { data, pos, end: 8 * len as u64, more: rest == Rest::Unknown, near, before: (0, 0) }
+        let past = if matches!(rest, Rest::Unknown | Rest::Last) { PAST } else { 0 };
+        Input { data, pos, end: 8 * len as u64, more: rest == Rest::Unknown, near, before: (0, 0), past }
     }
 
     /// The 8 bytes at `next`, if they aren't all in front of the end, for a loop that has decoded up to `at` in the output. It goes on

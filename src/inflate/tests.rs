@@ -156,7 +156,21 @@ fn same_steps() {
     // The second one has few bytes, but its output doesn't fit into the smaller window.
     let (short, long, repeats) = (pack(&data[..100]), pack(&data), pack(&data[..100].repeat(200)));
     assert!(long.len() > 3 * TAIL && repeats.len() < TAIL);
-    for stream in [&long, &repeats] {
+    let mut streams = vec![long.clone(), repeats];
+    // The output of these doesn't fit into the larger one, either. The loop takes four literals a round, and where it begins says which ones.
+    let lengths = [vec![5; 31], vec![6], vec![0; 224], vec![6]].concat();
+    let codes = stream::Codes::dynamic(stream::Code::new(lengths), stream::Code::new(vec![1, 1]));
+    for i in 0..if cfg!(miri) { 0 } else { 8 } {
+        let mut s = stream::Stream::new();
+        s.stored(false, 0, &data[..i]);
+        s.begin(true, 2);
+        s.header(&mut r, &codes);
+        (0..150_000).for_each(|_| s.literal(&codes, r.below(32) as u8));
+        s.end(&codes);
+        s.finish();
+        streams.push(s.bytes);
+    }
+    for stream in &streams {
         let steps = [&[][..], &[&short], &[&long], &[&long, &short]].map(|before: &[&Vec<u8>]| {
             let mut d = StreamDecompressor::new(Format::Raw);
             for one in before {
@@ -170,6 +184,19 @@ fn same_steps() {
         });
         assert!(steps.iter().all(|step| *step == steps[0]), "{steps:?}");
     }
+}
+
+/// Whoever only takes the start of a small stream doesn't wait for the output of all of it, and doesn't need memory for that.
+#[test]
+fn start_of_a_stream() {
+    let packed = Compressor::new(6).unwrap().compress_to_vec(Format::Zlib, &[7; 60_000]);
+    let start = |room| {
+        let mut d = StreamDecompressor::new(Format::Zlib);
+        let done = d.decompress(&packed, &mut vec![0; room]).unwrap();
+        assert_eq!((done.written, done.status), (room, Status::NeedsOutput));
+        d.has_large_window()
+    };
+    assert_eq!([0, 1, 100, 3000, 5000].map(start), [false, false, false, false, true]);
 }
 
 /// Only a raw stream can be nothing but a stored block.
