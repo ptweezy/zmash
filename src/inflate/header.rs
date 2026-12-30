@@ -125,7 +125,7 @@ impl Codes {
         // What the header of another block with these codes would be, and some zeros to read. It is invalid there, because two offset
         // codes are missing.
         static HEADER: [u8; 40] = *b"\xbf\x5b\0\x6c\x03\x36\xdb\xb6\x6d\xdb\xb6\x6d\xdb\xb6\xcd\xdb\xb6\x6d\xdb\xb6\x6d\xdb\xa8\x6d\x4e\x88\x6d\x13\0\0\0\0\0\0\0\0\0\0\0\0";
-        self.read(pre, &HEADER, &mut 0, NUM_LITLEN);
+        self.read(pre, &HEADER, 0, NUM_LITLEN);
         // The last two symbols with 8 bits don't exist. This one has no meaning.
         let end = self.places[2][8] as usize;
         *chunk_mut(&mut self.lists, end - 2) = [OFFSETS as u16 + 31; 2];
@@ -148,11 +148,11 @@ impl Codes {
         }
     }
 
-    /// Reads the header from bit `*pos` of `data` on. If the result is false, it is invalid, and `*pos` is behind the bits
-    /// that show it. There have to be 287 + 8 readable bytes, or enough zeros behind the end of the input for
-    /// `*pos` to end up behind it. `pre` is space for a table. The litlen code may have up to `most` symbols.
+    /// Reads the header from bit `pos` of `data` on, and returns whether it is valid and the bit behind it, or behind those that show that it
+    /// isn't. There have to be 287 + 8 readable bytes, or enough zeros behind the end of the input for that bit to be behind it, too. `pre` is
+    /// space for a table. The litlen code may have up to `most` symbols.
     #[inline(never)]
-    pub(super) fn read(&mut self, pre: &mut PreTable, data: &[u8], pos: &mut u64, most: usize) -> bool {
+    pub(super) fn read(&mut self, pre: &mut PreTable, data: &[u8], mut pos: u64, most: usize) -> (bool, u64) {
         // By symbol of the code length code: 3 * its place in the header, and from bit 6 on its number
         const PLACES: [u16; NUM_PRECODE] = {
             let mut places = [9, 51, 45, 39, 33, 27, 21, 15, 12, 18, 24, 30, 36, 42, 48, 54, 0, 3, 6];
@@ -164,15 +164,15 @@ impl Codes {
             places
         };
         self.constants.make();
-        let b = peek(data, *pos);
+        let b = peek(data, pos);
         let (litlen, offset, num_pre) =
             (257 + (b & 31) as usize, 1 + (b >> 5 & 31) as usize, 4 + (b >> 10 & 15) as usize);
-        *pos += 14;
+        pos += 14;
         if litlen > most || offset > 30 {
-            return false;
+            return (false, pos);
         }
-        let b = peek(data, *pos) & ((1 << (3 * num_pre)) - 1); // up to 57 bits
-        *pos += 3 * num_pre as u64;
+        let b = peek(data, pos) & ((1 << (3 * num_pre)) - 1); // up to 57 bits
+        pos += 3 * num_pre as u64;
         (self.places[0], self.places[2]) = (*starts(), *starts());
         for &x in &PLACES {
             no_unrolling();
@@ -182,13 +182,13 @@ impl Codes {
         }
         let code = self.litlen(); // It has the place of this one for now.
         if code.end(MAX_PRE_CODELEN) != 1 << 16 {
-            return false;
+            return (false, pos);
         }
         fill(pre, code);
 
-        let (mut b, mut left, mut next) = (peek(data, *pos), 56 - (*pos & 7) as u32, (*pos >> 3) as usize + 7);
+        let (mut b, mut left, mut next) = (peek(data, pos), 56 - (pos & 7) as u32, (pos >> 3) as usize + 7);
         // On 32-bit CPUs without SIMD, each symbol is read from its place instead: so many bits behind the first byte.
-        let (rest, mut place) = (data.get((*pos >> 3) as usize..).unwrap_or_default(), (*pos & 7) as usize);
+        let (rest, mut place) = (data.get((pos >> 3) as usize..).unwrap_or_default(), (pos & 7) as usize);
         // There is no previous length yet. If the first symbols have it anyway, these are at least 3 codes of one bit, which nothing can
         // make valid any more.
         let (mut sym, mut len, mut end) = (0, 1, *starts());
@@ -253,7 +253,7 @@ impl Codes {
                 }
             }
         }
-        *pos = if PLAIN_32 { (*pos & !7) + place as u64 } else { position(next, left) };
-        self.end_bits != 0 && sym == OFFSETS + offset && self.litlen().is_valid() && self.offset().is_valid()
+        pos = if PLAIN_32 { (pos & !7) + place as u64 } else { position(next, left) };
+        (self.end_bits != 0 && sym == OFFSETS + offset && self.litlen().is_valid() && self.offset().is_valid(), pos)
     }
 }

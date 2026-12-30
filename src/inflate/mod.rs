@@ -473,7 +473,8 @@ impl Engine {
             let t = Reused::find(&mut self.parts.tables).ok_or(NoMemory)?;
             // The table can have this space, because the other one that it belongs to comes later.
             let space = t.litlen.first_chunk_mut().unwrap();
-            (stage, ok) = (Stage::Codes, prof!(header, t.codes.read(space, s.data, &mut s.pos, 286)));
+            stage = Stage::Codes;
+            (ok, s.pos) = prof!(header, t.codes.read(space, s.data, s.pos, 286));
         }
         // What isn't there as a whole ends behind the end, whatever it seems to be.
         if s.pos > s.end {
