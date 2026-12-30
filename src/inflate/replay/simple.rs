@@ -57,7 +57,7 @@ fn one(t: &Large, record: [u32; 3], out: &mut [u8], at: &mut usize) -> Option<()
 
 /// The offset that a record stands for, unless it has `LONG`
 fn record_offset(x: u32, rest: u32) -> usize {
-    let (total, extra) =
-        if HAS_X { (x & 0xff, (x >> 8 & 0xff) - 224) } else { (32 - (x >> 24), 32 - (x >> 16 & 0xff)) };
-    base_of(x) as usize + (rest as u64 >> (total - extra) & ((1 << extra) - 1)) as usize
+    let extra = if HAS_X { (x >> 8 & 0xff) - 224 } else { x >> 16 & 0xff };
+    let code = if HAS_X { (x & 0xff) - extra } else { x >> 24 };
+    base_of(x) as usize + (rest as u64 >> code & ((1 << extra) - 1)) as usize
 }

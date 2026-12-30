@@ -138,12 +138,14 @@ pub(super) fn base_of(x: u32) -> u32 {
 /// The offset that x and the input `rest` stand for
 #[inline(always)]
 fn offset(x: u32, rest: u32) -> u32 {
+    if !HAS_X {
+        return (rest >> (x >> 24 & 31) & ((1 << (x >> 16 & 15)) - 1)) + base_of(x);
+    }
     // The left shift is by 32 - the bits in front of the offset's end, and the right one by 32 - the extra bits, which may be 0.
-    let (left, right) = if HAS_X { (x.wrapping_neg(), !(x >> 8)) } else { (x >> 24, (x >> 16).wrapping_sub(1)) };
-    (rest << (left & 31) >> 1 >> (right & 31)) + base_of(x)
+    (rest << (x.wrapping_neg() & 31) >> 1 >> (!(x >> 8) & 31)) + base_of(x)
 }
 
-/// What [`offset_x`] says about the offset of a record, or about another literal
+/// What [`offset_x`] says about the offset of a record, or about another literal (then only the base counts)
 #[inline(always)]
 pub(super) fn x_of(t: &Large, [e, rest, x]: [u32; 3]) -> u32 {
     if HAS_X {

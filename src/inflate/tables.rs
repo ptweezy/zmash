@@ -177,16 +177,16 @@ impl Constants {
     }
 }
 
-/// How SIMD code gets an offset from an input in which it ends after `total` bits, and before that has `extra` bits: with
-/// 32-bit shifts, `(input << (32 - total)) >> (32 - extra) + base`. Bits 24–31 and 16–23 are what the CPU's shift instructions need
-/// for that, and 0–15 the base. With [`HAS_X`], bits 0–7 are the total itself, because the lanes use them, too, 8–15 are for the other
-/// shift, and 16–31 are the base.
+/// How SIMD code gets an offset from an input in which it ends after `total` bits, and before that has `extra` bits. Bits 0–15 are its base,
+/// 16–23 the number of extra bits, and 24–31 that of the bits in front of them: `input >> (total - extra)`, with a mask, is what to add. With
+/// [`HAS_X`], this is `(input << (32 - total)) >> (32 - extra) + base`, with 32-bit shifts. Bits 0–7 are the total itself, because the lanes use
+/// them, too, 8–15 are what the CPU's shift instructions need for the other shift, and 16–31 are the base.
 pub(super) const fn offset_x(base: u32, total: u32, extra: u32) -> u32 {
     if HAS_X {
         // NEON shifts to the right by negative numbers.
         total | (extra + 224) << 8 | base << 16
     } else {
-        base + (32 << 16 | 32 << 24) - (extra << 16) - (total << 24)
+        base | extra << 16 | (total - extra) << 24
     }
 }
 
@@ -215,7 +215,8 @@ zeroable! {
     pub(crate) struct Large {
         pub(super) litlen: [u32; 1 << LITLEN_BITS],
         pub(super) step_bits: StepBits,
-        /// Only for records without `x`: the one for matches in the lower half, and the other one in the upper half
+        /// Only for records without `x`: the one for matches in the lower half. The upper half has the base of the other one, and in its bits
+        /// 16–31 the mask for the extra bits of the match: bit 16 + n is set if there are not more than n of them.
         pub(super) offset_x: [u64; REPLAY_CODES],
         /// Bits per symbol * 1024 that a compressor expected when it made the code: every code of n bits is right for a symbol
         /// that comes up once in 2^n. (Up to `build_for_lanes`, these are 64 times as many, without the bits of the offsets.)
@@ -594,11 +595,15 @@ fn set_columns(
     for (i, (e, l)) in offset.iter().zip(literals).enumerate() {
         let (total, code, is_long) = (e & 63, e >> 9 & 15, e & LONG != 0);
         sum += total;
-        let x = offset_x(e >> 16, total, total - code);
+        let extra = total - code;
+        let x = offset_x(e >> 16, total, extra);
         // A long or invalid code stops the lane, so bits 0–5 are 0 then. With `HAS_X`, the others have to be 0, too.
         first[i] = if HAS_X && is_long { 0 } else { offset_column(x, total, code) - ((e & LONG) >> 8) as Cell };
         let (text, n) = if MORE_LITERALS && *l >> 6 & 3 == 1 { (1 << 8 | *l >> 16, *l & 63) } else { (0, 0) };
-        let y = offset_x(DUMMY_OFFSET as u32 | text, n, 0);
+        let y = DUMMY_OFFSET as u32 | text;
+        // (Without `x`, bits 9–15 of this base don't matter. With the number of bits in there, the compiler makes it once, with 32 bits, and
+        // otherwise a second time with 8 bits, which takes 96 bytes more.)
+        let y = if HAS_X { offset_x(y, n, 0) } else { y | n << 9 | u32::MAX << 16 << extra };
         second[i] = literal_column(y, n);
         if let Some(both) = xs.get_mut(i) {
             *both = x as u64 | (y as u64) << 32;

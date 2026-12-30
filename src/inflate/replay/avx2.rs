@@ -62,19 +62,17 @@ features! {
         let first = |a, b| _mm256_castps_si256(_mm256_shuffle_ps::<0x88>(a, b));
         let other = |a, b| _mm256_castps_si256(_mm256_shuffle_ps::<0xdd>(a, b));
         let (x0, x1) = (first(a0, a1), first(b0, b1));
-        let third = low(other(a0, a1), other(b0, b1));
+        let (y0, y1) = (other(a0, a1), other(b0, b1));
+        let third = low(y0, y1);
 
         let (e, c) = (e.as_chunks::<8>().0, c.as_chunks::<8>().0);
         let ((e0, e1), (c0, c1)) = ((load256(&e[0]), load256(&e[1])), (load256(&c[0]), load256(&c[1])));
         let (el, eh) = (low(e0, e1), high(e0, e1));
 
         // The offsets (see `offset_x`)
-        let extra = |c, x| {
-            let c = _mm256_sllv_epi32(c, _mm256_srli_epi32::<24>(x));
-            // (Shifts need no constant, which would take a register from the loop. The compiler makes one if both are for 32 bits.)
-            _mm256_srlv_epi32(c, _mm256_srli_epi32::<24>(_mm256_slli_epi16::<8>(x)))
-        };
-        let offset = _mm256_add_epi16(low(extra(c0, x0), extra(c1, x1)), low(x0, x1));
+        let behind = |c, x| _mm256_srlv_epi32(c, _mm256_srli_epi32::<24>(x));
+        let extra = _mm256_andnot_si256(high(y0, y1), low(behind(c0, x0), behind(c1, x1)));
+        let offset = _mm256_add_epi16(extra, low(x0, x1));
         // The number of literals and the length. For a long match, they are 3 and the length - 3,
         let ones = make(1);
         let no_offset = _mm256_and_si256(el, _mm256_slli_epi16::<{ NO_OFFSET.trailing_zeros() as i32 }>(ones));
