@@ -158,7 +158,10 @@ fn tiny(crc: u32, data: &[u8]) -> u32 {
         let w = (load32(data, 0) as u64).wrapping_shl(up) | (load32(data, n - 4) as u64) << 32;
         return !__crc32d(0, w ^ (s as u64).wrapping_shl(up));
     }
-    if n >= 2 {
+    if n < 2 {
+        // Without this hint, 2 and 3 bytes take up to 36% longer on Apple's CPUs.
+        core::hint::cold_path();
+    } else {
         s = __crc32h(s, load16(data, 0) as u16);
     }
     if !n.is_multiple_of(2) {
