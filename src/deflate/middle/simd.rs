@@ -35,8 +35,13 @@ impl Cpu {
     #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     pub(crate) const ALWAYS: bool = Avx2::ALWAYS && cfg!(not(test));
     #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
-    #[allow(dead_code)]
-    pub(crate) const ALWAYS: bool = false;
+    pub(crate) const ALWAYS: bool = cfg!(all(
+        not(test),
+        any(
+            all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"),
+            all(target_arch = "wasm32", target_feature = "simd128")
+        )
+    ));
 
     /// What this CPU can do
     pub(crate) fn get() -> Option<Cpu> {
@@ -82,7 +87,7 @@ macro_rules! simd {
         #[allow(clippy::too_many_arguments, unused_variables)]
         $v fn $name(cpu: Cpu, $($a: $t),*) $(-> $r)? {
             #[inline(always)]
-            #[allow(clippy::too_many_arguments)]
+            #[allow(clippy::too_many_arguments, dead_code)] // Without SIMD, nobody calls it.
             fn all<S: Simd>($cpu: S, $($a: $t),*) $(-> $r)? $body
             // The functions for one kind of CPU are never a part of others, which would take registers away from them.
             match cpu {
@@ -162,8 +167,6 @@ pub(crate) trait Simd: Copy + Into<Cpu> {
     /// 16 or 32
     const N: usize;
     type V: Copy;
-    /// A table of 32 bytes, in registers if there are large ones
-    type Table<'a>: Copy;
     /// N bytes or numbers of a list from `at` on, which is less than [`CHUNK`]
     fn load(self, from: &List<u8>, at: usize) -> Self::V;
     fn store(self, to: &mut List<u8>, at: usize, v: Self::V);
@@ -189,7 +192,8 @@ pub(crate) trait Simd: Copy + Into<Cpu> {
     /// `a` where the mask is 255, and `b` where it's 0
     fn choose(self, mask: Self::V, a: Self::V, b: Self::V) -> Self::V;
     fn max(self, a: Self::V, b: Self::V) -> Self::V;
-    fn min(self, a: Self::V, b: Self::V) -> Self::V;
+    /// The larger one. Numbers from 128 on count as negative.
+    fn larger(self, a: Self::V, b: Self::V) -> Self::V;
     /// A table of 16 bytes for the next function
     fn table(self, x: &[u8; 16]) -> Self::V;
     /// Replaces each number below 16 by the table's entry for it.
@@ -239,11 +243,7 @@ pub(crate) trait Simd: Copy + Into<Cpu> {
     /// The symbols of N offsets, which are given minus 1
     fn symbols(self, offsets: [Self::V; 2]) -> Self::V;
     /// Replaces each number below 32 by the table's entry for it.
-    fn look_up_32(self, table: &[u8; 32], x: Self::V) -> Self::V {
-        self.look_up_in(self.table_32(table), x)
-    }
-    fn table_32(self, table: &[u8; 32]) -> Self::Table<'_>;
-    fn look_up_in(self, table: Self::Table<'_>, x: Self::V) -> Self::V;
+    fn look_up_32(self, table: &[u8; 32], x: Self::V) -> Self::V;
     /// One bit for each byte of masks that have 64 bytes together. Large registers don't need the last ones.
     fn bits(self, masks: [Self::V; 4]) -> u64;
     /// The largest byte
@@ -325,7 +325,6 @@ macro_rules! implement {
         impl Simd for $cpu {
             const N: usize = $n;
             type V = $v;
-            type Table<'a> = [$v; 2];
             $(
                 #[inline(always)]
                 fn $name(self, $($a: $t),*) $(-> $r)? {
@@ -340,6 +339,7 @@ macro_rules! implement {
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 mod avx2 {
     use super::*;
+    use crate::common::chunk;
     use crate::cpu::Avx2;
     use crate::mem::*;
     use core::arch::x86_64::*;
@@ -391,20 +391,24 @@ mod avx2 {
     fn unless(mask: V, x: V) -> V { _mm256_subs_epu8(x, mask) }
     fn choose(mask: V, a: V, b: V) -> V { _mm256_blendv_epi8(b, a, mask) }
     fn max(a: V, b: V) -> V { _mm256_max_epu8(a, b) }
-    fn min(a: V, b: V) -> V { _mm256_min_epu8(a, b) }
+    fn larger(a: V, b: V) -> V { _mm256_max_epi8(a, b) }
     fn sub(a: V, b: V) -> V { _mm256_sub_epi8(a, b) }
     fn look_up_256(table: &[u8; 256], x: V, most: u8) -> V {
-        let (mut all, mut x, top) = (_mm256_setzero_si256(), x, _mm256_set1_epi8(112));
-        for table in table.as_chunks::<16>().0.as_chunks::<2>().0.iter().take(most as usize / 32 + 1) {
+        let (mut all, mut x, mut at, top) = (_mm256_setzero_si256(), x, 0, _mm256_set1_epi8(112));
+        loop {
             no_unrolling();
             // An index with the highest bit gives 0: each part of the table is only for its numbers.
+            let table: &[[u8; 16]; 2] = chunk(table.as_chunks().0, (at & 0xe0) / 16);
             let low = _mm256_shuffle_epi8(two(&table[0], &table[0]), _mm256_adds_epu8(x, top));
             let high = _mm256_adds_epu8(_mm256_sub_epi8(x, _mm256_set1_epi8(16)), top);
             let high = _mm256_shuffle_epi8(two(&table[1], &table[1]), high);
             all = _mm256_or_si256(all, _mm256_or_si256(low, high));
+            at += 32;
+            if at > most as usize {
+                return all;
+            }
             x = _mm256_sub_epi8(x, _mm256_set1_epi8(32));
         }
-        all
     }
     fn table(x: &[u8; 16]) -> V { two(x, x) }
     fn look_up_16(table: V, x: V) -> V { _mm256_shuffle_epi8(table, x) }
@@ -457,12 +461,9 @@ mod avx2 {
         // For 65535 and others that are too large, that's 255.
         _mm256_min_epu8(_mm256_permute4x64_epi64::<0xd8>(_mm256_packus_epi16(out[0], out[1])), _mm256_set1_epi8(31))
     }
-    fn table_32(numbers: &[u8; 32]) -> [V; 2] {
+    fn look_up_32(numbers: &[u8; 32], x: V) -> V {
         let numbers = numbers.as_chunks::<16>().0;
-        [two(&numbers[0], &numbers[0]), two(&numbers[1], &numbers[1])]
-    }
-    fn look_up_in(table: [V; 2], x: V) -> V {
-        let [low, high] = table;
+        let (low, high) = (two(&numbers[0], &numbers[0]), two(&numbers[1], &numbers[1]));
         // An index with the highest bit gives 0: each half of the table is only for its numbers.
         let low = _mm256_shuffle_epi8(low, _mm256_add_epi8(x, _mm256_set1_epi8(112)));
         let high = _mm256_shuffle_epi8(high, _mm256_sub_epi8(x, _mm256_set1_epi8(16)));
@@ -554,7 +555,8 @@ mod wasm;
 #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
 mod neon {
     use super::*;
-    use crate::cpu::Neon;
+    use crate::common::chunk;
+    use crate::cpu::{Neon, hidden};
     use crate::mem::*;
     use core::arch::aarch64::*;
 
@@ -601,17 +603,21 @@ mod neon {
     fn unless(mask: V, x: V) -> V { vbicq_u8(x, mask) }
     fn choose(mask: V, x: V, y: V) -> V { vbslq_u8(mask, x, y) }
     fn max(x: V, y: V) -> V { vmaxq_u8(x, y) }
-    fn min(x: V, y: V) -> V { vminq_u8(x, y) }
+    fn larger(x: V, y: V) -> V { vreinterpretq_u8_s8(vmaxq_s8(vreinterpretq_s8_u8(x), vreinterpretq_s8_u8(y))) }
     fn sub(x: V, y: V) -> V { vsubq_u8(x, y) }
     fn look_up_256(table: &[u8; 256], x: V, most: u8) -> V {
-        let (mut all, mut x) = (vdupq_n_u8(0), x);
-        for table in table.as_chunks::<16>().0.as_chunks::<4>().0.iter().take(most as usize / 64 + 1) {
+        let (mut all, mut x, mut at) = (vdupq_n_u8(0), x, 0);
+        loop {
             no_unrolling();
             // Numbers that are too large leave what there was before.
+            let table: &[[u8; 16]; 4] = chunk(table.as_chunks().0, (at & 0xc0) / 16);
             all = vqtbx4q_u8(all, uint8x16x4_t(load128(&table[0]), load128(&table[1]), load128(&table[2]), load128(&table[3])), x);
+            at = hidden(at + 64);
+            if at > most as usize {
+                return all;
+            }
             x = vsubq_u8(x, vdupq_n_u8(64));
         }
-        all
     }
     fn table(x: &[u8; 16]) -> V { load128(x) }
     fn look_up_16(table: V, x: V) -> V { vqtbl1q_u8(table, x) }
@@ -648,11 +654,7 @@ mod neon {
         let (top, zeros) = (vuzp2q_u8(top(x, i), top(y, j)), vuzp1q_u8(b(i), b(j)));
         vsraq_n_u8::<6>(vsubq_u8(vsubq_u8(vdupq_n_u8(28), zeros), zeros), top)
     }
-    fn table_32(table: &[u8; 32]) -> [V; 2] {
-        let uint8x16x2_t(low, high) = load256(table);
-        [low, high]
-    }
-    fn look_up_in(table: [V; 2], x: V) -> V { vqtbl2q_u8(uint8x16x2_t(table[0], table[1]), x) }
+    fn look_up_32(table: &[u8; 32], x: V) -> V { vqtbl2q_u8(load256(table), x) }
     fn bits(x: [V; 4]) -> u64 {
         let ([a, b, c, d], weights) = (x, weights());
         let low = vpaddq_u8(vandq_u8(a, weights), vandq_u8(b, weights));
@@ -720,7 +722,8 @@ mod neon {
     }
 }
 
-/// To compare the others with, and for CPUs that have none of them
+/// To compare the others with
+#[cfg(test)]
 pub(crate) mod loops {
     use super::*;
 
@@ -729,10 +732,7 @@ pub(crate) mod loops {
 
     impl From<Loops> for Cpu {
         fn from(_: Loops) -> Cpu {
-            #[cfg(test)]
-            return Cpu::Loops;
-            #[cfg(not(test))]
-            unreachable!()
+            Cpu::Loops
         }
     }
 
@@ -766,7 +766,6 @@ pub(crate) mod loops {
     impl Simd for Loops {
         const N: usize = 16;
         type V = V;
-        type Table<'a> = &'a [u8; 32];
         fn load(self, from: &List<u8>, at: usize) -> V {
             *part(from, at)
         }
@@ -825,8 +824,8 @@ pub(crate) mod loops {
         fn max(self, a: V, b: V) -> V {
             each(|i| a[i].max(b[i]))
         }
-        fn min(self, a: V, b: V) -> V {
-            each(|i| a[i].min(b[i]))
+        fn larger(self, a: V, b: V) -> V {
+            each(|i| (a[i] as i8).max(b[i] as i8) as u8)
         }
         fn sub(self, a: V, b: V) -> V {
             each(|i| a[i].wrapping_sub(b[i]))
@@ -904,10 +903,7 @@ pub(crate) mod loops {
         fn symbols(self, offsets: [V; 2]) -> V {
             each(|i| offset_symbol(get(&offsets[i / 8], i) as u32) as u8)
         }
-        fn table_32(self, table: &[u8; 32]) -> &[u8; 32] {
-            table
-        }
-        fn look_up_in(self, table: &[u8; 32], x: V) -> V {
+        fn look_up_32(self, table: &[u8; 32], x: V) -> V {
             each(|i| table[x[i] as usize % 32])
         }
         fn bits(self, masks: [V; 4]) -> u64 {
@@ -972,171 +968,6 @@ pub(crate) mod loops {
         }
         fn pushed_16(self, x: [V; 2], one: V) -> [V; 2] {
             pair(|i| if i == 0 { get(&one, 0) } else { get(&x[(i - 1) / 8], i - 1) })
-        }
-    }
-}
-
-/// For CPUs that have none of them: a register with a single lane. So this is plain code.
-#[allow(unused_variables)]
-pub(crate) mod one {
-    use super::*;
-
-    #[derive(Clone, Copy)]
-    pub(crate) struct One;
-
-    impl From<One> for Cpu {
-        fn from(_: One) -> Cpu {
-            unreachable!()
-        }
-    }
-    macro_rules! missing {
-        ($(fn $name:ident($($a:ident: $t:ty),*) $(-> $r:ty)?;)*) => { $(fn $name(self, $($a: $t),*) $(-> $r)? { unreachable!() })* };
-    }
-
-    type V = u8;
-    impl Simd for One {
-        const N: usize = 1;
-        type V = V;
-        type Table<'a> = &'a [u8; 32];
-        #[inline(always)]
-        fn row(self, from: &Row, part: usize) -> V {
-            from[part % LANES]
-        }
-        #[inline(always)]
-        fn set_row(self, to: &mut Row, part: usize, v: V) {
-            to[part % LANES] = v
-        }
-        #[inline(always)]
-        fn all(self, x: u8) -> V {
-            x
-        }
-        #[inline(always)]
-        fn and(self, a: V, b: V) -> V {
-            a & b
-        }
-        #[inline(always)]
-        fn or(self, a: V, b: V) -> V {
-            a | b
-        }
-        #[inline(always)]
-        fn choose(self, mask: V, a: V, b: V) -> V {
-            if mask != 0 { a } else { b }
-        }
-        #[inline(always)]
-        fn max(self, a: V, b: V) -> V {
-            a.max(b)
-        }
-        #[inline(always)]
-        fn min(self, a: V, b: V) -> V {
-            a.min(b)
-        }
-        #[inline(always)]
-        fn table(self, x: &[u8; 16]) -> V {
-            unreachable!()
-        }
-        #[inline(always)]
-        fn look_up_16(self, table: V, x: V) -> V {
-            unreachable!()
-        }
-        #[inline(always)]
-        fn look_up_small(self, table: &[u8; 16], x: V) -> V {
-            table[x as usize % 16]
-        }
-        #[inline(always)]
-        fn add(self, a: V, b: V) -> V {
-            a.wrapping_add(b)
-        }
-        #[inline(always)]
-        fn sub(self, a: V, b: V) -> V {
-            a.wrapping_sub(b)
-        }
-        #[inline(always)]
-        fn plus(self, a: V, b: V) -> V {
-            a.saturating_add(b)
-        }
-        #[inline(always)]
-        fn minus(self, a: V, b: V) -> V {
-            a.saturating_sub(b)
-        }
-        #[inline(always)]
-        fn above(self, a: V, b: V) -> V {
-            ((a as i8 > b as i8) as u8).wrapping_neg()
-        }
-        #[inline(always)]
-        fn equal(self, a: V, b: V) -> V {
-            ((a == b) as u8).wrapping_neg()
-        }
-        #[inline(always)]
-        fn shifted_16(self, x: V, by: u32) -> V {
-            x >> by
-        }
-        #[inline(always)]
-        fn table_32(self, table: &[u8; 32]) -> &[u8; 32] {
-            table
-        }
-        #[inline(always)]
-        fn look_up_in(self, table: &[u8; 32], x: V) -> V {
-            table[x as usize % 32]
-        }
-        #[inline(always)]
-        fn look_up_256(self, table: &[u8; 256], x: V, most: u8) -> V {
-            table[x as usize]
-        }
-        #[inline(always)]
-        fn bits(self, masks: [V; 4]) -> u64 {
-            (masks[0] != 0) as u64
-        }
-        #[inline(always)]
-        fn largest(self, x: V) -> u8 {
-            x
-        }
-        #[inline(always)]
-        fn unless(self, mask: V, x: V) -> V {
-            x & !mask
-        }
-        #[inline(always)]
-        fn without(self, a: V, b: V) -> V {
-            a & !b
-        }
-        missing! {
-            fn load(from: &List<u8>, at: usize) -> V;
-            fn store(to: &mut List<u8>, at: usize, v: V);
-            fn load_16(from: &List<u16>, at: usize) -> [V; 2];
-            fn store_16(to: &mut List<u16>, at: usize, v: [V; 2]);
-            fn all_16(x: u16) -> V;
-            fn numbers() -> V;
-            fn load_bytes(from: &Bytes, at: usize) -> V;
-            fn store_bytes(to: &mut Bytes, at: usize, v: V);
-            fn add_16(a: V, b: V) -> V;
-            fn sub_16(a: V, b: V) -> V;
-            fn equal_16(a: V, b: V) -> V;
-            fn times_16(a: V, b: V) -> V;
-            fn times_32(x: V) -> V;
-            fn top_3(x: V) -> V;
-            fn negative(x: V) -> V;
-            fn if_small_16(x: V, by: V) -> V;
-            fn behind(before: V, x: V) -> V;
-            fn fours(x: &Fours, at: usize) -> [V; 2];
-            fn packed(x: [V; 2]) -> [V; 2];
-            fn in_order(x: V) -> V;
-            fn twice(x: V) -> [V; 2];
-            fn low_ones(x: V) -> V;
-            fn symbols(offsets: [V; 2]) -> V;
-            fn same(a: [&[u8; 16]; 4], b: [&[u8; 16]; 4]) -> u64;
-            fn same_32(a: &[u8; 32], b: &[u8; 32]) -> u32;
-            fn look_up(table: [V; 8], x: V) -> V;
-            fn turned(from: &Turned, part: usize, row: usize, tile: usize) -> V;
-            fn set_turned(to: &mut Turned, part: usize, row: usize, tile: usize, v: V);
-            fn tiles(from: &Column, part: usize) -> V;
-            fn set_tiles(to: &mut Column, part: usize, v: V);
-            fn mixed(a: V, b: V) -> [V; 2];
-            fn row_16(from: &[u16; 16], part: usize) -> V;
-            fn plus_16(a: V, b: V) -> V;
-            fn push(table: &mut Table, down: u32, hash: &[u32; 4], first: u32) -> [u16; 4];
-            fn prices(table: &[u8; 32], x: &[u8; 16]) -> [V; 2];
-            fn one_16(x: u16) -> V;
-            fn least_16(x: [V; 2]) -> u16;
-            fn pushed_16(x: [V; 2], one: V) -> [V; 2];
         }
     }
 }

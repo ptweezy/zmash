@@ -3,7 +3,7 @@
 //! The input goes through it in regions, so that memory doesn't grow with it:
 //! 1. [`find`] finds the nearest match of every length for each position. A [`Segment`] has 32 lanes, which are as many parts of the input
 //!    with the same size, one behind the other. What belongs to the same place in each lane is side by side in memory.
-//! 2. Some passes over the region find the shortest [`path`] with the prices of each block, and [`walk`] counts the symbols on it. The next
+//! 2. Some passes over the region find the shortest [`path`](path()) with the prices of each block, and [`walk`] counts the symbols on it. The next
 //!    prices come from these, and the [`borders`] of blocks change between some of the passes. Trials with other prices find out which ones
 //!    lead to a smaller output.
 //! 3. The blocks that end in the region are written. The last one goes on in the next region.
@@ -598,7 +598,7 @@ impl Region<'_, '_, '_> {
         }
         let segment = part_mut(segments, k);
         if picks {
-            prof!(select, segment.pick(source, bits, &work.wanted));
+            prof!(select, segment.pick(source, bits, work.wanted()));
         }
         for lane in 0..LANES {
             no_unrolling();

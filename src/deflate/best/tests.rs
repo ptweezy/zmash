@@ -15,7 +15,8 @@ impl Best {
         // Nothing is ever in front of the first block, and only this one goes on.
         (self.passes.ends[0], self.passes.fronts[1]) = (0, [0; SYMBOLS + 8]);
         // Nothing is ever written behind the last row of a lane.
-        self.passes.work.wanted[0] = [0; LANES];
+        self.passes.work.wanted()[0] = [0; LANES];
+        self.passes.prices.ways[price::WAYS][price::SINGLE..].fill(0);
         for segment in &mut self.passes.segments {
             segment.rows[0] = [[0; LANES]; segment::ENTRIES];
         }

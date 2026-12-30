@@ -1,6 +1,5 @@
 //! What each symbol costs, as numbers that the shortest path needs
 use super::*;
-use core::hint::select_unpredictable as choose;
 
 /// In so many ways are prices rounded, which take turns: so the price of several steps in a row is nearly what it would be without rounding.
 pub(super) const WAYS: usize = 8;
@@ -12,14 +11,18 @@ pub(super) const UNIT: u32 = 256;
 pub(super) type Bits = [u16; SYMBOLS + 32];
 
 zeroable! {
-    /// The same in half bits, rounded in each way
+    /// The same in half bits, rounded in each way. The last way is for the search after cheaper offsets: with it, each offset costs what the
+    /// cheapest one does that is farther away.
     pub(super) struct Prices {
-        pub(super) ways: [[u8; SYMBOLS]; WAYS],
-        /// What all offsets cost together with each length up to 16. The last way is for the search after cheaper offsets: with it, each offset costs
-        /// what the cheapest one does that is farther away.
-        pub(super) both: [[[u8; 32]; 16]; WAYS + 1],
+        /// First what all offsets cost together with each length up to 16, and from number [`SINGLE`] on what each symbol costs. In the last way,
+        /// nobody ever writes the latter, so literals cost nothing there.
+        pub(super) ways: [[u8; WAY]; WAYS + 1],
     }
 }
+/// There is room for one more length than [`path`] needs. So the tables that [`plain`] needs for the entries of a row are 32 bytes apart, modulo 512,
+/// and the one for literals is the first.
+pub(super) const SINGLE: usize = 15 * 32;
+pub(super) const WAY: usize = SINGLE + SYMBOLS;
 
 /// What symbols cost that don't exist. The sum of two prices still fits.
 const MOST_BITS: u32 = 200 * UNIT;
@@ -77,8 +80,24 @@ impl Prices {
     #[inline(never)]
     pub(super) fn set(&mut self, bits: &Bits) {
         let mut up = 16u8;
-        for way in &mut self.ways {
-            for (to, bits) in way.as_chunks_mut::<8>().0.iter_mut().zip(bits.as_chunks::<8>().0) {
+        for (n, way) in self.ways.iter_mut().enumerate() {
+            no_unrolling();
+            let (both, single) = way.split_at_mut(SINGLE);
+            let offsets: &[u16; 32] = chunk(bits, OFFSETS + n / WAYS * 32);
+            for (k, to) in both.as_chunks_mut::<16>().0.iter_mut().enumerate() {
+                no_unrolling();
+                let len = k / 2;
+                let up = if n == WAYS { 128 } else { up.wrapping_add(158u8.wrapping_mul(len as u8)) };
+                let more = bits[LENGTHS + LENGTH_SLOT[len] as usize].wrapping_add(up as u16);
+                let from: &[u16; 16] = chunk(offsets, k % 2 * 16);
+                for i in 0..16 {
+                    to[i] = (from[i].wrapping_add(more) / UNIT as u16) as u8;
+                }
+            }
+            if n == WAYS {
+                break;
+            }
+            for (to, bits) in single.as_chunks_mut::<8>().0.iter_mut().zip(bits.as_chunks::<8>().0) {
                 no_unrolling();
                 for i in 0..8 {
                     to[i] =
@@ -87,18 +106,6 @@ impl Prices {
                 up = up.wrapping_sub(16);
             }
             up = up.wrapping_add(32);
-            // No match with more than 16 bytes has this symbol, so here it says that there is none.
-            way[LENGTHS] = 255;
-        }
-        for (n, to) in self.both.as_flattened_mut().as_flattened_mut().as_chunks_mut::<16>().0.iter_mut().enumerate() {
-            no_unrolling();
-            let len = n / 2 % 16;
-            let up = choose(n < 32 * WAYS, (154 * (n / 2) + 4 * len + 16) as u8, 128);
-            let more = bits[LENGTHS + LENGTH_SLOT[len] as usize].wrapping_add(up as u16);
-            let from: &[u16; 16] = chunk(bits, OFFSETS + n / (32 * WAYS) * 32 + n % 2 * 16);
-            for i in 0..16 {
-                to[i] = (from[i].wrapping_add(more) / UNIT as u16) as u8;
-            }
         }
     }
 }

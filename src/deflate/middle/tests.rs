@@ -496,14 +496,17 @@ fn operations<S: Simd>(cpu: S, r: &mut Random) -> Vec<u8> {
     };
     let (a, b, mask, small) = (list(0), list(1), list(2), list(3));
     let mut to = [0; CHUNK + 64];
-    let functions: [Two<S>; 15] = [
+    let functions: [Two<S>; 18] = [
         |cpu, a, _| cpu.look_up_16(cpu.table(b"What's in a name"), cpu.and(a, cpu.all(15))),
+        |cpu, a, _| cpu.look_up_small(b"What's in a name", cpu.and(a, cpu.all(15))),
         |cpu, a, b| cpu.and(a, b),
         |cpu, a, b| cpu.or(a, b),
         |cpu, a, b| cpu.without(a, b),
         |cpu, a, b| cpu.unless(cpu.negative(b), a),
         |cpu, a, b| cpu.max(a, b),
+        |cpu, a, b| cpu.larger(a, b),
         |cpu, a, b| cpu.add(a, b),
+        |cpu, a, b| cpu.sub(a, b),
         |cpu, a, b| cpu.plus(a, b),
         |cpu, a, b| cpu.minus(a, b),
         |cpu, a, b| cpu.above(a, b),
@@ -619,6 +622,18 @@ fn operations<S: Simd>(cpu: S, r: &mut Random) -> Vec<u8> {
         cpu.store(&mut to, at, cpu.look_up(table.each_ref().map(|part| cpu.table(part)), cpu.load(&a, at)));
     }
     out.extend(&to[..320]);
+    // Look-ups of numbers up to `most`, and the largest one of each row
+    let table = core::array::from_fn(|i| (i * 7 + 5) as u8);
+    for most in [0, 31, 32, 63, 64, 100, 128, 255] {
+        for at in (0..256).step_by(S::N) {
+            let x = cpu.load(&a, at);
+            cpu.store(&mut to, at, cpu.look_up_256(&table, cpu.sub(x, cpu.minus(x, cpu.all(most))), most));
+        }
+        out.extend(&to[..256]);
+    }
+    for row in a.as_chunks::<LANES>().0.iter().chain(small.as_chunks().0) {
+        out.push((0..LANES / S::N).map(|part| cpu.largest(cpu.row(row, part))).max().unwrap());
+    }
     // Rows and columns
     let [mut rows, mut back] = [[[[[0; 16]; 16]; 16]; LANES / 16]; 2];
     let chunk = Chunk::new(0, 0, CHUNK);

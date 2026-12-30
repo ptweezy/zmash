@@ -22,7 +22,7 @@ impl Segment {
             }
             at -= word.leading_zeros() as usize / 8 + 1;
             let (row, lane) = (at / LANES, at % LANES);
-            let entry = wanted[at] as usize;
+            let entry = wanted[at] as usize + 1;
             let place = self.at(row, lane);
             let symbol = &mut there(self.rows[row].get_mut(entry))[lane];
             let offset = source.cheapest(place, entry, bits, *symbol as usize, 4);

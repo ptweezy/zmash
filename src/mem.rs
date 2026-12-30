@@ -682,7 +682,7 @@ macro_rules! vectors {
 #[inline(always)]
 #[allow(dead_code)]
 #[allow(clippy::pointers_in_nomem_asm_block)] // Nothing gets read. If it said so, each use would be on its own.
-pub(crate) fn table<T>(t: &'static T) -> &'static T {
+pub(crate) fn table<T>(t: &T) -> &T {
     #[cfg(all(any(target_arch = "x86_64", target_arch = "aarch64"), not(miri)))]
     // SAFETY: this assembly code has no instructions, so the pointer stays the same.
     unsafe {

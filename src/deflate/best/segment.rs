@@ -18,7 +18,7 @@ zeroable! {
     #[repr(C, align(64))]
     pub(super) struct Segment {
         pub(super) rows: Rows,
-        /// The best step from each position, see [`path`]
+        /// The best step from each position, see [`path`](path())
         pub(super) steps: [Row; ROWS + 1],
         /// What it costs from a position on, modulo 256. The first ones are the rows behind the end of the lanes, and row 1 has number [`REACH`].
         pub(super) cost: [Row; REACH + ROWS + 1],

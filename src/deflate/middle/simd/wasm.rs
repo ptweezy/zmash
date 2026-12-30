@@ -53,9 +53,11 @@ fn without(x: V, y: V) -> V { v128_andnot(x, y) }
 fn unless(mask: V, x: V) -> V { v128_andnot(x, mask) }
 fn choose(mask: V, x: V, y: V) -> V { v128_bitselect(x, y, mask) }
 fn max(x: V, y: V) -> V { u8x16_max(x, y) }
+fn larger(x: V, y: V) -> V { i8x16_max(x, y) }
 fn table(x: &[u8; 16]) -> V { load128(x) }
 fn look_up_16(table: V, x: V) -> V { u8x16_swizzle(table, x) }
 fn add(x: V, y: V) -> V { u8x16_add(x, y) }
+fn sub(x: V, y: V) -> V { u8x16_sub(x, y) }
 fn plus(x: V, y: V) -> V { u8x16_add_sat(x, y) }
 fn minus(x: V, y: V) -> V { u8x16_sub_sat(x, y) }
 fn above(x: V, y: V) -> V { i8x16_gt(x, y) }
@@ -98,6 +100,15 @@ fn symbols(offsets: [V; 2]) -> V {
 fn look_up_32(table: &[u8; 32], x: V) -> V {
     let table = table.as_chunks::<16>().0;
     v128_or(u8x16_swizzle(load128(&table[0]), x), u8x16_swizzle(load128(&table[1]), u8x16_sub(x, u8x16_splat(16))))
+}
+fn look_up_256(table: &[u8; 256], x: V, most: u8) -> V {
+    let (mut all, mut x) = (u8x16_splat(0), x);
+    for table in table.as_chunks::<16>().0.iter().take(most as usize / 16 + 1) {
+        no_unrolling();
+        all = v128_or(all, u8x16_swizzle(load128(table), x));
+        x = u8x16_sub(x, u8x16_splat(16));
+    }
+    all
 }
 fn bits(x: [V; 4]) -> u64 {
     let [a, b, c, d] = x.map(|x| u8x16_bitmask(x) as u32);

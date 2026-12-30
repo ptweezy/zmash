@@ -3,37 +3,41 @@
 //! Costs are numbers modulo 256, and that is enough: if a match goes from one place to another, then the first place costs at most as much
 //! more as the match does, and at most as much less as two literals, or as the rest of the token that leads over the second place. So all
 //! costs that can matter for a place are near each other, and their differences are right. What is farther away belongs to a match that isn't
-//! there, and its price is 255.
+//! there, and its price is higher than all others.
+//!
+//! Steps are numbers, too: how many bytes they have up to 16, [`LONG`] for the nearest match with more, then one for the longest match with any
+//! length above 16, and one for the longest match with all of its bytes. Those with all bytes can also have a few less with the same symbol.
+use super::price::{SINGLE, WAY};
 use super::segment::*;
 use super::*;
+use crate::mem;
 
 /// The cost of the row behind one, compared to what all costs of that row are relative to
-pub(super) const MIDDLE: u8 = 100;
+const MIDDLE: u8 = 100;
+/// How good a literal is that costs nothing. Any step that can be the best one is between that and 0, or up to 100 better.
+const MOST: u8 = 255 - MIDDLE;
 
-/// The steps are numbers: how many bytes they have up to 16, this one for the nearest match with more, then one for the longest match with any length
-/// above 16, and one for the longest match with all of its bytes. Those with all bytes can also have a few less with the same symbol.
-pub(super) const LONGER: u8 = LONG as u8;
+/// Where the prices of lengths and of offsets begin in a way of [`Prices`]
+const LENS_AT: usize = SINGLE + LENGTHS;
+const OFFSETS_AT: usize = SINGLE + OFFSETS;
+/// The symbol of a match that isn't there
+const NONE: u8 = 31;
 
-/// The longest length with each symbol, minus 3, from the symbol for 17 and 18 on
-static LAST: [u8; 17] = {
-    let (mut last, mut i, mut len) = ([0; 17], 0, 14);
-    while i < 17 {
-        while length_slot(len).0 == 11 + i {
-            len += 1;
+/// For a length above 16, minus 3: the number of its symbol, minus 11, is the larger one of what the first two say for a 4th and for a 16th of it.
+/// Then come the lowest bits that say how many shorter lengths have the same symbol, also for a 16th. Behind that is the longest length with each
+/// symbol, as 255 minus this number.
+static SLOTS: [[u8; 16]; 5] = {
+    let (mut slots, mut x) = ([[0; 16]; 5], 0);
+    slots[2] = [1, 3, 7, 7, 15, 15, 15, 15, 31, 31, 31, 31, 31, 31, 31, 31];
+    while x < 255 {
+        let slot = length_slot(x).0;
+        if x > 63 {
+            slots[1][x / 16] = slot as u8 - 11;
+        } else if x > 13 {
+            slots[0][x / 4] = slot as u8 - 11;
         }
-        last[i] = len as u8 - 1;
-        i += 1;
-    }
-    last
-};
-/// For a length above 16, minus 3: the number of its symbol is the larger one of what these two say for a 4th and for a 16th of it, and then come
-/// the lowest bits that say how many shorter lengths have the same symbol, also for a 16th.
-static SLOTS: [[u8; 16]; 3] = {
-    let (mut slots, mut i) = ([[0; 16], [0; 16], [1, 3, 7, 7, 15, 15, 15, 15, 31, 31, 31, 31, 31, 31, 31, 31]], 3);
-    while i < 16 {
-        slots[0][i] = length_slot(4 * i + 3).0 as u8;
-        slots[1][i] = if i > 3 { length_slot(16 * i).0 as u8 } else { 0 };
-        i += 1;
+        slots[3 + slot / 16][slot % 16] = 255 - x as u8;
+        x += 1;
     }
     slots
 };
@@ -41,202 +45,437 @@ static SLOTS: [[u8; 16]; 3] = {
 zeroable! {
     #[repr(C, align(64))]
     pub(super) struct Work {
-        /// The least cost of the last 4 rows up to a place: a ring
-        least: [Row; 256],
-        /// What it costs from the end of each long match on, and least from one of its last 4 bytes on
-        ends: [[Row; 2]; 2],
-        /// A step for each match with up to 16 bytes that would be better with a cheaper offset. Row 0 never has one.
-        pub(super) wanted: [Row; ROWS + 1],
+        /// For the nearest and the longest match of each lane that have more than 16 bytes: what it costs from the end on, and then at least from one
+        /// of the last 4 bytes on. The first row is only there for smaller vectors, for which these begin in the middle of it.
+        ends: [Row; 5],
+        /// Number i has the least one of the costs with numbers from i - 3 to i, compared to the last one of these. That's for matches with more than
+        /// 18 bytes. When all of that is over, the [wishes](Work::wanted) are here, from number 3 on.
+        least: [Row; 3 + REACH + ROWS],
+        room: Room,
     }
+}
+
+/// The `K` rows that end in front of this byte. It can be in the middle of a row, and then all of these are in the middle of two.
+#[inline(always)]
+fn view<const K: usize>(rows: &[Row], end: usize) -> &[Row; K] {
+    chunk(part(rows.as_flattened(), end - K * LANES..).as_chunks().0, 0)
+}
+#[inline(always)]
+fn view_mut<const K: usize>(rows: &mut [Row], end: usize) -> &mut [Row; K] {
+    chunk_mut(part_mut(rows.as_flattened_mut(), end - K * LANES..).as_chunks_mut().0, 0)
+}
+/// Whether a lane isn't 0
+#[inline(always)]
+fn any<S: Simd>(cpu: S, x: S::V) -> bool {
+    if S::N == 32 { cpu.bits([cpu.equal(x, cpu.all(0)); 4]) as u32 != !0 } else { cpu.largest(x) != 0 }
 }
 
 simd! {
-    /// Finds the cheapest step from each position in some lanes. With `hope`, that's afterwards, and it notes where a match could still be the
+    /// Finds the cheapest step from each position in some lanes. With `hope`, that's after a pass, and it notes where a match could still be the
     /// best step, if there is one with a cheaper offset that is farther away.
     pub(super) fn path(cpu, segment: &mut Segment, work: &mut Work, prices: &Prices, lanes: &Row, hope: bool) {
         let Segment { rows, steps, cost, few: count, any_long, most_byte, .. } = segment;
-        let Work { least, ends, wanted } = work;
-        let any_long = *any_long && !hope;
-        let [one, middle, half] = [1, MIDDLE, 128].map(|x| cpu.all(x));
-        for place in if any_long { 3 } else { REACH }..(*count).min(ROWS) + REACH {
-            for part in 0..LANES / S::N {
-                no_unrolling();
-                if place >= REACH {
-                    let row = place + 1 - REACH;
-                    let [behind, entries] = rows[row - 1..].first_chunk().unwrap();
-                    let way = if hope { WAYS } else { row % WAYS };
-                    let own = &prices.ways[row % WAYS];
-                    let lens: &[u8; 32] = chunk(own, LENGTHS);
-                    let offsets = cpu.table_32(chunk(own, OFFSETS));
-                    // What is added to costs, so that the one of the row behind is in the middle
-                    let up = cpu.sub(middle, cpu.row(&cost[place - 1], part));
-                    let long = LENS.map(|i| cpu.row(&entries[i], part));
-                    let longest = if any_long { cpu.largest(long[1]) } else { 0 };
-                    if longest > 0 {
-                        // Where do the long matches end, if that's somewhere else than for the row behind?
-                        for i in 0..2 {
-                            no_unrolling();
-                            let next = cpu.add(long[i], one);
-                            let same = cpu.or(cpu.equal(long[i], cpu.add(cpu.row(&behind[LENS[i]], part), one)), cpu.equal(cpu.min(next, one), next));
-                            let mut new = !cpu.bits([same; 4]) & (!0 >> (64 - S::N));
-                            while new != 0 {
-                                no_unrolling();
-                                let lane = (part * S::N + new.trailing_zeros() as usize) % LANES;
-                                new &= new - 1;
-                                let end = place - 3 - entries[LENS[i]][lane] as usize;
-                                ends[i][0][lane] = cost[end][lane];
-                                ends[i][1][lane] = least[(end + 3) % 256][lane];
-                            }
-                        }
-                    }
-                    let [mut best, mut step, mut number] = [255, 1, 3].map(|x| cpu.all(x));
-                    for i in 0..14 {
+        let Work { ends, least, .. } = work;
+        let any_long = *any_long & !hope;
+        let [none, ones, one, low, most] = [0, 255, 1, 15, MOST].map(|x| cpu.all(x));
+        // Each round is for one vector, and all views of rows end with it.
+        let parts = LANES / S::N;
+        let load = |row: &Row| cpu.row(row, parts - 1);
+        let save = |row: &mut Row, x| cpu.set_row(row, parts - 1, x);
+        let slots = mem::table(&SLOTS);
+        // For long matches, this begins with the rows that the longest ones can reach.
+        let mut at = hidden(if any_long { 0 } else { REACH - 4 } * parts);
+        while at < ((*count).min(ROWS) + REACH - 4) * parts {
+            no_unrolling();
+            let (part, end) = (at % parts, S::N * (at + 1) + 4 * LANES);
+            if at >= (REACH - 4) * parts {
+                let row = at / parts + 5 - REACH;
+                // The entries of the row behind but the first one, and then its own
+                let end_of_entries = LANES * (row * ENTRIES + ENTRIES - 1) + S::N * (part + 1);
+                let entries: &[Row; 2 * ENTRIES - 1] = mem::table(view(rows.as_flattened(), end_of_entries));
+                let own = mem::table(&prices.ways[if hope { WAYS } else { row % WAYS }]);
+                // What it costs behind a match with x + 3 bytes has number 256 - x in both: with that many, or at least with up to 3 less.
+                let costs: &[Row; REACH] = mem::table(view(cost, end));
+                let from: &mut [Row; REACH] = view_mut(least, end + 3 * LANES);
+                let old = load(&costs[REACH - 1]);
+                let down = cpu.add(most, load(&costs[REACH - 2]));
+                // The first step is a literal, or with `hope` what there is.
+                let mut best = if hope {
+                    cpu.sub(down, old)
+                } else {
+                    cpu.minus(most, cpu.look_up_256(chunk(own, SINGLE), load(&entries[ENTRIES]), *most_byte))
+                };
+                // One less than the bytes of each step. No step has two.
+                let mut step = none;
+                let mut number = one;
+                // Takes the next one if it's at least as good.
+                macro_rules! take {
+                    ($new:expr) => {
+                        let new = $new;
+                        number = cpu.sub(number, ones);
+                        best = cpu.max(best, new);
+                        step = cpu.choose(cpu.equal(best, new), number, step);
+                    };
+                }
+                let long = any_long && any(cpu, load(&entries[ENTRIES + 1]));
+                if long {
+                    // Where does each long match end, if that's somewhere else than for the row behind? One with 258 bytes doesn't need this.
+                    let differ = [(cpu.row(&rows[row - 1][0], part), 0), (load(&entries[1]), 2)].map(|(behind, i)| {
+                        cpu.without(ones, cpu.equal(cpu.max(load(&entries[ENTRIES - 1 + i]), one), cpu.plus(behind, one)))
+                    });
+                    let mut new = cpu.bits([0, 1, 2, 3].map(|i| differ[i / parts % 2])) & ((!0u32 << (LANES - S::N)) as u64 * 0x1_0000_0001);
+                    while new != 0 {
                         no_unrolling();
-                        let entry = cpu.row(&entries[3 + i], part);
-                        let price = cpu.look_up_32(&prices.both[way][i], entry);
-                        let all = cpu.plus(price, cpu.add(cpu.row(&cost[place - 3 - i], part), up));
-                        best = cpu.min(best, all);
-                        // Of equally good ones, the longest is better.
-                        step = cpu.choose(cpu.equal(best, all), number, step);
-                        number = cpu.add(number, one);
-                    }
-                    if longest > 0 {
-                        // The longest match, if it's shorter: for each symbol that is possible with all of its lengths, the best one of the
-                        // last 4 of these. The first symbol has only two.
-                        let signed = cpu.add(long[1], half);
-                        let two = [17, 18].map(|len| cpu.add(cpu.row(&cost[place - len], part), up));
-                        let two = cpu.min(two[0], two[1]);
-                        let (mut shorter, mut behind) = (cpu.all(255), two);
-                        for (i, &last) in LAST.iter().enumerate() {
-                            no_unrolling();
-                            if last > longest {
-                                break;
-                            }
-                            if i > 0 {
-                                behind = cpu.add(cpu.row(&least[(place - last as usize) % 256], part), up);
-                            }
-                            let price = cpu.plus(behind, cpu.all(lens[11 + i]));
-                            shorter = cpu.min(shorter, cpu.or(price, cpu.above(cpu.all(last ^ 128), signed)));
-                        }
-                        let lens = cpu.table_32(lens);
-                        number = cpu.all(LONGER);
-                        for i in 0..2 {
-                            no_unrolling();
-                            let len = long[i];
-                            // All bytes of a match, or a few less if these lengths have the same symbol
-                            let by_16 = cpu.and(cpu.shifted_16(len, 4), cpu.all(15));
-                            let by_4 = cpu.min(cpu.and(cpu.shifted_16(len, 2), cpu.all(63)), cpu.all(16));
-                            let slot = cpu.max(cpu.look_up_small(&SLOTS[0], by_4), cpu.look_up_small(&SLOTS[1], by_16));
-                            let less = cpu.and(len, cpu.look_up_small(&SLOTS[2], by_16));
-                            let [end, of_4] = ends[i].each_ref().map(|row| cpu.row(row, part));
-                            let end = cpu.choose(cpu.equal(cpu.max(less, cpu.all(3)), less), of_4, end);
-                            // Length 258 has a symbol of its own.
-                            let full = cpu.equal(len, cpu.all(255));
-                            let end = cpu.choose(full, cpu.row(&cost[place - MAX_MATCH], part), end);
-                            let end = cpu.choose(cpu.equal(len, cpu.all(15)), two, cpu.add(end, up));
-                            let mut all = cpu.plus(cpu.look_up_in(lens, cpu.sub(slot, full)), end);
-                            if i == 1 {
-                                let whole = all;
-                                all = cpu.min(all, shorter);
-                                number = cpu.sub(number, cpu.equal(all, whole));
-                            }
-                            all = cpu.plus(all, cpu.look_up_in(offsets, cpu.row(&entries[LONG + i], part)));
-                            best = cpu.min(best, all);
-                            step = cpu.choose(cpu.equal(best, all), number, step);
-                            number = cpu.add(number, one);
-                        }
-                    }
-                    let literal = cpu.look_up_256(chunk(own, 0), cpu.row(&entries[BYTE], part), *most_byte);
-                    let now = cpu.min(best, cpu.plus(middle, literal));
-                    step = cpu.choose(cpu.equal(best, now), step, one);
-                    let (on, own) = (cpu.row(lanes, part), cpu.row(&cost[place], part));
-                    if hope {
-                        let good = cpu.and(cpu.equal(cpu.min(best, cpu.add(own, up)), best), on);
-                        cpu.set_row(&mut wanted[row], part, cpu.and(step, good));
-                    } else {
-                        let old = cpu.row(&steps[row], part);
-                        cpu.set_row(&mut steps[row], part, cpu.choose(on, step, old));
-                        cpu.set_row(&mut cost[place], part, cpu.choose(on, cpu.sub(now, up), own));
+                        let to = new.trailing_zeros() as usize % 64;
+                        let lane = to % LANES;
+                        new &= new - 1;
+                        let end = entries.as_flattened()[(ENTRIES - 1) * LANES + 2 * to - lane].wrapping_neg() as usize;
+                        let ends: &mut [Row; 4] = view_mut(ends, S::N * (part + 1) + 4 * LANES);
+                        ends.as_flattened_mut()[to] = costs[end][lane];
+                        ends.as_flattened_mut()[2 * LANES + to] = from[end][lane];
                     }
                 }
-                if any_long {
-                    let up = cpu.sub(half, cpu.row(&cost[place], part));
-                    let last = [1, 2, 3].map(|i| cpu.add(cpu.row(&cost[place - i], part), up));
-                    let now = cpu.min(cpu.min(half, last[0]), cpu.min(last[1], last[2]));
-                    cpu.set_row(&mut least[place % 256], part, cpu.sub(now, up));
+                for i in 0..14 {
+                    no_unrolling();
+                    let price = cpu.look_up_32(chunk(own, 32 * i), load(&entries[ENTRIES + 2 + i]));
+                    take!(cpu.minus(cpu.sub(down, load(&costs[REACH - 4 - i])), price));
+                }
+                if long {
+                    let ends: &[Row; 4] = view(ends, S::N * (part + 1) + 4 * LANES);
+                    let two = cpu.max(cpu.sub(down, load(&costs[REACH - 18])), cpu.sub(down, load(&costs[REACH - 19])));
+                    let mut i = hidden(0);
+                    loop {
+                        no_unrolling();
+                        let len = load(chunk(entries.as_flattened(), (ENTRIES - 1) * LANES + 2 * (i & 32)));
+                        let by_16 = cpu.and(cpu.shifted_16(len, 4), low);
+                        let by_4 = cpu.and(cpu.shifted_16(len, 2), low);
+                        // Length 258 has a symbol of its own.
+                        let full = cpu.equal(len, ones);
+                        let slot = cpu.sub(cpu.max(cpu.look_up_small(&slots[0], by_4), cpu.look_up_small(&slots[1], by_16)), full);
+                        // All bytes of a match, or a few less if these lengths have the same symbol: if there are more than 2 shorter ones
+                        let fewer = cpu.and(len, cpu.look_up_small(&slots[2], by_16));
+                        let [end, of_4] = [0, 2].map(|k| load(chunk(ends.as_flattened(), k * LANES + (i & 32))));
+                        let end = cpu.choose(cpu.above(fewer, cpu.all(slots[0][5])), of_4, end);
+                        let end = cpu.choose(full, load(&costs[REACH - 1 - MAX_MATCH]), end);
+                        let end = cpu.choose(cpu.equal(len, low), two, cpu.sub(down, end));
+                        // If the nearest match is as long as the longest one, it has a symbol, but no length.
+                        let end = cpu.minus(end, cpu.equal(len, none));
+                        let whole = cpu.minus(end, cpu.look_up_32(chunk(own, LENS_AT + 11), slot));
+                        let mut all = whole;
+                        if i != 0 {
+                            // The longest match, if it's shorter: for each symbol whose lengths are all possible, the best one of the last 4
+                            let last: &[u8; 32] = chunk(slots.as_flattened(), 48);
+                            let (mut k, mut next, mut end) = (12, none, two);
+                            loop {
+                                no_unrolling();
+                                let yes = cpu.above(slot, next);
+                                all = cpu.max(all, cpu.and(cpu.minus(end, cpu.all(own[LENS_AT - 1 + k % 32])), yes));
+                                next = cpu.sub(next, ones);
+                                if !any(cpu, yes) {
+                                    break;
+                                }
+                                end = cpu.sub(down, load(&from[1 + last[k % 32] as usize]));
+                                k += 1;
+                            }
+                            number = cpu.sub(number, cpu.equal(all, whole));
+                        }
+                        let offset = load(chunk(entries.as_flattened(), (ENTRIES - 1 + LONG) * LANES + (i & 32)));
+                        take!(cpu.minus(all, cpu.look_up_32(chunk(own, OFFSETS_AT), offset)));
+                        if i != 0 {
+                            break;
+                        }
+                        i = hidden(32);
+                    }
+                }
+                // Other lanes keep what they have.
+                let on = cpu.row(lanes, part);
+                let step = cpu.and(step, on);
+                // No match needs this one any more.
+                save(&mut from[0], step);
+                if !hope {
+                    save(&mut view_mut::<1>(cost, end)[0], cpu.choose(on, cpu.sub(down, best), old));
+                    let steps: &mut [Row; 1] = view_mut(steps, end - (REACH - 1) * LANES);
+                    let old = cpu.without(load(&steps[0]), on);
+                    save(&mut steps[0], cpu.or(cpu.sub(step, on), old));
                 }
             }
+            if any_long {
+                let costs: &[Row; 4] = view(cost, end);
+                let down = cpu.add(load(&costs[3]), ones);
+                let more = [0, 1, 2].map(|i| cpu.sub(down, load(&costs[i]))).into_iter().fold(ones, |all, more| cpu.larger(all, more));
+                save(&mut view_mut::<1>(least, end)[0], cpu.sub(down, more));
+            }
+            at = hidden(at + 1);
         }
     }
 }
 
-/// The same for CPUs without SIMD, one place after the other. Each step is a number, with its cost in front, so that the least one is the best step, and
-/// CPUs have nothing to guess.
+/// Without SIMD, half a row is done at a time: the compiler makes vectors of 16 bytes from that if the CPU has them.
+const HALF: usize = 16;
+type Half = [u8; HALF];
+/// Whether it has them. Else, what a loop does for all lanes costs too much for those that don't need it.
+const VECTORS: bool = cfg!(any(
+    target_feature = "sse2",
+    target_feature = "neon",
+    target_feature = "altivec",
+    target_feature = "lsx",
+    target_feature = "v"
+));
+
+/// More than any literal costs, and still less than 256 with the price of an offset
+const HIGH: u8 = 160;
+
+zeroable! {
+    /// What [`plain`] needs for half a row
+    #[repr(C, align(16))]
+    struct Room {
+        /// Which lanes get new steps
+        on: Half,
+        rows: [Half; 32],
+        /// The length symbol for 258 bytes, for 257, and so on
+        slots: [u8; 272],
+        /// All bits are set with `hope`.
+        hope: u32,
+    }
+}
+
+#[inline(always)]
+fn each(f: impl Fn(usize) -> u8) -> Half {
+    let mut all = [0; HALF];
+    for lane in 0..HALF {
+        all[lane] = f(lane);
+    }
+    all
+}
+/// One bit for each lane
+#[inline(always)]
+fn bits(f: impl Fn(usize) -> bool) -> u32 {
+    let one = |lane: usize| (f(lane) as u32) << lane;
+    let four = |lane: usize| one(lane) | one(lane + 1) | one(lane + 2) | one(lane + 3);
+    four(0) | four(4) | four(8) | four(12)
+}
+/// Takes a step where it's better than the best one so far, and counts for how many steps that one has been the best. As the last step comes first,
+/// and number 0 last, that's in the end the number of the best one.
+#[inline(always)]
+fn take(best: &mut Half, age: &mut Half, new: impl Fn(usize) -> u8) {
+    for lane in 0..HALF {
+        let old = best[lane];
+        best[lane] = old.min(new(lane));
+        age[lane] = if best[lane] == old { age[lane].wrapping_add(1) } else { 0 };
+    }
+}
+/// The `K` halves of rows that begin with this byte
+#[inline(always)]
+fn from<const K: usize>(rows: &[Row], at: usize) -> &[Half; K] {
+    chunk(part(rows.as_flattened(), at..).as_chunks().0, 0)
+}
+#[inline(always)]
+fn from_mut<const K: usize>(rows: &mut [Row], at: usize) -> &mut [Half; K] {
+    chunk_mut(part_mut(rows.as_flattened_mut(), at..).as_chunks_mut().0, 0)
+}
+
+/// The same as [`path`] for CPUs without SIMD
 #[inline(never)]
 pub(super) fn plain(segment: &mut Segment, work: &mut Work, prices: &Prices, lanes: &Row, hope: bool) {
+    // With SIMD on all CPUs, nobody calls this.
+    there((!Cpu::ALWAYS).then_some(()));
     let Segment { rows, steps, cost, few: count, any_long, .. } = segment;
-    let Work { least, wanted, .. } = work;
-    let any_long = *any_long && !hope;
-    for place in if any_long { 3 } else { REACH }..(*count).min(ROWS) + REACH {
-        for lane in 0..LANES {
+    let Work { least, room, .. } = work;
+    room.hope = mask(hope);
+    for x in (0..256).rev() {
+        room.slots[255 - x] = length_slot(x).0 as u8;
+    }
+    // For a match with 18 bytes, the least cost behind 17 and 18 bytes is the right one, as if 3 bytes less had the same symbol.
+    room.slots[255 - 12] = 11;
+    // Each round is for half a row. Row 1 has number `FIRST` here, and those in front of it are only there for long matches.
+    const FIRST: usize = 249;
+    let count = *count;
+    for at in ((FIRST - (REACH - 19)) * LANES..(count.min(ROWS) + FIRST) * LANES).step_by(HALF) {
+        no_unrolling();
+        let half = at & HALF;
+        room.on = *chunk(lanes, half);
+        if at >= FIRST * LANES && (hope || room.on != [0; HALF]) {
+            let i = at - (FIRST - 1) * LANES;
+            let row = at / LANES - (FIRST - 1);
+            let entries = from(&rows[row], half);
+            let own = &prices.ways[if hope { WAYS } else { row % WAYS }];
+            half_row(
+                entries,
+                room,
+                chunk_mut(steps.as_flattened_mut(), i),
+                from_mut(cost, i),
+                from_mut(least, i + 3 * LANES),
+                own,
+            );
+        }
+        if *any_long {
+            // The least one of 4 costs, compared to the last one of these
+            let i = at - (FIRST - (REACH - 18)) * LANES;
+            let costs: &[Half; 7] = mem::table(from(cost, i));
+            from_mut::<7>(least, i)[6] = each(|i| {
+                let up = 128u8.wrapping_sub(costs[6][i]);
+                [0, 2, 4]
+                    .into_iter()
+                    .fold(128, |all, row| u8::min(all, costs[row][i].wrapping_add(up)))
+                    .wrapping_sub(up)
+            });
+        }
+    }
+}
+
+/// Finds the steps for half a row. In all arrays, every second element belongs to this half, from the first one on. In `costs`, the row has number
+/// 2 * (REACH - 1), and those behind it are in front. Where that has the cost behind a match, `least` has the least one with up to 3 bytes less.
+#[inline(never)]
+fn half_row(
+    entries: &[Half; 2 * ENTRIES - 1],
+    room: &mut Room,
+    steps: &mut Half,
+    costs: &mut [Half; 2 * REACH - 1],
+    least: &mut [Half; 2 * REACH - 1],
+    own: &[u8; WAY],
+) {
+    let up = each(|i| MIDDLE.wrapping_sub(costs[2 * (REACH - 2)][i]));
+    let (mut best, mut age) = ([255; HALF], [0; HALF]);
+    // A bit for each match with more than 16 bytes: first the nearest one of each lane, then the longest one. If the compiler could see that both
+    // parts come from the same kind of loop, it would make a much longer one of them.
+    let none = |entry: usize| hidden(bits(|i| entries[2 * entry][i] == 0) as usize);
+    let mut left = !(none(LENS[0]) | none(LENS[1]) << 16) as u32;
+    if left > room.hope {
+        // The least cost behind 17 and 18 bytes
+        least[482] =
+            each(|i| costs[482][i].wrapping_add(up[i]).min(costs[484][i].wrapping_add(up[i])).wrapping_sub(up[i]));
+        // What the longest match costs if it's shorter: the least for all symbols in front of its own, each with the longest length that has it
+        let last: &[u8; 32] = mem::table(chunk(SLOTS.as_flattened(), 48));
+        let cost = |k: usize, lane: usize| {
+            least[2 + 2 * last[k] as usize][lane].wrapping_add(up[lane]).saturating_add(own[LENS_AT + k])
+        };
+        let mut few = [HIGH; HALF];
+        let mut k = 11;
+        while VECTORS && k < 29 {
             no_unrolling();
-            let at = place * LANES + lane;
-            let cost = cost.as_flattened_mut();
-            if place >= REACH {
-                let row = place + 1 - REACH;
-                let way = if hope { WAYS } else { hidden(row) % WAYS };
-                let (own, both) = (&prices.ways[row % WAYS], &prices.both[way]);
-                let entries = rows[row].as_flattened();
-                let entry = |i: usize| entries[(i * LANES + lane) % (ENTRIES * LANES)] as usize;
-                let up = MIDDLE.wrapping_sub(cost[at - LANES]);
-                let there = |cost: u8| cost.wrapping_add(up) as u32;
-                let step = |cost: u32, number: usize| cost << 8 | (31 - number as u32);
-                let mut best = step(MIDDLE as u32 + own[entry(BYTE)] as u32, 1);
-                for i in 0..14 {
-                    no_unrolling();
-                    let price = both[i][entry(3 + i) % 32] as u32;
-                    best = best.min(step(price + there(cost[at - (3 + i) * LANES]), 3 + i));
-                }
-                if any_long && entry(LENS[1]) > 0 {
-                    // Two lengths have the first symbol, and four or more have each of the others.
-                    let two = there(cost[at - 17 * LANES]).min(there(cost[at - 18 * LANES]));
-                    let four = |len: usize| if len == 15 { two } else { there(least[(place - len) % 256][lane]) };
-                    for i in 0..2 {
-                        no_unrolling();
-                        let offset = own[OFFSETS + entry(LONG + i) % 32] as u32;
-                        let len = entry(LENS[i]);
-                        let all = if len != 255 && (len == 15 || shorter(len) >= 3) {
-                            four(len)
-                        } else {
-                            there(cost[at - (len + 3) * LANES])
-                        };
-                        let number = LONGER as usize + i;
-                        best = best.min(step(all + own[LENGTHS + length_slot(len).0] as u32 + offset, number + i));
-                        for (k, &last) in LAST[..if i > 0 { 17 } else { 0 }].iter().enumerate() {
-                            no_unrolling();
-                            if last as usize > len {
-                                break;
-                            }
-                            best = best.min(step(four(last as usize) + own[LENGTHS + 11 + k] as u32 + offset, number));
-                        }
-                    }
-                }
-                let step = 31 - (best % 32) as u8;
-                let on = lanes[lane] > 0;
-                if hope {
-                    wanted[row][lane] = if on && step > 1 && best >> 8 <= there(cost[at]) { step } else { 0 };
-                } else if on {
-                    steps[row][lane] = step;
-                    cost[at] = ((best >> 8) as u8).wrapping_sub(up);
-                }
-            }
-            if any_long {
-                // The least cost of 4 rows. They are numbers modulo 256, but those of rows near each other never differ by much.
-                let own = cost[at];
-                let more = [1, 2, 3].map(|i| cost[at - i * LANES].wrapping_sub(own) as i8);
-                least[place % 256][lane] = own.wrapping_add(more[0].min(more[1]).min(more[2]).min(0) as u8);
+            room.rows[k] = few;
+            few = each(|i| few[i].min(cost(k, i)));
+            k = hidden(k + 1);
+        }
+        // For the nearest and the longest match of each lane: the costs behind them (0 and 1), their prices (2 and 3), and what the longest one costs
+        // if it's shorter (5). For those that aren't there, prices are as high as possible.
+        room.rows[2] = [255; HALF];
+        room.rows[3] = [255; HALF];
+        room.rows[5] = [255; HALF];
+        while left != 0 {
+            no_unrolling();
+            let bit = left.trailing_zeros() as usize;
+            left &= left - 1;
+            // The symbols of the longest matches are one row behind those of the nearest ones, and their lengths are two rows behind.
+            let (lane, twice) = (bit % HALF, (bit + (bit & HALF)) % 48);
+            let x = !entries.as_flattened()[2 * LENS[0] * HALF + twice + 2 * (bit & HALF)] as usize;
+            let slot = room.slots[x] as usize;
+            let offset = own[OFFSETS_AT + entries.as_flattened()[2 * LONG * HALF + twice] as usize % 32];
+            // All bytes of a match, or a few less if these lengths have the same symbol
+            let from = if room.slots[x + 3] as usize == slot { &*least } else { &*costs };
+            room.rows.as_flattened_mut()[bit] = from[2 + 2 * x][lane];
+            room.rows.as_flattened_mut()[2 * HALF + bit] = own[LENS_AT + slot % 32] + offset;
+            let few = if VECTORS {
+                room.rows[slot % 32][lane]
+            } else {
+                (11..bit / 16 * slot).fold(HIGH, |few, k| few.min(cost(k, lane)))
+            };
+            room.rows.as_flattened_mut()[4 * HALF + bit] = few + offset;
+        }
+        let rows = &room.rows;
+        best = each(|i| rows[1][i].wrapping_add(up[i]).saturating_add(rows[3][i]));
+        take(&mut best, &mut age, |i| rows[5][i]);
+        take(&mut best, &mut age, |i| rows[0][i].wrapping_add(up[i]).saturating_add(rows[2][i]));
+    }
+    // The prices for each length come behind those for the length before, and the ones of literals are behind them all.
+    let table = |i: u8| -> &[u8; 256] { chunk(own, 2 * i.wrapping_sub(16) as usize) };
+    let mut end = 240u8;
+    while VECTORS {
+        no_unrolling();
+        let row = end - 16;
+        let from: &[u8; 16] = chunk(entries.as_flattened(), 4 * HALF + 2 * row as usize);
+        let [a, b] = [0, 8].map(|at| u64::from_le_bytes(*chunk(from, at)));
+        if a != b || a != a.rotate_left(8) {
+            break;
+        }
+        end = row;
+        *chunk_mut(room.rows.as_flattened_mut(), row as usize) = [table(row)[a as usize % 256]; HALF];
+        if end == 16 {
+            break;
+        }
+    }
+    let mut i = 0u8;
+    // Between the byte and the first symbol of a match, there is a length.
+    let mut gap = 2 * HALF;
+    while VECTORS {
+        no_unrolling();
+        // All look-ups come first, because a CPU can only load a vector fast when its bytes have been stored for a while.
+        let (table, from): (_, &[u8; 272]) = (table(i), chunk(entries.as_flattened(), gap + i as usize));
+        loop {
+            no_unrolling();
+            let (from, to): (&[u8; 4], &mut [u8; 4]) =
+                (chunk(from, i as usize), chunk_mut(room.rows.as_flattened_mut(), i as usize));
+            to[0] = table[from[0] as usize];
+            to[1] = table[from[1] as usize];
+            to[2] = table[from[2] as usize];
+            to[3] = table[from[3] as usize];
+            i = i.wrapping_add(4);
+            if i.is_multiple_of(16) {
+                break;
             }
         }
+        gap = 4 * HALF;
+        if i == end {
+            break;
+        }
+    }
+    let price = |n: usize, lane: usize| {
+        if VECTORS {
+            room.rows[n][lane]
+        } else {
+            table(16 * n as u8)[entries[2 * n + 2 + 2 * (n > 0) as usize][lane] as usize]
+        }
+    };
+    if !VECTORS {
+        for lane in 0..HALF {
+            // With the number of each step behind its cost, the least one of these is the best. If a match isn't there, no longer one is.
+            let mut all = u32::from_le_bytes([16 - age[lane], best[lane], 0, 0]);
+            let mut n = 1;
+            while n < 15 && entries[2 * n + 4][lane] != NONE {
+                let cost = costs[514 - 2 * n][lane].wrapping_add(up[lane]) as u32 + price(n, lane) as u32;
+                all = all.min(cost << 8 | (31 - n as u32));
+                n += 1;
+            }
+            (best[lane], age[lane]) = ((all >> 8) as u8, 30 - (all % 32) as u8);
+        }
+    } else {
+        let mut n = 0;
+        while n < 14 {
+            no_unrolling();
+            take(&mut best, &mut age, |i| costs[486 + 2 * n][i].wrapping_add(up[i]).saturating_add(price(14 - n, i)));
+            n += 1;
+        }
+    }
+    // The last one is a literal, or with `hope` what is there. No step has 2 bytes.
+    let on = room.on;
+    age = each(|i| age[i].wrapping_sub(on[i]));
+    let from: &Half = chunk(costs.as_flattened(), 2 * (REACH - 2) * HALF + (room.hope & 32) as usize);
+    take(&mut best, &mut age, |i| from[i].wrapping_add(up[i]).saturating_add(price(0, i)));
+    let step = each(|i| age[i] & on[i]);
+    // No match needs this one any more.
+    least[0] = step;
+    if room.hope & 32 == 0 {
+        *steps = each(|i| step[i].wrapping_sub(on[i]) | steps[i] & !on[i]);
+        let cost = &mut costs[2 * (REACH - 1)];
+        *cost = each(|i| best[i].wrapping_sub(up[i]) & on[i] | cost[i] & !on[i]);
+    }
+}
+
+impl Work {
+    /// For each match with up to 16 bytes that would be better with a cheaper offset: how many it has, minus 1. All others are 0, and nobody ever
+    /// writes to row 0.
+    pub(super) fn wanted(&mut self) -> &mut [Row; ROWS + 1] {
+        chunk_mut(&mut self.least, 3)
     }
 }
 
@@ -244,4 +483,119 @@ pub(super) fn plain(segment: &mut Segment, work: &mut Work, prices: &Prices, lan
 #[inline(always)]
 pub(super) fn shorter(x: usize) -> usize {
     x & SLOTS[2][x / 16 % 16] as usize
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::deflate::tests::Random;
+    use crate::mem::Heap;
+    use std::vec::Vec;
+
+    /// Rows with matches that could be there, and costs and prices like real ones
+    fn random(r: &mut Random, segment: &mut Segment, prices: &mut Prices) {
+        let Segment { rows, cost, .. } = segment;
+        let most = if cfg!(miri) { 40 } else { ROWS + 100 };
+        (segment.few, segment.any_long, segment.most_byte) = (1 + r.size(most), r.below(4) > 0, 255 >> r.below(4));
+        let rows = &mut rows[1..=segment.few.min(ROWS)];
+        // Costs jump where a lane ends in the rows behind. No lane has fewer than 64 positions.
+        let jumps = r.below(3) * r.below(9);
+        for lane in 0..LANES {
+            let mut sum = r.below(256);
+            for row in 0..REACH {
+                if row < REACH - 63 && r.below(300) < jumps {
+                    sum += if r.below(2) > 0 { 120 + r.below(17) } else { r.below(256) };
+                }
+                cost[row][lane] = (sum + r.below(8)) as u8;
+                sum += r.below(3) * (row > REACH - 40) as usize;
+            }
+            for entries in &mut *rows {
+                let mut symbol = 8 + r.below(16);
+                for (i, entry) in entries.iter_mut().enumerate() {
+                    symbol += r.below(5) / 3;
+                    entry[lane] = match i {
+                        BYTE => r.next() as u8 & segment.most_byte,
+                        _ if LENS.contains(&i) => 0,
+                        _ if i < LONG && symbol < 30 => symbol as u8,
+                        _ => NONE,
+                    };
+                }
+            }
+            // The longest one of the matches with more than 16 bytes, and a nearer one that is shorter. The first ones begin in the rows behind.
+            const BEHIND: usize = 300;
+            for i in [1, 0] {
+                let mut end = r.below(BEHIND + 60);
+                while segment.any_long && end < BEHIND + rows.len() {
+                    let (len, symbol) = (17 + r.size(600), r.below(30) as u8);
+                    for row in (end + 17).max(BEHIND)..(end + len + 1).min(BEHIND + rows.len()) {
+                        let (entries, x) = (&mut rows[row - BEHIND], ((row - end).min(MAX_MATCH) - 3) as u8);
+                        // If the nearest match isn't shorter, it's the longest one, and then only its symbol is there.
+                        let x = if i > 0 || x < entries[LENS[1]][lane] { x } else { 0 };
+                        (entries[LENS[i]][lane], entries[LONG + i][lane]) = (x, symbol);
+                    }
+                    end += len + r.size(100);
+                }
+            }
+        }
+        // Often all lanes have the same symbols from some length on, or none has a match. Some rows only look like that. Still, where a match isn't
+        // there, no longer one is.
+        if r.below(3) == 0 {
+            for entries in &mut *rows {
+                let (first, every) = (3 + r.below(14), [8, LANES, 1][r.below(20).min(2)]);
+                let same = entries[first];
+                for (i, entry) in entries[..LONG].iter_mut().enumerate().skip(3) {
+                    *entry = core::array::from_fn(|lane| {
+                        if i < first { entry[lane].min(same[lane % every]) } else { entry[lane % every] }
+                    });
+                }
+            }
+        }
+        for (way, prices) in prices.ways.iter_mut().enumerate() {
+            let lens: [u8; 32] = core::array::from_fn(|i| if i < 29 { 4 + r.below(39) as u8 } else { 255 });
+            let offsets: [u8; 32] = core::array::from_fn(|i| if i < 30 { 6 + r.below(54) as u8 } else { 192 });
+            for (i, price) in prices.iter_mut().enumerate() {
+                *price = match i {
+                    0..SINGLE => lens[length_slot(i / 32).0].saturating_add(offsets[i % 32]),
+                    _ if way == WAYS => 0,
+                    OFFSETS_AT.. => offsets[i - OFFSETS_AT],
+                    LENS_AT.. => lens[i - LENS_AT],
+                    _ => 2 + r.below(32) as u8,
+                };
+            }
+        }
+    }
+
+    /// With SIMD and without it, the steps, the costs and the wishes are the same.
+    #[test]
+    fn same_steps_on_all_cpus() {
+        for seed in 1..if cfg!(miri) { 3 } else { 100 } {
+            let steps = |cpu: Option<Cpu>| {
+                let r = &mut Random::new(seed);
+                let (mut segment, mut prices): (Heap<Segment>, Heap<Prices>) =
+                    (Heap::new().unwrap(), Heap::new().unwrap());
+                random(r, &mut segment, &mut prices);
+                let mut work: Heap<Work> = Heap::new().unwrap();
+                mem::spoil(&mut *work, &mut |bytes| bytes.fill_with(|| r.next() as u8));
+                // Most lanes are on, but sometimes only those of one half.
+                let on = if r.below(8) > 0 { r.next() | r.next() | r.next() } else { 0xffff << (16 * r.below(2)) };
+                let on = core::array::from_fn(|lane| (on >> lane & 1) as u8 * 255);
+                let mut all = Vec::new();
+                for hope in [false, true] {
+                    match cpu {
+                        Some(cpu) => path(cpu, &mut segment, &mut work, &prices, &on, hope),
+                        None => plain(&mut segment, &mut work, &prices, &on, hope),
+                    }
+                    all.extend_from_slice(segment.steps.as_flattened());
+                    all.extend_from_slice(segment.cost.as_flattened());
+                }
+                all.extend_from_slice(work.wanted()[1..=segment.few.min(ROWS)].as_flattened());
+                all
+            };
+            let want = steps(None);
+            for (i, cpu) in Cpu::get().into_iter().chain([Cpu::Loops]).enumerate() {
+                let at = steps(Some(cpu)).iter().zip(&want).position(|(a, b)| a != b);
+                assert_eq!(at, None, "case {seed}, number {i}");
+            }
+        }
+    }
 }
