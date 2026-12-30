@@ -58,6 +58,7 @@ inflate/narrow.rs: for CPUs with 32 bits
 inflate/replay/groups.rs drive: in_lanes() only starts if the output is at least as large as a window
 inflate/replay/groups.rs one_by_one: one way is for 64-bit ARM, and the other one for all others
 inflate/replay/neon.rs look_ahead: only for Apple's CPUs, where nobody looks for this
+inflate/replay/plain.rs offset: this CPU's records have a number for the offset, see HAS_X
 inflate/replay/plain.rs one: this CPU's records have a number for the offset, see HAS_X
 inflate/replay/plain.rs x_of: this CPU's records have a number for the offset, see HAS_X
 inflate/replay/simple.rs fields: this CPU's records have a number for the offset, see HAS_X
