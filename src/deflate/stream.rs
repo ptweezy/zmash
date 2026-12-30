@@ -82,9 +82,9 @@ pub enum Flush {
 ///
 /// It gets its memory when it first needs it, and keeps it for the next streams: what a [`Compressor`] has, and up to 0.25 MB more for input
 /// that waits and for output that there may be no room for. If there always is as much room as [`compress_bound`](Self::compress_bound) says,
-/// a stream of up to 96 KB that comes in a single call doesn't need that from level 1 on, and 14 KB are enough for a stream of up to 12 KB from
-/// level 4 on, and for any at level 0 if each call has a flush. When it is gone, the same waits for the next one as with a [`Compressor`], and
-/// what it had of these 0.25 MB. So up to level 8, a new one for each stream is nearly as fast as one for all of them.
+/// a stream of up to 96 KB that comes in a single call doesn't need that from level 1 on, and 14 KB are enough for a stream of up to 12,000
+/// bytes from level 4 on, and for any at level 0 if each call has a flush. When it is gone, the same waits for the next one as with a
+/// [`Compressor`], and what it had of these 0.25 MB. So up to level 8, a new one for each stream is nearly as fast as one for all of them.
 #[repr(C)] // What is used most comes first, which makes the code for x86-64 shorter.
 pub struct StreamCompressor {
     place: Place,
@@ -112,7 +112,7 @@ zeroable! {
     pub(crate) struct Long { data: [u8; WAITING + room(SEGMENT).next_multiple_of(4096)], }
 }
 /// The first part: what matches can go back to, the input that waits, and then at least [`PADDING`] bytes. The last [`USED`] of them are a
-/// number: from there on, all bytes in front of this number are zeros.
+/// number: from the byte with this number on, there are only zeros in front of it.
 const WAITING: usize = HISTORY + SEGMENT + PADDING + USED;
 zeroable! {
     /// The same for a stream with fewer than [`SHORT`] bytes that has enough room for its output

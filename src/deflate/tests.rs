@@ -980,6 +980,12 @@ fn memory_of_streams() {
         ];
         assert_eq!(now.map(|n| PARTS[n]), expected.map(|n: usize| PARTS[n]), "level {level}, {first:?}");
     }
+    // The small one has room for 12,000 bytes, and as long as input only waits, no output needs any.
+    let mut c = StreamCompressor::new(4, Format::Gzip).unwrap();
+    for (flush, room) in [(Flush::None, 0), (Flush::Sync, 20_000), (Flush::Finish, 20_000)] {
+        assert_eq!(c.compress(&[b'a'; 4000], &mut vec![0; room], flush).unwrap().read, 4000);
+        assert!(c.parts().short.is_some() && c.parts().long.is_none(), "{flush:?}");
+    }
     // If the large one is only there for output, that is near its start.
     for level in [0, 1, 4, 9] {
         let mut c = StreamCompressor::new(level, Format::Gzip).unwrap();
@@ -1039,6 +1045,12 @@ fn left_behind() {
             }
             assert!(c.left_behind() <= most, "level {level}, room {room}: {} bytes", c.left_behind());
         }
+        // With a flush behind each message, what is still needed moves to the front early, and a fourth of the room for input stays empty.
+        for _ in 0..if cfg!(miri) { 80 } else { 200 } {
+            let mut input = &[b'a'; 1000][..];
+            while c.next_chunk(&mut input, Flush::Sync).unwrap().is_some() {}
+        }
+        assert!(c.left_behind() < 2 * HISTORY + 2000, "level {level}: {} bytes", c.left_behind());
     }
 }
 

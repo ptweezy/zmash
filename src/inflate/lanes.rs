@@ -1298,7 +1298,8 @@ mod tests {
         }
     }
 
-    /// A large output has the records behind it, and at its end in a smaller block. So it doesn't need the larger one.
+    /// A large output has the records behind it, and at its end in a smaller block. So it doesn't need the larger one, and neither does a small
+    /// output.
     #[test]
     fn memory_for_records() {
         if !Loop::WORKS || Loop::cpu().is_none() || cfg!(miri) {
@@ -1312,7 +1313,11 @@ mod tests {
             (from..from + 3 + rng.below(12)).for_each(|i| text.push(text[i]));
         }
         for level in [1, 6] {
-            for size in [40_000, 100_000, LARGE - 1, LARGE, LARGE + 100_000, text.len()] {
+            for size in [6000, 40_000, 100_000, LARGE - 1, LARGE, LARGE + 100_000, text.len()] {
+                let is_less = need_less(size) || !HAS_X && size >= LARGE;
+                if size == 6000 && !is_less {
+                    continue; // (ARM servers have no lanes for so little.)
+                }
                 let packed = Compressor::new(level).unwrap().compress_to_vec(Format::Raw, &text[..size]);
                 let (mut out, mut d) = (alloc::vec![0; size], super::super::Decompressor::new());
                 FROM_LANES.set(0);
@@ -1321,8 +1326,8 @@ mod tests {
                 let made = FROM_LANES.get();
                 // (see `short_message_first`)
                 assert!(made > size / 10 * if ARM_SERVER { 5 } else { 7 }, "level {level}: {made} of {size} bytes");
-                let (parts, large) = (&d.engine.parts, !HAS_X && size >= LARGE);
-                assert_eq!([parts.lanes.is_some(), parts.less.is_some()], [!large, large], "{size} bytes");
+                let parts = &d.engine.parts;
+                assert_eq!([parts.lanes.is_some(), parts.less.is_some()], [!is_less, is_less], "{size} bytes");
             }
         }
     }

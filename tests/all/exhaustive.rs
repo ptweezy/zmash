@@ -330,6 +330,44 @@ fn long_header_in_a_first_call() {
     });
 }
 
+/// The longest header has 287 bytes, with the bits in front of it. It is cut everywhere, and so much follows that the decoder doesn't take all
+/// of that to where the first part waits, but only as much as a header can have (`HEADER` in src/inflate/stream.rs). With less, it would never
+/// get on.
+#[test]
+fn long_header_in_two_pieces() {
+    all_cases(1, |_| {
+        // The code lengths are 4, 5, 8 and 9, and each of them takes 7 bits.
+        let mut pre = vec![0; 19];
+        [0, 16, 17, 18].iter().zip(1..).for_each(|(&sym, len)| pre[sym] = len);
+        pre[4..12].fill(7);
+        let pre = Code::new(pre);
+        let litlen = Code::new((0..286).map(|sym| if sym < 226 { 8 } else { 9 }).collect());
+        let offset = Code::new((0..30).map(|sym| if sym < 2 { 4 } else { 5 }).collect());
+        let mut s = Stream::new();
+        for _ in 0..3 {
+            s.begin(false, 1);
+            s.put(0, 7);
+        }
+        s.begin(false, 2);
+        s.put(286 - 257 | (30 - 1) << 5 | (19 - 4) << 10, 14);
+        for sym in [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15] {
+            s.put(pre.len[sym] as u32, 3);
+        }
+        litlen.len.iter().chain(&offset.len).for_each(|&len| s.code(&pre, len as usize));
+        assert_eq!(s.bytes.len(), 3 + 286, "the test is wrong");
+        s.end(&Codes::dynamic(litlen, offset));
+        s.stored(true, 0, &[7; 10_000]);
+        for cut in 0..300 {
+            let Some(mut d) = subject::StreamDecompressor::new(Format::Raw) else { return };
+            let (mut out, mut at) = (vec![0; s.out.len()], 0);
+            for piece in [&s.bytes[..cut], &s.bytes[cut..]] {
+                at += d.decompress(piece, &mut out[at..]).unwrap().written;
+            }
+            assert!(d.result() == Ok(()) && out == s.out, "the first piece has {cut} bytes");
+        }
+    });
+}
+
 #[test]
 fn sets_of_features() {
     // The other tests take away one feature after the other, but a virtual machine can hide any of them.
