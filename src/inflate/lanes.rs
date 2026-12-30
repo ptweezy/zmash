@@ -123,13 +123,18 @@ impl State {
     /// Each lane gets room for at least `size` records. As many of them as possible share a bank.
     #[inline(always)]
     pub(super) fn spread(&mut self, size: u32) {
-        let num = (STRIDE as u32 / size).max(1);
-        let size = STRIDE as u32 / num;
+        let size = STRIDE as u32 / (STRIDE as u32 / size).max(1);
         self.room = size - GROUP as u32;
+        let (mut begin, mut bank) = (0, 0);
         // (If the compiler knew the number of lanes, it would unroll the loop.)
         for k in 0..hidden(LANES as u32) {
             no_unrolling();
-            self.begin[k as usize % 16] = k / num * (PARTS * STRIDE) as u32 + k % num * size;
+            self.begin[k as usize % 16] = begin;
+            begin += size;
+            if begin + size > bank + STRIDE as u32 {
+                bank += (PARTS * STRIDE) as u32;
+                begin = bank;
+            }
         }
     }
 
@@ -211,6 +216,8 @@ struct Round {
     helped: u32,
     /// The most that it may cost
     most: u32,
+    /// How many more steps it probably takes until all lanes have met the next one, as far as the last look at the slowest one says
+    enough: u32,
     /// The segment that each lane works on, or has worked on last
     segment: [u8; 16],
     lanes: State,
@@ -224,6 +231,7 @@ impl Round {
         steps: 0,
         helped: 0,
         most: 0,
+        enough: 0,
         segment: [0; 16],
         lanes: State::NEW,
         segments: [Segment { lane: 0, step: 0, last: 0, pos: 0, end: 0, next: 0, _more: [0; 2] }; SEGMENTS_MAX],
@@ -238,6 +246,26 @@ impl Round {
         (self.lanes.goal[k], self.segment[k]) = (goal, num as u8);
         self.busy |= 1 << k;
         self.num += 1;
+    }
+
+    /// The start of a round: each lane gets the same part of what is between these bits.
+    #[inline(always)]
+    fn start_all(&mut self, begin: u32, end: u32) {
+        let (part, mut pos) = ((end - begin) / LANES as u32, begin);
+        for lane in 0..hidden(LANES as u32) {
+            no_unrolling();
+            let k = lane as usize % 16;
+            // The first places of the store are for lanes without work.
+            let step = (self.lanes.begin[k] + GROUP as u32).max(BATCH as u32);
+            (self.lanes.pos[k], self.lanes.step[k], self.segment[k]) = (pos, step, lane as u8);
+            let s = self.at(lane);
+            (s.lane, s.step, s.pos, s.next) = (lane, step, pos, lane + 1);
+            pos += part;
+            self.lanes.goal[k] = pos;
+        }
+        self.at(LANES as u32 - 1).next = NONE;
+        self.at(NONE).pos = pos;
+        (self.busy, self.num) = (ALL_LANES, LANES as u32);
     }
 
     /// What it has cost so far, in steps. Help takes about as long as 32 of them.
@@ -320,15 +348,15 @@ lanes_fn! {
             // Without work, it stays near the start, where it can read safely, and writes to the first places of the store, which nobody reads.
             // So a lane whose room is full doesn't keep the others from going on.
             (r.lanes.pos[k], r.lanes.step[k]) = (0, 0);
-            // It takes half of that. At the start, the first lane has everything, and then all get the same.
-            let part = left / (LANES as u32 + 1).saturating_sub(r.num).max(2);
+            // It takes half of that.
+            let part = left / 2;
             // There has to be enough room for its records, behind those that it has written.
             let step = r.of(k).last.max(r.lanes.begin[k]) + GROUP as u32;
             let last = step + w.steps_in(part) + BATCH as u32;
             if part < SPLIT_MIN / 2 || r.num == NONE || last > r.lanes.begin[k] + r.lanes.room {
                 continue;
             }
-            let (num, pos) = (r.num, r.lanes.goal[slowest] - left + part);
+            let (num, pos) = (r.num, r.lanes.goal[slowest] - part);
             let next = r.of(slowest).next;
             r.start(k as u32, step, pos, next);
             r.lead_to(slowest, num);
@@ -341,16 +369,19 @@ lanes_fn! {
     /// starting with segment 0. It is over early if it costs too much: with some codes, lanes practically never meet, for example if
     /// the data is one match after the other with always the same length and offset, and with others, they need help at every step.
     fn run(r: &mut Round, w: &Work, store: &mut Store, begin: u32, end: u32) {
-        r.at(NONE).pos = end;
-        r.start(0, BATCH as u32, begin, NONE); // The places in front of that are for lanes without work.
+        r.start_all(begin, end);
         r.most = COST_MAX * w.steps_in(end - begin);
         while r.busy != 0 && r.cost() <= r.most {
-            // Don't go on for longer than it probably takes until all of them have met.
-            let enough = w.steps_in(share(w.steps.cpu, r, w)) + BATCH_MIN;
-            let (n, stuck) = take_steps(w.steps.cpu, &w.steps, w.t, &mut r.lanes, store, w.batch.min(enough));
+            // Don't go on for longer than it probably takes until all of them have met. As long as that is far away, and no lane needs work,
+            // nobody has to look for the slowest one again.
+            if r.enough < BATCH as u32 || r.busy != ALL_LANES {
+                r.enough = w.steps_in(share(w.steps.cpu, r, w)) + BATCH_MIN;
+            }
+            let (n, stuck) = take_steps(w.steps.cpu, &w.steps, w.t, &mut r.lanes, store, w.batch.min(r.enough));
             if n == 0 {
                 break; // There is no input or no room for records left.
             }
+            r.enough -= n;
             r.steps += n * LANES as u32;
 
             let mut ended = 0;
@@ -614,8 +645,8 @@ impl Parallel {
         let mut way = way.max(ROUND_MIN).min(round_max as u64) as u32;
         let (at, max, mut data) = (out.at, out.max, &mut *out.data);
         // Short rounds have a third of the room for records. Their lanes need a bit more of it for their part, or else they too often have to stop
-        // just before their goal.
-        let short = round_max / 64 * 19;
+        // just before their goal. If that has just happened to the first one, all that the others did was in vain, so this round is shorter.
+        let short = round_max / 64 * (20 - 4 * (self.failures & 1) as u32);
         // For a large output, the records go to the end of the buffer if there probably is enough room for the output of a short round, with as
         // much of it for each bit as in the last one. Half of it has to fit in front of the records, because the output of the other half can go
         // where the first ones have been. If there isn't enough after all, the next round goes on where this one stops. The last one may have
@@ -1272,6 +1303,42 @@ mod tests {
         assert!(!p.left(&s, &out).1);
         p.begin(&t.small.codes);
         assert!(p.left(&s, &out).1 || ARM_SERVER);
+    }
+
+    /// If the first lane of a short round has no room for all of its records, the next round is shorter. So it can get to its end with data
+    /// where one of the same length couldn't.
+    #[test]
+    fn shorter_after_one_in_vain() {
+        let Some(cpu) = Loop::cpu() else { return };
+        if HAS_X {
+            return; // There are no short rounds.
+        }
+        // The zeros of the input are literals with 1 bit. Half of all symbols should have 8 or 9.
+        let mut litlen = alloc::vec![0; 288];
+        litlen[129..EOB].fill(8);
+        (litlen[0], litlen[EOB], litlen[257]) = (1, 9, 9);
+        let mut offset = alloc::vec![0; 30];
+        offset[..2].fill(1);
+        let mut memory = Memory::new();
+        memory.set(litlen, offset);
+        let mut t = memory.build();
+        build_for_lanes(cpu, &mut t);
+        let (data, mut bytes) = (alloc::vec![0; 80_000 + PAD], alloc::vec![7; size_of::<replay::Window>()]);
+        let mut better = 0;
+        // If symbols seem to have so many bits, the part of each lane has a few more records than there is room for. A step takes 3 bits here,
+        // and lanes only meet if the distance between them is a multiple of that. So the shorter round isn't always better.
+        for symbol_bits in (3300..4000).step_by(16) {
+            let mut p = Parallel { symbol_bits, ..Parallel::new() };
+            let (mut s, mut out) = (Input::new(&data, 0, Rest::Short), Output::new(&mut bytes, 0, LANES * FEW));
+            let [first, second] = [0; 2].map(|_| {
+                let at = out.at;
+                p.round(cpu, (&mut None, &mut None), &mut t, 1 << 18, &mut s, &mut out);
+                (p.failures, out.at - at)
+            });
+            assert_eq!(first.0, 1, "{symbol_bits}");
+            better += (second.0 == 0 && second.1 > 2 * first.1) as u32;
+        }
+        assert!(better > 10, "{better} times");
     }
 
     /// Behind a round without any output, nobody knows how much the next one has. So however near the records are, it makes some.
