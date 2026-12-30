@@ -845,15 +845,15 @@ fn waiting_memory() {
         std::println!("level {level}: {size} bytes");
         let most = match level {
             0 => 0,
-            1..=3 => 749_999,
-            PASSES | BEST => 449_999,
-            _ => 1_149_999,
+            1..=3 => 849_999,
+            PASSES | BEST => 549_999,
+            _ => 1_249_999,
         };
         assert!(size <= most);
         // The next one gets the same memory if no other test is faster, so sizes stand for the types here.
         all.extend(parts.iter().map(|part| (part.1, ())));
     }
-    assert!(all.keys().sum::<usize>() <= 1_449_999);
+    assert!(all.keys().sum::<usize>() <= 1_549_999);
     // All that a stream can have beside that
     assert!(size_of::<stream::Short>() + size_of::<stream::Long>() <= 250_000);
 }

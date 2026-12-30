@@ -57,7 +57,7 @@ typedef struct zmash_compressor zmash_compressor;
 
 /* Returns NULL if the level doesn't exist or memory runs out. A new one is
  * small and costs next to nothing. It gets its memory when it first needs it,
- * and keeps it for the next buffers: up to 0.7 MB at levels 1 to 3, and 1.1 MB
+ * and keeps it for the next buffers: up to 0.8 MB at levels 1 to 3, and 1.2 MB
  * at levels 4 to 8. Level 9 asks for 4.5 MB at once, but only uses 0.1 MB of them
  * and 20 to 70 bytes for each one of the input, up to 4.1 MB. Level 10 asks for
  * 56 MB, and uses 0.4 MB and 20 to 100 bytes for each one of the input. After
@@ -79,9 +79,9 @@ ZMASH_API zmash_compressor *zmash_compressor_new(int level);
 ZMASH_API void zmash_compressor_free(zmash_compressor *c);
 
 /* Gives back the memory that waits for the next compressor or decompressor. It is
- * never more than a single one needs: at most 0.7 MB after levels 1 to 3, 1.1 MB
- * after levels 4 to 8, and 0.4 MB after levels 9 and 10. If a program uses all
- * levels, it's 1.4 MB, as they share some of it. Streams have 0.25 MB more.
+ * never more than a single one needs: at most 0.8 MB after levels 1 to 3, 1.2 MB
+ * after levels 4 to 8, and 0.5 MB after levels 9 and 10. If a program uses all
+ * levels, it's 1.5 MB, as they share some of it. Streams have 0.25 MB more.
  * Decompressors leave up to 0.4 MB, or 0.5 MB on Apple's systems. The next ones
  * have to get new memory after this. It is for programs that need none of them any
  * more or have little memory, and for those that are about to unload the library.

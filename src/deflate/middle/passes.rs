@@ -14,7 +14,7 @@ use super::*;
 use crate::cpu::hidden;
 use crate::deflate::batches::equal;
 use crate::deflate::tables::length_slot;
-use crate::deflate::tokens::{LENGTHS, List, MOST, OFFSETS, VIEW};
+use crate::deflate::tokens::{CAPACITY, LENGTHS, List, OFFSETS, VIEW};
 #[cfg(test)]
 use crate::mem::{Junk, spoil};
 use core::mem::offset_of;
@@ -65,8 +65,7 @@ zeroable! {
     #[repr(C)]
     pub(crate) struct Nine {
         pub(crate) passes: Passes,
-        /// Blocks may have more tokens than at the other levels.
-        pub(crate) list: List<[[u8; 4]; MOST + VIEW]>,
+        pub(crate) list: List<[[u8; 4]; CAPACITY + VIEW]>,
     }
 }
 

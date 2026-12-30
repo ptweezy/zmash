@@ -48,13 +48,11 @@ pub(crate) const fn most_words(bytes: usize) -> usize {
 
 /// The most words in a list: before there are more, blocks get written. Twice as many would hardly make the output any smaller, but with
 /// fewer, there are more blocks in data with few matches, and their codes take time.
-pub(crate) const CAPACITY: usize = 44 << 10;
-/// The same at level 9, which takes the last 0.03%
-pub(crate) const MOST: usize = 64 << 10;
+pub(crate) const CAPACITY: usize = 64 << 10;
 const _: () = assert!(most_words(BLOCK_MAX) <= CAPACITY);
 /// More tokens than a part can have, because no list has more words. The lowest 16 bits of a part's first word are their number.
 const COUNT: usize = 1 << 16;
-const _: () = assert!(MOST <= COUNT);
+const _: () = assert!(CAPACITY <= COUNT);
 zeroable! {
     /// The tokens of some pieces. The words are in little-endian order, because some of them are read across their borders.
     #[repr(C)]
