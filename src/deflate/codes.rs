@@ -144,7 +144,7 @@ impl Runs {
             // Some decoders reject a code with fewer than two symbols, so a neighbor gets a codeword, too, or the first two symbols.
             let only = all(used[1]);
             if only & only.wrapping_sub(1) == 0 {
-                let start = first + (only | 1).ilog2().saturating_sub(1);
+                let start = first + (only >> 1 | 1).ilog2();
                 code[..3].copy_from_slice(&[[first, 2], [start, 0], [start + 2, 1]]);
                 return total as u64;
             }
