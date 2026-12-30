@@ -485,7 +485,6 @@ impl Large {
     /// once: single symbols, and all pairs of a literal and an entry that has been added before.
     ///
     /// `space` can be anything, and is junk after that.
-    #[cfg_attr(not(target_arch = "aarch64"), inline(never))]
     fn build_pairs(&mut self, code: Code, space: &mut [u32; 1 << SMALL_BITS]) {
         const MASK: usize = (1 << LITLEN_BITS) - 1;
         let Large { litlen: table, symbol_bits, matches, .. } = self;

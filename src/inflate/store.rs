@@ -99,7 +99,8 @@ lanes_fn! {
 }
 
 /// Goes through some records, whose first one starts at bit `pos`, up to one that starts at bit `to` or behind it. Returns its
-/// number and where it starts.
+/// number and where it starts. (Both of its callers are long, and need it once for each lane.)
+#[inline(never)]
 pub(super) fn walk(store: &Store, t: &Tables, steps: Range<u32>, mut pos: u32, to: u32) -> (u32, u32) {
     let mut i = steps.start;
     while i < steps.end && pos < to {

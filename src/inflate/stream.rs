@@ -111,7 +111,6 @@ const HEADER: usize = 300;
 
 /// Copies the first `n` bytes. If there are only a few, another number each time, `memcpy` often guesses wrong what to do for them.
 /// So this does the same for all numbers up to 16.
-#[inline(always)]
 fn copy(from: &[u8], to: &mut [u8], n: usize) {
     const MASKS: [[u8; 16]; 2] = [[0xff; 16], [0; 16]];
     if let (Some(new), Some(old)) = (from.first_chunk(), to.first_chunk_mut())
