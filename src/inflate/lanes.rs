@@ -619,11 +619,12 @@ impl Parallel {
         // For a large output, the records go to the end of the buffer if there probably is enough room for the output of a short round, with as
         // much of it for each bit as in the last one. Half of it has to fit in front of the records, because the output of the other half can go
         // where the first ones have been. If there isn't enough after all, the next round goes on where this one stops. The last one may have
-        // had no output, which says nothing about this one, so there is always room for the longest group and the margin of the replay.
+        // had no output, which says nothing about this one, so there is always room for the longest group and the margin of the replay. That's also
+        // needed for a round without any bits: if a block has nothing but its end, nobody expects more.
         let is_behind = !HAS_X & lanes.is_none() & (max >= LARGE) & (max as u64 <= FULL * s.end);
         let front = max.saturating_sub(at + size_of::<[Number; NUMBERS]>() + 4480);
         let room = front.min(1 << 22) as u32 * 512 / self.ratio.max(1);
-        let is_short = !HAS_X & lanes.is_none() & need_less(max) | is_behind & (room < way.min(short));
+        let is_short = !HAS_X & lanes.is_none() & need_less(max) | is_behind & (room < way.min(short).max(1));
         // Where the output has to end, which is where the store begins if that is behind it, and the first record there
         let (mut to, mut from) = (max, 0);
         let (mut store, window): (Store, &mut Window) = if is_short | is_behind {
@@ -646,6 +647,7 @@ impl Parallel {
             let Some(lanes) = Reused::find(lanes) else { return Some(false) };
             (&mut lanes.store, &mut lanes.window)
         };
+        debug_assert!(at <= to, "the records would be where the output is finished");
         let mut o = Output::new(data, at, to);
         let data = part(s.data, (s.pos >> 3) as usize..);
         let begin = s.pos as u32 & 7; // Positions are in bits from the round's first byte on.

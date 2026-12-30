@@ -64,11 +64,15 @@ impl Tester {
         self.rng = rng;
         if self.places.one_in(8) {
             // Most of the time, the decompressors have been through a lot.
-            self.decompressors.iter_mut().for_each(|d| *d = Decompressor::new());
+            self.forget();
             self.forget_streams();
         }
     }
-    /// Starts with new decompressors for streams.
+    /// Starts with new decompressors.
+    pub fn forget(&mut self) {
+        self.decompressors.iter_mut().for_each(|d| *d = Decompressor::new());
+    }
+    /// The same with those for streams
     pub fn forget_streams(&mut self) {
         self.streams.iter_mut().for_each(|d| *d = StreamDecompressor::new(Format::Raw).unwrap());
     }

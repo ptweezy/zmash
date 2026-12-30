@@ -435,6 +435,31 @@ fn blocks_without_symbols() {
     });
 }
 
+/// Such blocks near the end of a large output, where a new decompressor keeps its notes behind what is finished
+#[test]
+fn blocks_without_symbols_in_large_outputs() {
+    all_cases(8, |t| {
+        few_variants(t);
+        t.forget();
+        let r = &mut t.rng;
+        let mut litlen = vec![0; 257];
+        litlen[EOB] = 1;
+        let nothing = Codes::dynamic(Code::new(litlen), Code::new(vec![0; 30]));
+        let mut s = Stream::new();
+        front(r, &mut s, 900_000, 900_000);
+        for i in 0..8 {
+            // Behind such a block, another one of its size is expected.
+            random::block(r, &mut s, &mut None, false, 40_000, 920_000 + 20_000 * i);
+            s.begin(i == 7, 2);
+            s.header(r, &nothing);
+            s.end(&nothing);
+        }
+        s.finish();
+        let format = r.pick(&FORMATS);
+        t.check_valid(format, &wrap(format, &s.bytes, &s.out), &s.out);
+    });
+}
+
 /// The end of the input is so far in front of a block's end that several places are decoded at once. The block ends in all parts of such
 /// a round, and so do the input and the room.
 #[test]
