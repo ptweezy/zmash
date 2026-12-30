@@ -173,9 +173,11 @@ impl<'a> BitWriter<'a> {
     /// Appends the start of a stored block with so many bytes, which begin at the next whole byte.
     #[inline(never)]
     pub(crate) fn put_stored(&mut self, last: bool, len: usize) {
-        let before = 3 + (self.size + 3).wrapping_neg() % 8;
+        let before = (self.size + 3).wrapping_neg() % 8;
         let len = len as u16 as u64;
-        self.put(last as u64 | (BLOCK_STORED as u64) << 1 | (len | (len ^ 0xffff) << 16) << before, before + 32);
+        let sizes = (len | (len ^ 0xffff) << 16) << before;
+        // (As a sum, this is one instruction of x86 CPUs.)
+        self.put(last as u64 + ((BLOCK_STORED as u64) << 1) + (sizes << 3), before + 35);
     }
 
     /// Goes on to the next whole byte and appends these.
