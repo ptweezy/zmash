@@ -173,8 +173,8 @@ macro_rules! adler_ymm {
                 s1 = _mm256_add_epi32(s1, _mm256_sad_epu8(x, zero));
                 no_unrolling();
             }
-            // There is always a block of 64 bytes.
-            if $k > 64 && rest.is_empty() {
+            // (There always is a block of 64 bytes, but the compiler doesn't know that, and this is the shortest way out.)
+            if rest.is_empty() {
                 return finish256(adler, data, s1, d);
             }
             let mut s2 = zero;
