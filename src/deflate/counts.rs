@@ -213,6 +213,9 @@ pub(crate) fn estimate(a: &Counts, b: &Counts, price: u32) -> u32 {
 }
 
 /// Adds the counts of a piece with so many bytes, and forgets as many of the others that are the oldest.
+///
+/// On 64-bit ARM, its caller needs fewer registers if this is a function of its own.
+#[cfg_attr(target_arch = "aarch64", inline(never))]
 pub(crate) fn learn(recent: &mut Counts, counts: &Counts, bytes: usize) {
     let part = (bytes.min(MEMORY) / (MEMORY / 1024)) as u32;
     // The compiler makes vectors out of `N` steps. SSE2 can't multiply 4 numbers with 32 bits, and what takes the place of that is long.

@@ -60,6 +60,7 @@ fn pack(v: uint16x8_t, order: uint8x16_t) -> uint16x8_t {
 }
 
 simd_fn! { Neon = "neon";
+#[inline(never)]
 pub(super) fn find(
     step: usize,
     b: &Batch,

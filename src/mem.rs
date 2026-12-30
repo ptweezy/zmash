@@ -532,8 +532,11 @@ mod once {
 
         /// Several threads can get here at the same time, but none waits for another, because that one could be suspended. So
         /// each makes a value, and all take the one that is ready first.
+        ///
+        /// On 64-bit ARM, it takes fewer bytes within its callers. On x86-64, they would have to save more registers.
         #[cold]
-        #[inline(never)]
+        #[cfg_attr(target_arch = "aarch64", inline(always))]
+        #[cfg_attr(not(target_arch = "aarch64"), inline(never))]
         fn first(&'static self) -> Option<&'static T> {
             let mut value = Heap::<T>::new()?;
             value.make();
