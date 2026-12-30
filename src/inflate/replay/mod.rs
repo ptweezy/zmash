@@ -20,9 +20,11 @@
 //! - a match has `SPECIAL | LONG`, the length - 3, and in bits 16–31 of `rest` the offset - 1.
 //! - the end of the block is the same as in the table, and no valid code [`UNKNOWN`]` | 1`.
 use super::single::Output;
-use super::store::{GROUP, PARTS, SIZE, STRIDE, step_bits};
+use super::store::{GROUP, Number, Numbers, PARTS, STRIDE, step_bits};
 use super::tables::*;
 use crate::common::*;
+use crate::cpu::hidden;
+use core::ops::Range;
 
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 mod avx2;
@@ -61,19 +63,31 @@ pub(super) type Window = [u8; 0];
 
 /// The records of steps that follow each other
 pub(super) struct Records<'a> {
-    /// All records of the round (see `Store`)
-    pub(super) all: &'a mut [u32; SIZE],
+    /// All records of the round
+    pub(super) all: &'a mut Numbers,
     /// Which ones it is about: a multiple of [`GROUP`]
     pub(super) from: usize,
     pub(super) to: usize,
 }
 
 impl Records<'_> {
+    /// The records `steps`. Behind them, there can be some without any output, so that these are whole groups. That changes
+    /// the [`GROUP`] behind `steps`. All of their numbers are 0, because even bytes that get written behind the output must not depend on
+    /// other streams.
+    pub(super) fn new(all: &mut Numbers, steps: Range<u32>) -> Records<'_> {
+        let (from, end) = (steps.start as usize, steps.end as usize);
+        let mut records = Records { all, from, to: from + (end - from).next_multiple_of(GROUP) };
+        for part in records.group(end) {
+            *part = [[0; 4]; GROUP];
+        }
+        records
+    }
+
     /// The parts of a group that begins with this one. (The compiler knows how far it is from one part to the next one, so there is only
     /// one address to find out.)
     #[inline(always)]
-    pub(super) fn group(&mut self, from: usize) -> [&mut [u32; GROUP]; PARTS] {
-        let parts: &mut [u32; (PARTS - 1) * STRIDE + GROUP] = chunk_mut(self.all, from);
+    pub(super) fn group(&mut self, from: usize) -> [&mut [Number; GROUP]; PARTS] {
+        let parts: &mut [Number; (PARTS - 1) * STRIDE + GROUP] = chunk_mut(self.all, from);
         let mut parts = parts.chunks_mut(STRIDE);
         core::array::from_fn(|_| parts.next().unwrap().first_chunk_mut().unwrap())
     }
@@ -82,20 +96,21 @@ impl Records<'_> {
 /// Gives these records their usual form if their entry is [`OPEN`]: with the whole length, and the bits of the step. The tables say these
 /// for the others.
 #[inline(always)]
-fn complete<const G: usize>(t: &Large, group: [&mut [u32; G]; PARTS]) {
+fn complete<const G: usize>(t: &Large, group: [&mut [Number; G]; PARTS]) {
     for i in 0..G {
         no_unrolling();
-        let e = group[0][i];
+        let e = u32::from_ne_bytes(group[0][i]);
         if e & OPEN != 0 {
-            let rest = group[1][i];
-            // The missing extra bits of the length come first behind the entry.
-            let (missing, known) = (e >> 16 & 7, e >> 19 & 7);
+            let rest = u32::from_ne_bytes(group[1][i]);
+            // The missing extra bits of the length come first behind the entry. (Bits 22 and 23 are 0. Without `hidden`, the compiler
+            // takes the 7 into account twice.)
+            let (missing, known) = (hidden(e >> 16 & 7), e >> 19 & 31);
             let behind = if HAS_X { rest >> LITLEN_BITS } else { rest };
             let more = behind % (1 << missing) << known;
-            let bits = step_bits(t, [e, rest, group[PARTS - 1][i]]);
-            group[0][i] = (e & 0xff << 24) + (more << 24) | SPECIAL | bits;
+            let bits = step_bits(t, [e, rest, u32::from_ne_bytes(group[PARTS - 1][i])]);
+            group[0][i] = ((e & 0xff << 24) + (more << 24) | SPECIAL | bits).to_ne_bytes();
             if !HAS_X {
-                group[1][i] = rest >> missing;
+                group[1][i] = (rest >> missing).to_ne_bytes();
             }
         }
     }

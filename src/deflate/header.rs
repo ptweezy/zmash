@@ -1,7 +1,7 @@
 //! The header of dynamic blocks: the lengths of all codewords, themselves compressed
 use super::bits::BitWriter;
-use super::codes::{Code, Runs};
-use super::table::{Reversed, Table, write_entries};
+use super::codes::{Codes, HEADER, LITLEN, Runs, code, code_mut, parts};
+use super::table::{Reversed, Table, split, write_entries};
 use super::tables::*;
 use super::tokens::{ENTRY, HEAD};
 use super::write::write;
@@ -16,16 +16,19 @@ zeroable! {
     /// A header that is ready to be written
     #[repr(C)] // What comes first needs less code.
     pub(crate) struct Header {
-        /// How many lengths are sent for literals and lengths, for offsets, and for the precode
-        sent: [usize; 3],
+        /// The first 17 bits, without those of the kind of block: how many lengths are sent
+        first: u64,
+        /// The number of bits that the precode's lengths take
+        precode_bits: u64,
         /// The lengths of the precode's codewords as they are sent
         pub(super) precode_lens: u64,
         count: usize,
+        /// The size of all that, without the 3 bits that every block starts with
+        pub(super) bits: u64,
         /// How often each symbol of the precode comes: the lengths themselves, and 16 to 18, which repeat a length
         counts: [u32; 40],
         /// The symbol where tokens have the number of an entry, and its extra bits where they have those of an offset
         tokens: [[u8; 4]; ROOM + 1],
-        code: Code,
     }
 }
 
@@ -38,24 +41,28 @@ impl Header {
         self.counts[20..].fill(0);
     }
 
-    /// Prepares the header for two codes, and returns its size in bits, without the 3 bits that every block starts with.
-    pub(crate) fn make(&mut self, runs: &mut Runs, codes: &[Code; 2]) -> u64 {
+    /// Prepares the header for the codes of a block, and makes the one for the header. Returns its size in bits, without the 3 bits that
+    /// every block starts with.
+    pub(crate) fn make(&mut self, runs: &mut Runs, codes: &mut Codes) -> u64 {
         // The others are always 0.
         *self.counts.first_chunk_mut::<20>().unwrap() = [0; 20];
-        let mut at = HEAD;
-        for (sent, code) in self.sent.iter_mut().zip(codes) {
-            let mut start = code.first;
-            for &[end, len] in code.parts() {
+        let (mut at, mut sent) = (HEAD, 0);
+        for number in 0..2 {
+            let (first, parts) = parts(code(codes, LITLEN * (1 - number)));
+            let mut start = first;
+            for &[end, len] in parts {
                 at = put(&mut self.tokens, &mut self.counts, at, len, end - start);
                 start = end;
             }
-            *sent = (start - code.first) as usize;
+            sent += (start - first) << (3 + 5 * number);
         }
         self.count = at;
+        self.tokens[0] = ((at - HEAD) as u32).to_le_bytes();
 
-        let mut bits = self.code.make(runs, &self.counts, [PRECODE as u32, MAX_PRE_CODELEN as u32], false);
-        let (mut lens, mut start) = (0u64, PRECODE as u32);
-        for &[end, len] in self.code.parts() {
+        let code = code_mut(codes, HEADER);
+        let mut bits = runs.make(code, &self.counts, [PRECODE as u16, MAX_PRE_CODELEN as u16], false);
+        let (mut lens, (mut start, parts)) = (0u64, parts(code));
+        for &[end, len] in parts {
             for symbol in start..end {
                 no_unrolling();
                 lens |= (len as u64) << (3 * PRECODE_PLACE[symbol as usize % 32]);
@@ -63,21 +70,22 @@ impl Header {
             start = end;
         }
         // At least four are sent.
-        self.sent[2] = ((lens | 1 << 9).ilog2() / 3 + 1) as usize;
+        let precodes = (lens | 1 << 9).ilog2() / 3 + 1;
+        self.first = (sent + (precodes << 13) - (257 << 3 | 1 << 8 | 4 << 13)) as u64;
+        self.precode_bits = 3 * precodes as u64;
         self.precode_lens = lens;
         let counts = &self.counts;
         bits += (2 * counts[16] + 3 * counts[17] + 7 * counts[18]) as u64;
-        bits + 5 + 5 + 4 + 3 * self.sent[2] as u64
+        self.bits = bits + 5 + 5 + 4 + self.precode_bits;
+        self.bits
     }
 
     /// Starts a block, which can be the last one, with this header. The first entries for matches in the table are used for it.
     pub(crate) fn write(&mut self, last: bool, table: &mut Table, reversed: &Reversed, out: &mut BitWriter) {
-        let [litlens, offsets, precodes] = self.sent;
-        let kind = last as usize | (BLOCK_DYNAMIC as usize) << 1;
-        out.put((kind | (litlens - 257) << 3 | (offsets - 1) << 8 | (precodes - 4) << 13) as u64, 17);
-        out.put(self.precode_lens, 3 * precodes as u64);
-        write_entries(table, reversed, &self.code, PRECODE + 16);
-        self.tokens[0] = ((self.count - HEAD) as u32).to_le_bytes();
+        out.put(self.first | last as u64 | (BLOCK_DYNAMIC as u64) << 1, 17);
+        out.put(self.precode_lens, self.precode_bits);
+        let (entries, codes) = split(table);
+        write_entries(entries, reversed, code(codes, HEADER), PRECODE + 16);
         write(table, &self.tokens[..self.count % ROOM], &[], out);
     }
 }
@@ -129,12 +137,12 @@ mod tests {
         // `most` is how many one symbol can stand for.
         let least = |n: usize, most| if n < 3 { n } else { n.div_ceil(most) };
         let (mut header, mut runs) = (crate::mem::zeroed::<Header>().unwrap(), crate::mem::zeroed::<Runs>().unwrap());
-        let mut codes = crate::mem::zeroed::<[Code; 2]>().unwrap();
+        let mut codes = crate::mem::zeroed::<Codes>().unwrap();
         for n in (1..256).step_by(if cfg!(miri) { 50 } else { 1 }) {
             let more = n % 28;
-            codes[0].set(0, &[[n as u32, 8], [256, 0], [257, 8]]);
-            codes[1].set(OFFSETS as u32, &[[291 + more as u32, 8]]);
-            header.make(&mut runs, &codes);
+            codes[LITLEN..][..4].copy_from_slice(&[[0, 3], [n as u32, 8], [256, 0], [257, 8]]);
+            codes[..2].copy_from_slice(&[[OFFSETS as u32, 1], [291 + more as u32, 8]]);
+            header.make(&mut runs, &mut codes);
             let want = 1 + least(n - 1, 6) + least(256 - n, 138) + 1 + 1 + least(2 + more, 6);
             assert_eq!(header.count - HEAD, want, "{n} codewords, and {more} more offsets");
         }

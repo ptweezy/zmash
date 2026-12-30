@@ -22,7 +22,7 @@ This page compares zmash with the fastest other libraries that compress and deco
 | Speed of decompression | 77 of 90 cases | 13 |
 | Speed of compression, sequencing data | 157 of 162 cases | 5 |
 | Speed of decompression, sequencing data | 5 of 54 cases | 49 |
-| Memory | 28 of 74 cases | 46 |
+| Memory | 30 of 74 cases | 44 |
 <!-- end -->
 
 The tables below list all tests, the smallest lead first. "Now" is how many times as fast zmash is as the best other library whose output is at least as small, or at most 0.1% larger. The rows "others are faster, with larger output" make the opposite comparison: they start from a level of another library and take the fastest level of zmash whose output is as small. Where only level 10 is that small, the number is tiny, because level 10 is made for size alone. A row goes away when its goal is reached on all CPUs. The rows with BAM and FASTQ, which are [sequencing data](#sequencing-data), only cover some of the CPUs.
@@ -630,17 +630,17 @@ These tables show how much memory a compressor or decompressor has in use while 
 
 | Compression, KB in use | 1 KB | 4 KB | 64 KB | 1 MB | 1 MB in pieces of 64 KB | 100 messages of 100 bytes |
 |---|---:|---:|---:|---:|---:|---:|
-| **zmash -0** | 7 (19) | 7 (27) | 7 (27) | 7 (27) | **239** (67) | **143** (7) |
-| **zmash -1** | **207** (41) | **251** (53) | **523** (183) | **615** (275) | **719** (275) | **363** (123) |
-| **zmash -2** | **207** (99) | **251** (115) | **523** (271) | **615** (275) | **707** (275) | **247** (123) |
-| **zmash -3** | 191 (645) | **251** (115) | **535** (271) | **651** (275) | **727** (275) | **283** (123) |
-| **zmash -4** | 191 (645) | 211 (251) | 663 (1,995) | 687 (855) | 871 (-) | **283** (123) |
-| **zmash -5** | 191 (645) | 359 (575) | 791 (1,995) | 815 (7,443) | 999 (-) | **283** (123) |
-| **zmash -6** | 191 (645) | 359 (575) | 791 (1,995) | 835 (7,443) | 1,003 (-) | **283** (123) |
-| **zmash -7** | 191 (645) | 359 (575) | 903 (1,995) | 947 (7,443) | 1,115 (-) | **283** (123) |
-| **zmash -8** | 191 (645) | 379 (575) | 967 (1,995) | 1,011 (7,443) | 1,179 (-) | **283** (123) |
-| **zmash -9** | 375 (645) | 579 (575) | **3,599** (1,995) | 5,131 (7,467) | 5,267 (-) | **503** (123) |
-| **zmash -10** | 639 (-) | 867 (1,293) | 6,767 (-) | 47,763 (-) | 10,495 (-) | 699 (-) |
+| **zmash -0** | 11 (19) | 11 (27) | 11 (27) | 11 (27) | **147** (67) | **27** (7) |
+| **zmash -1** | **191** (41) | **219** (53) | **407** (183) | **431** (275) | **567** (275) | **347** (123) |
+| **zmash -2** | **191** (99) | **219** (115) | **411** (271) | **431** (275) | **567** (275) | **239** (123) |
+| **zmash -3** | 151 (645) | **219** (115) | **431** (271) | **455** (275) | **571** (275) | **259** (123) |
+| **zmash -4** | 151 (645) | 155 (251) | 563 (1,995) | 583 (855) | 759 (-) | **159** (123) |
+| **zmash -5** | 151 (645) | 315 (575) | 623 (1,995) | 707 (7,443) | 859 (-) | **159** (123) |
+| **zmash -6** | 151 (645) | 315 (575) | 687 (1,995) | 707 (7,443) | 883 (-) | **159** (123) |
+| **zmash -7** | 151 (645) | 335 (575) | 823 (1,995) | 839 (7,443) | 1,019 (-) | **159** (123) |
+| **zmash -8** | 151 (645) | 347 (575) | 879 (1,995) | 895 (7,443) | 1,075 (-) | **159** (123) |
+| **zmash -9** | 271 (645) | 367 (575) | **2,639** (1,995) | 4,135 (7,467) | 4,271 (-) | **351** (123) |
+| **zmash -10** | 631 (-) | 859 (1,293) | 6,763 (-) | 47,631 (-) | 10,379 (-) | 619 (-) |
 | libslz -1 | 66 | 66 | 66 | 66 | 67 | 7 |
 | ISA-L -0 | 19 | 27 | 27 | 27 | 87 | 39 |
 | ISA-L -1 | 41 | 53 | 173 | 297 | 361 | 57 |
@@ -667,7 +667,7 @@ These tables show how much memory a compressor or decompressor has in use while 
 
 | Decompression, KB in use | 1 KB | 4 KB | 64 KB | 1 MB | 1 MB in pieces of 64 KB |
 |---|---:|---:|---:|---:|---:|
-| **zmash** | **27** (7) | **247** (7) | **343** (7) | **219** (7) | **411** (51) |
+| **zmash** | **31** (7) | **147** (7) | **283** (7) | **115** (7) | **343** (51) |
 | libslz | 7 | 7 | 7 | 7 | - |
 | libdeflate + PRs | 51 | 51 | 51 | 51 | - |
 | zlib | 19 | 19 | 19 | 19 | 51 |

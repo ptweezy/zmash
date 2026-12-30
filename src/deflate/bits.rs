@@ -139,7 +139,7 @@ impl<'a> BitWriter<'a> {
         self.last = self.last.wrapping_shr(entry as u32) | entry & !63;
         self.size += entry & 63;
         // The last 8 bytes, or the first ones while there aren't so many
-        let start = bytes_for(self.size).saturating_sub(8);
+        let start = self.size.saturating_sub(Tail::MOST) >> 3;
         let bits = self.last.wrapping_shr((start * 8).wrapping_sub(self.size) as u32).to_le_bytes();
         let Some(out) = self.out.get_mut(start as usize..) else { return };
         if let Some(to) = out.first_chunk_mut() {
@@ -153,7 +153,8 @@ impl<'a> BitWriter<'a> {
     /// The end of the output, where [`Tail::append`] writes 8 bytes at a time, if there is room for so many
     #[inline(always)]
     pub(crate) fn tail(&mut self) -> Option<Tail<'_>> {
-        let most = self.out.len().checked_sub(8)?;
+        // Others find out when they append something.
+        let most = if cfg!(target_arch = "aarch64") { self.out.len().checked_sub(8)? } else { 0 };
         let at = self.size.wrapping_sub(Tail::MOST);
         Some(Tail { out: self.out, most, at, last: self.last, seven: hidden(7) })
     }
@@ -184,9 +185,12 @@ impl<'a> BitWriter<'a> {
         self.last >>= start * 8 - self.size;
         let end = start + bytes.len() as u64;
         self.size = end * 8;
-        for &byte in &bytes[bytes.len().saturating_sub(8)..] {
+        // If the compiler knew that these are the last 8, it would find out how many there are before it begins.
+        let mut i = hidden(bytes.len().saturating_sub(8));
+        while let Some(&byte) = bytes.get(i) {
             no_unrolling();
             self.last = self.last >> 8 | (byte as u64) << 56;
+            i += 1;
         }
         if let Some(out) = self.out.get_mut(start as usize..end as usize) {
             out.copy_from_slice(bytes);

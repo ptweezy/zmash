@@ -5,8 +5,9 @@
 //! large inputs needs `cfg!(miri)`, too.
 use super::block::{BLOCK_MAX, HISTORY, MANY, Matches, PADDING, STORED_MAX, Segment, Stream};
 use super::counts::{Counts, size_with};
+use super::repeats::Repeats;
 use super::tables::{NUM_LITLEN_USED, NUM_OFFSET_USED, SYMBOLS, length_slot, offset_symbol};
-use super::tokens::{CAPACITY, LENGTHS, List, Maker, OFFSETS, list_len};
+use super::tokens::{CAPACITY, LENGTHS, List, Maker, OFFSETS, VIEW};
 use super::*;
 use crate::cpu::limit_cpu_features;
 use crate::mem::zeroed;
@@ -191,7 +192,7 @@ pub(crate) struct Case {
     /// Whether each piece is a block. Otherwise, the encoder may join them, the more the higher the price of a block is.
     blocks: bool,
     price: u32,
-    /// Whether it only gets half of the list, see [`Stream::learns`]
+    /// Whether it learns symbols, like those of levels 4 to 8: see [`Stream::learns`]
     learns: bool,
     pieces: Vec<(usize, Vec<[usize; 3]>)>,
 }
@@ -470,7 +471,7 @@ fn list_of(base: usize, all: &[[usize; 3]], left: u32) -> Box<Matches> {
 /// What is behind the last match in the lists doesn't matter: it's left from other inputs.
 #[test]
 fn behind_the_matches() {
-    let mut list = zeroed::<List<[[u8; 4]; list_len(CAPACITY)]>>().unwrap();
+    let mut list = zeroed::<List<[[u8; 4]; CAPACITY + VIEW]>>().unwrap();
     simd_and_plain(|| {
         for len in [3, 34, 35, 300] {
             let (input, start, end) = (vec![7; 105 + len], 100, 100 + len);
@@ -602,14 +603,15 @@ fn samples_that_mislead() {
         let (mut counted, mut next) = (vec![false; n + 3], 0);
         while next < n {
             counted[next..next + 3].fill(true);
-            next += 17 + (next >> 8 & 2);
+            next += if n + 6 < 8000 { 11 } else { 17 } + (next >> 8 & 2);
         }
         counted
     };
     // The first piece, which is counted as a whole, has the same bytes as the samples of the others. The codewords of the rest are so long
     // that it has to be stored after all, which nobody knows before the block has been written.
-    for values in [1, 60] {
-        let pieces = if cfg!(miri) { vec![MANY] } else { (MANY - 10..MANY + 6).chain(16380..16390).collect() };
+    for values in [1, 30] {
+        let pieces =
+            if cfg!(miri) { vec![MANY] } else { (MANY - 10..MANY + 6).chain(7990..8003).chain(16380..16390).collect() };
         for piece in pieces {
             let is_counted = counted(piece);
             for size in [2 * piece, 3 * piece + 1] {
@@ -619,9 +621,10 @@ fn samples_that_mislead() {
                 let name = format!("{size} bytes, pieces of {piece}, {values} values");
                 block::MISLED.set(0);
                 let n = compress(&input, &[], &mut (piece..size).step_by(piece), &name);
-                // Smaller pieces are always counted as a whole, and so is the last one.
-                // One value leaves enough short codewords, and in pieces that are just large enough for a sample, 60 of them look too bad.
-                assert_eq!(block::MISLED.get() > 0, values == 60 && piece > 5 * MANY, "{name}: {n}");
+                // Smaller pieces are always counted as a whole. The start of each part of the list counts, too, so there are 6 more words
+                // than literals. One value leaves enough short codewords, and so does the first piece if there is only one more.
+                let misleads = values == 30 && size > 2 * piece && piece + 6 >= MANY;
+                assert_eq!(block::MISLED.get() > 0, misleads, "{name}: {n}");
                 // What was larger than expected is stored now.
                 assert!(block::MISLED.get() == 0 || n > size, "{name}: {n}");
             }
@@ -647,6 +650,87 @@ fn samples_that_mislead() {
         tokens += 2 + (len == MAX_MATCH) as usize;
     }
     compress(&input, &all, &mut [WINDOW_SIZE].into_iter(), "matches");
+}
+
+/// At levels 1 and 2, a block has the codes of the one before it if new ones hardly save anything. That is so for most blocks if all of them
+/// are alike and large enough for samples, but not if the letters change.
+#[test]
+fn the_same_codes_again() {
+    if cfg!(miri) {
+        return; // It takes many bytes until there is more than one block.
+    }
+    simd_and_plain(|| {
+        for level in [1, 2] {
+            let mut c = Compressor::new(level).unwrap();
+            for change in [false, true] {
+                // The most blocks with the codes of the one before, in percent. It depends on the finder which data has samples.
+                let mut most = 0;
+                for letters in [4, 8, 16, 32] {
+                    let mut r = Random(9);
+                    let mut part = |i: usize| -> Vec<u8> {
+                        (0..80_000).map(|_| (i * letters + r.below(letters).min(r.below(letters))) as u8).collect()
+                    };
+                    let input: Vec<u8> = (0..16).flat_map(|i| part(if change { i } else { 0 })).collect();
+                    block::AGAIN.set([0; 2]);
+                    let packed = c.compress_to_vec(Format::Raw, &input);
+                    let [blocks, same] = block::AGAIN.get();
+                    check(&packed, &input, &format!("level {level}, {letters} letters, {same} of {blocks} blocks"));
+                    most = most.max(100 * same / blocks);
+                }
+                assert!(if change { most <= 40 } else { most >= 75 }, "level {level}, {change}: {most}%");
+            }
+        }
+    });
+}
+
+/// If a block is better stored than with its codes, which are those of samples, these never get into the table. So the next block can't have
+/// them, too: how well they fit would depend on what is in memory there.
+#[test]
+fn no_codes_of_stored_blocks() {
+    if cfg!(miri) {
+        return; // Only large pieces have samples.
+    }
+    let mut r = Random(11);
+    let (mut stored, mut coded) = (0, 0);
+    // Noise in which some short matches come from far away. The more there are, the more it looks as if codes would save something, but the
+    // offsets have many extra bits.
+    for step in (16..100).step_by(4) {
+        let noise = 3 * WINDOW_SIZE / 2;
+        let mut input: Vec<u8> = (0..noise).map(|_| r.next() as u8).collect();
+        let all: Vec<[usize; 3]> = (WINDOW_SIZE..noise - step)
+            .step_by(step)
+            .map(|at| (at, 20_000 + r.below(10_000)))
+            .map(|(at, offset)| [at, at + 4, offset])
+            .collect();
+        for &[at, end, offset] in &all {
+            input.copy_within(at - offset..end - offset, at);
+        }
+        // Letters of 4 bits each, which are common in no block before
+        input.extend((0..WINDOW_SIZE).map(|_| 200 + r.below(16) as u8));
+        let pack = |junk: &mut Junk| {
+            let (mut parts, mut out) = (Parts::new(), vec![0; compress_bound(Format::Raw, input.len())]);
+            Reused::get(&mut parts.large).unwrap().work.spoil(junk);
+            let mut writer = BitWriter::new(&mut out);
+            let mut stream = Stream::new(&input, &mut writer, &mut parts);
+            stream.price = block::SAMPLED;
+            for (all, end) in [(&[][..], WINDOW_SIZE), (&all[..], noise), (&[], input.len())] {
+                stream.add(&list_of(0, all, 0), end).unwrap();
+            }
+            let n = stream.finish();
+            out.truncate(n);
+            check(&out, &input, "noise and letters");
+            out
+        };
+        // With zeros, all codewords would look as if they had no bits.
+        let packed = pack(&mut |bytes| bytes.fill(0));
+        *if packed[0] & 6 == 0 { &mut stored } else { &mut coded } += 1;
+        assert!(packed.len() < noise + WINDOW_SIZE * 5 / 8, "{step}: {} bytes", packed.len());
+        assert!(
+            pack(&mut junk(&mut Random::new(step as u64), &input)) == packed,
+            "{step}: it matters what was in memory"
+        );
+    }
+    assert!(stored > 0 && coded > 0, "{stored} blocks stored, {coded} coded");
 }
 
 /// The number of stored blocks is exact below 4 GB, and never too small.
@@ -790,6 +874,38 @@ fn memory_of_another() {
     if cfg!(miri) { levels().for_each(test) } else { for_all_levels(|level, _| test(level)) }
 }
 
+/// Small inputs and large ones have a block of memory each for the encoder. Nobody has one that isn't needed, and whatever order the sizes come
+/// in, also behind an input that didn't fit, the output is that of a new compressor.
+#[test]
+fn sizes_in_turns() {
+    let most = small::MOST;
+    let steps: Vec<usize> = if cfg!(miri) {
+        vec![9, most + 1, 9]
+    } else {
+        // Each size comes behind each other one.
+        let sizes = [100, 5000, 9, 60_000, most, most + 1, 0, 1000, 20_000];
+        (0..sizes.len()).flat_map(|i| sizes[i..].iter().flat_map(move |&next| [sizes[i], next])).collect()
+    };
+    for_all_levels(|level, mut c| {
+        if cfg!(miri) && level >= PASSES {
+            return; // They would take minutes. On a CPU without SIMD, levels 1 and 8 are those that `PLAIN` stands for.
+        }
+        let mut r = Random::new(level as u64);
+        let content: Vec<u8> =
+            (0..*steps.iter().max().unwrap()).map(|_| b"etaoin shrdlu"[r.below(13).min(r.below(13))]).collect();
+        for &size in &steps {
+            let (input, name) = (&content[..size], format!("level {level}, {size} bytes"));
+            let mut new = Compressor::new(level).unwrap();
+            let packed = new.compress_to_vec(Format::Raw, input);
+            check(&packed, input, &name);
+            let has = (new.parts.first.is_some(), new.parts.large.is_some());
+            assert!(level == 0 || has == (size <= most, size > most), "{name}: {has:?}");
+            assert!(c.compress(Format::Raw, input, &mut vec![0; packed.len() / 2]).is_err());
+            assert!(c.compress_to_vec(Format::Raw, input) == packed, "{name}");
+        }
+    });
+}
+
 /// The documentation of [`free_unused_memory`] and the header for C say how much memory can wait.
 #[test]
 fn waiting_memory() {
@@ -804,16 +920,220 @@ fn waiting_memory() {
         std::println!("level {level}: {size} bytes");
         let most = match level {
             0 => 0,
-            1..=3 => 1_200_000,
-            PASSES | BEST => 749_999,
-            _ => 1_649_999,
+            1..=3 => 749_999,
+            PASSES | BEST => 449_999,
+            _ => 1_149_999,
         };
         assert!(size <= most);
         // The next one gets the same memory if no other test is faster, so sizes stand for the types here.
         all.extend(parts.iter().map(|part| (part.1, ())));
     }
-    assert!(all.keys().sum::<usize>() <= 2_100_000);
-    assert!(size_of::<stream::Buffers>() <= 250_000);
+    assert!(all.keys().sum::<usize>() <= 1_449_999);
+    // All that a stream can have beside that
+    assert!(size_of::<stream::Short>() + size_of::<stream::Long>() <= 250_000);
+}
+
+/// A stream only asks for memory for input that has to wait, and for output that there may be no room for. From level 4 on, the first buffer
+/// is a small one, and it is enough for short streams if there is room for their output. Level 0 asks for that one if it doesn't need the other
+/// one, but nothing waits there.
+#[test]
+fn memory_of_streams() {
+    const PARTS: [&str; 4] = ["", "short", "long", "both"];
+    for (level, first, expected) in [
+        (0, Flush::Sync, [1, 1, 1, 1, 3, 3, 3, 3]),
+        (0, Flush::None, [2, 2, 2, 2, 2, 2, 2, 2]),
+        (1, Flush::Sync, [2, 2, 2, 2, 2, 2, 2, 2]),
+        (3, Flush::None, [2, 2, 2, 2, 2, 2, 2, 2]),
+        (4, Flush::Sync, [1, 1, 1, 1, 1, 1, 3, 3]),
+        (6, Flush::None, [1, 1, 1, 1, 1, 1, 3, 3]),
+    ] {
+        if cfg!(miri) && matches!(level, 3 | 6) {
+            continue; // It is slow there, and levels 1 and 4 have the same finders.
+        }
+        let mut c = StreamCompressor::new(level, Format::Gzip).unwrap();
+        let mut run = |size: usize, room: bool, flush| {
+            let input = &[b'a'; 20_000][..size];
+            let mut out = vec![0; if room { c.compress_bound(input.len()) } else { 0 }];
+            let p = c.compress(input, &mut out, flush).unwrap();
+            assert_eq!((p.read, p.status == Status::NeedsOutput), (input.len(), !room));
+            if flush == Flush::Finish {
+                c.reset(Format::Gzip);
+            }
+            let parts = c.parts();
+            parts.short.is_some() as usize + 2 * parts.long.is_some() as usize
+        };
+        // Complete streams stay where the caller has them.
+        if first == Flush::Sync || level != 0 {
+            for (size, flush) in [(1000, Flush::Finish), (1000, Flush::Full), (20_000, Flush::Finish)] {
+                assert_eq!(run(size, true, flush), (level == 0) as usize, "level {level}");
+            }
+        }
+        let now = [
+            run(1000, true, first),
+            run(1000, true, Flush::Sync),
+            run(1000, true, Flush::Full),
+            run(1000, true, Flush::Finish),
+            run(1000, true, Flush::None),
+            run(1000, true, Flush::Sync),
+            run(1000, false, Flush::Sync),
+            run(20_000, true, Flush::Sync),
+        ];
+        assert_eq!(now.map(|n| PARTS[n]), expected.map(|n: usize| PARTS[n]), "level {level}, {first:?}");
+    }
+    // If the large one is only there for output, that is near its start.
+    for level in [0, 1, 4, 9] {
+        let mut c = StreamCompressor::new(level, Format::Gzip).unwrap();
+        let output = c.next_chunk(&mut &[b'a'; 20_000][..], Flush::Finish).unwrap().unwrap().as_ptr().addr();
+        let before = output - (&raw const **c.parts().long.as_ref().unwrap()).addr();
+        assert!(before <= 1024, "level {level}: {before} bytes in front of it");
+    }
+}
+
+/// A block whose codes come from samples can turn out to be larger than stored. Until then, it is in the room for output, but never behind it.
+#[test]
+fn nothing_behind_the_output() {
+    if cfg!(miri) {
+        return; // Only large pieces have samples.
+    }
+    let mut r = Random(12);
+    block::MISLED.set(0);
+    // The fast finders on 64-bit ARM write pieces of this size, and others nearly the same. Only these literals of them count, so they get other
+    // values: see `samples_that_mislead`.
+    const PIECE: usize = (1 << 14) / 48 * 48;
+    let (mut counted, mut next) = ([false; PIECE + 3], 0);
+    while next < PIECE {
+        counted[next..next + 3].fill(true);
+        next += 17 + (next >> 8 & 2);
+    }
+    for level in 1..=2 {
+        for pieces in 0..=4 {
+            let input: Vec<u8> = (0..(pieces + 1) * PIECE + 100)
+                .map(|i| if i / PIECE == pieces && counted[i % PIECE] { r.below(30) as u8 } else { r.next() as u8 })
+                .collect();
+            let mut c = StreamCompressor::new(level, Format::Raw).unwrap();
+            let mut rest = &input[..];
+            while c.next_chunk(&mut rest, Flush::Finish).unwrap().is_some() {}
+            c.left_behind();
+        }
+    }
+    assert!(block::MISLED.get() > 0 || !cfg!(target_arch = "aarch64"), "the test is wrong");
+}
+
+/// When a stream is gone, its buffer can go to one of any other level. That one clears what an earlier one has left there, and then all of it is
+/// in use. So that has to be about as short as the stream was, at level 0, too, where it also is its output.
+#[test]
+fn left_behind() {
+    for level in [0, 1, 4] {
+        let mut c = StreamCompressor::new(level, Format::Raw).unwrap();
+        Reused::get(&mut c.parts().long).unwrap();
+        c.parts().all().for_each(|part| part.clear());
+        for flush in [Flush::None, Flush::Sync, Flush::Finish] {
+            let mut input = &[b'a'; 1000][..];
+            while c.next_chunk(&mut input, flush).unwrap().is_some() {}
+            assert!(c.left_behind() < 7000, "level {level}: {} bytes", c.left_behind());
+        }
+    }
+}
+
+/// At level 0, a block goes on until it is full, or until a flush, whatever the pieces are. So there are never more of them than if level 0
+/// had the segments of the others, with one or two blocks each.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn stored_streams() {
+    let mut r = Random::new(1);
+    let input: Vec<u8> = (0..1 << 20).map(|_| r.next() as u8).collect();
+    let [mut packed, mut unpacked] = [(); 2].map(|_| vec![0; input.len() + 200_000]);
+    // Whoever calls takes all the room before the next one comes, as with a file, or gets new room each time, or reads the output where it is.
+    let mut run = |c: &mut StreamCompressor, room: usize, pieces: &[(usize, Flush)], dictionary: &[u8], format| {
+        let what = format!("{format:?}, room {room}, dictionary {}, {pieces:?}", dictionary.len());
+        c.reset_with_dictionary(format, dictionary);
+        let (mut at, mut n, mut left) = (0, 0, room);
+        // The bytes since the last flush, and the most that may come out
+        let (mut since, mut most) =
+            (0, [0, 2, 10][format as usize] + 4 * (format == Format::Zlib && !dictionary.is_empty()) as usize);
+        for &(size, flush) in pieces {
+            let mut rest = &input[at..at + size];
+            at += size;
+            loop {
+                let done = if room == 0 {
+                    let chunk = c.next_chunk(&mut rest, flush).unwrap();
+                    chunk.map(|chunk| (n + chunk.len(), packed[n..n + chunk.len()].copy_from_slice(chunk)).0)
+                } else {
+                    let to = n + if room == usize::MAX { c.compress_bound(rest.len()) } else { left };
+                    packed[to] = 0x5a;
+                    let p = c.compress(rest, &mut packed[n..to], flush).unwrap();
+                    assert!(packed[to] == 0x5a && (p.status != Status::NeedsOutput || n + p.written == to), "{what}");
+                    assert!(room != usize::MAX || p.status != Status::NeedsOutput, "{what}");
+                    rest = &rest[p.read..];
+                    n += p.written;
+                    left -= if left == room && room == usize::MAX { 0 } else { p.written };
+                    left = if left == 0 { room } else { left };
+                    (p.status == Status::NeedsOutput).then_some(n)
+                };
+                let Some(to) = done else { break };
+                n = to;
+            }
+            assert!(rest.is_empty(), "{what}");
+            since += size;
+            if flush != Flush::None {
+                let segments = since.saturating_sub(1) / stream::SEGMENT;
+                let last = (since - segments * stream::SEGMENT).div_ceil(STORED_MAX);
+                let end = if flush == Flush::Finish { [0, 4, 8][format as usize] } else { 5 };
+                most += since + 5 * (2 * segments + if flush == Flush::Finish { last.max(1) } else { last }) + end;
+                assert!(n <= most, "{what}: {n} bytes instead of up to {most}");
+                since = 0;
+            }
+        }
+        if dictionary.is_empty() || format != Format::Zlib {
+            let done = Decompressor::new().decompress(format, &packed[..n], &mut unpacked).unwrap();
+            assert!((done.read, done.written) == (n, at) && unpacked[..at] == input[..at], "{what}");
+        } else {
+            let named = adler32(1, dictionary).to_be_bytes();
+            assert!(packed[..2] == [0x78, 0x20 | 31 - (0x7820 % 31) as u8] && packed[2..6] == named, "{what}");
+            // The same without a dictionary has four bytes less.
+            packed.copy_within(6..n, 2);
+            packed[1] = 1;
+            let done = Decompressor::new().decompress(format, &packed[..n - 4], &mut unpacked).unwrap();
+            assert!((done.read, done.written) == (n - 4, at) && unpacked[..at] == input[..at], "{what}");
+        }
+    };
+    let formats = [Format::Raw, Format::Zlib, Format::Gzip];
+    let sizes = [
+        0, 1, 5, 11_980, 12_001, 12_016, 40_000, 65_516, 65_521, 65_526, 65_531, 65_535, 65_536, 65_537, 131_070,
+        200_000,
+    ];
+    let mut c = StreamCompressor::new(0, Format::Raw).unwrap();
+    let mut i = 0;
+    for first in sizes {
+        for second in sizes {
+            for flush in [Flush::None, Flush::Sync, Flush::Full, Flush::Finish] {
+                for room in [0, 7, 1000, 65_536, usize::MAX] {
+                    let pieces = [(first, Flush::None), (second, flush), (3, Flush::None), (9, Flush::Finish)];
+                    let pieces = if flush == Flush::Finish { &pieces[..2] } else { &pieces };
+                    let dictionary = &input[..[0, 0, 100, 40_000][i / 3 % 4]];
+                    // Few bytes at a time take long.
+                    if room != 7 || first + second < 13_000 {
+                        run(&mut c, room, pieces, dictionary, formats[i % 3]);
+                    }
+                    i += 1;
+                }
+            }
+        }
+    }
+    for room in [0, 8192, 65_536, usize::MAX] {
+        for size in [4096, 65_536] {
+            let count = input.len() / size;
+            let pieces: Vec<_> =
+                (1..=count).map(|i| (size, if i == count { Flush::Finish } else { Flush::None })).collect();
+            run(&mut c, room, &pieces, &[], Format::Zlib);
+        }
+    }
+    // A stream that has been given up leaves nothing behind for the next one.
+    let mut c = StreamCompressor::new(0, Format::Gzip).unwrap();
+    for size in sizes {
+        assert!(c.compress(&input[..size], &mut [0; 100], Flush::None).is_ok());
+        run(&mut c, 1000, &[(1000, Flush::None), (20_000, Flush::Finish)], &[], Format::Gzip);
+    }
 }
 
 /// Compresses an input in segments that end at these places. Each of them comes from memory of its own, with no more history
@@ -1327,15 +1647,14 @@ fn level_9_does_all_itself() {
             let mut c = Compressor::new(level).unwrap();
             let packed = c.compress_to_vec(Format::Raw, &input);
             check(&packed, &input, &format!("level {level}"));
-            assert!(level != PASSES || c.parts.repeats.is_none());
             packed.len()
         });
         assert!(less < more, "{less} bytes at level 9, {more} at level 8");
     });
 }
 
-/// The finder for long matches needs no memory of its own if it can work in the tables of the other one, which begins anew when it
-/// takes over again.
+/// The finder for long matches needs no memory of its own, as it can work in that of the other one, which begins anew when it takes over
+/// again.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn finders_share_memory() {
@@ -1353,7 +1672,11 @@ fn finders_share_memory() {
             let mut c = Compressor::new(level).unwrap();
             let packed = c.compress_to_vec(Format::Raw, &input);
             check(&packed, &input, &format!("level {level}"));
-            assert_eq!(c.parts.repeats.is_none(), c.parts.middle.is_some(), "level {level}");
+            // One for the finder, and from level 7 on more of it. The encoder has another one if a short segment was among them.
+            let Parts { first, large, more, .. } = &c.parts;
+            assert!(large.is_some());
+            let others = 1 + first.is_some() as usize + more.is_some() as usize;
+            assert_eq!(c.parts.all().count(), others + 1, "level {level}");
         }
     });
 }
@@ -1684,7 +2007,7 @@ fn messages_behind_dictionaries() {
     }
 }
 
-/// What is in the tables of the middle levels' finder doesn't matter to the finder for long matches, which can work there.
+/// What is in the memory of another finder doesn't matter to the finder for long matches, which works there.
 #[test]
 fn long_matches_in_the_tables() {
     let mut r = Random::new(1);
@@ -1693,16 +2016,20 @@ fn long_matches_in_the_tables() {
         let from = r.below(input.len() - 400);
         input.extend_from_within(from..from + 300 + r.below(100));
     }
-    let (mut middle, mut memory, mut out) = (None, Parts::new(), vec![0; 2 * input.len()]);
-    let finder = Reused::<Middle>::get(&mut middle).unwrap().repeats();
-    spoil(finder, &mut |bytes| bytes.fill_with(|| r.below(256) as u8));
-    let mut writer = BitWriter::new(&mut out);
-    let mut stream = Stream::new(&input, &mut writer, &mut memory);
-    (stream.long, stream.least) = (true, 22);
-    finder.compress(true, 4, &mut stream).unwrap();
-    let size = stream.finish();
-    check(&out[..size], &input, "long matches");
-    assert!(size < 750, "{size} bytes");
+    let (mut middle, mut space) = (None, zeroed::<batches::Space>().unwrap());
+    for finder in [Reused::<Middle>::get(&mut middle).unwrap().repeats(), space.repeats()] {
+        let (mut memory, mut out) = (Parts::new(), vec![0; 2 * input.len()]);
+        spoil(finder, &mut |bytes| bytes.fill_with(|| r.below(256) as u8));
+        let mut writer = BitWriter::new(&mut out);
+        let mut stream = Stream::new(&input, &mut writer, &mut memory);
+        (stream.long, stream.least) = (true, 22);
+        finder.compress(true, 4, &mut stream).unwrap();
+        let size = stream.finish();
+        check(&out[..size], &input, "long matches");
+        assert!(size < 750, "{size} bytes");
+    }
+    // This looks whether the other finder will clear what is left of that.
+    space.spoil(&mut |_| ());
 }
 
 /// Where long matches end and text begins, the finder for them doesn't go through all of a piece before it gives that back.
@@ -1717,8 +2044,7 @@ fn text_after_long_matches() {
     let mut out = BitWriter::new(&mut out);
     let mut stream = Stream::new(&input, &mut out, &mut memory);
     (stream.long, stream.least) = (true, 22);
-    let mut finder = None;
-    Reused::<Repeats>::get(&mut finder).unwrap().compress(true, 4, &mut stream).unwrap();
+    zeroed::<Repeats>().unwrap().compress(true, 4, &mut stream).unwrap();
     assert!(!stream.long && stream.at() < 8000, "{} bytes", stream.at());
 }
 

@@ -2,7 +2,7 @@
 //! which makes it up to twice as slow.
 use super::lanes::{LANES, State};
 use super::step_bits::STEP_MAX;
-use super::store::{GROUP, PARTS, SIZE, STRIDE, Store};
+use super::store::{GROUP, PARTS, STRIDE, Store};
 use super::tables::*;
 use crate::common::part;
 pub(super) use crate::cpu::Avx2 as Cpu;
@@ -70,7 +70,7 @@ macro_rules! lanes {
             }
             // Everything has 64 bits, also where pointers have 32: the upper halves of these registers would be undefined otherwise.
             let mut stuck = -((n * 4) as i64);
-            let end = from_mut(&mut store.numbers).expose_provenance() + 4 * n;
+            let end = store.as_mut_ptr().expose_provenance() + 4 * n;
             // SAFETY: it reads the input and writes records where the caller allows it, because `StepBits` has no larger number than
             // `STEP_MAX`. At the end, it reads the last of these records. An index of `litlen` has 12 bits and one of `step_bits` 13,
             // so they can't leave the tables. rbx, rbp and rsp get their old values back, and the other registers that it changes
@@ -173,17 +173,20 @@ impl<'a> Loop<'a> {
 /// The last position of all lanes, and how many more records all of them have room for. This looks at one lane after the other, because a
 /// load of several numbers would have to wait until all of them have got from the store buffer to the cache.
 #[inline(always)]
-fn largest(lanes: &State) -> (u32, u32) {
+fn largest(lanes: &State, store: &Store) -> (u32, u32) {
     // (The compiler would unroll the loop if it knew how often it runs, and then load several numbers at once.)
     let (mut pos, mut room, mut left) = (0, u32::MAX, hidden((1u32 << LANES) - 1));
-    while left != 0 {
+    let most = store.len().saturating_sub((PARTS - 1) * STRIDE + GROUP) as u32;
+    loop {
         let k = left.trailing_zeros() as usize % 16;
         // (No record is outside of the store, whatever `begin` says.)
-        let end = (lanes.begin[k] + lanes.room).min((SIZE - (PARTS - 1) * STRIDE - GROUP) as u32);
+        let end = (lanes.begin[k] + lanes.room).min(most);
         (pos, room) = (pos.max(lanes.pos[k]), room.min(end.saturating_sub(lanes.step[k])));
         left &= left - 1;
+        if left == 0 {
+            return (pos, room);
+        }
     }
-    (pos, room)
 }
 
 lanes_fn! {
@@ -191,7 +194,7 @@ lanes_fn! {
     /// a multiple of 8. A lane that comes to a step that the tables can't resolve stays there, and writes the same record again
     /// and again. The other number says which lanes are stuck like that, as bits.
     pub(super) fn take_steps(steps: &Loop, t: &Tables, lanes: &mut State, store: &mut Store, n: u32) -> (u32, u32) {
-        let (pos, room) = largest(lanes);
+        let (pos, room) = largest(lanes, store);
         let input_for = steps.last.checked_sub(pos).map_or(0, |left| left / STEP_MAX + 1);
         let n = n.min(input_for).min(room) & !7;
         if n == 0 {

@@ -48,7 +48,7 @@ fn fast_loop<const LARGE: bool>(
     out: &mut Output,
 ) -> (u64, usize) {
     let offsets = &t.small.offset;
-    let Output { data: out, at, max } = out;
+    let Output { data: out, at, max, .. } = out;
     let mut at = *at;
     let nothing = (s.pos, at);
     // The position counts from here on, so that it has 32 bits, too.

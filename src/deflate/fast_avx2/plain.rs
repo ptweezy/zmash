@@ -6,7 +6,8 @@ use super::*;
 /// end. If the result has another offset than the one before, it is written down. Returns how many of those there are.
 ///
 /// `base` is the position of the window. Goes on after `to` until [`SLOTS`] of them are done.
-pub(super) fn find(step: usize, b: &Batch, base: u32, to: usize, table: &mut Table, lists: &mut Lists) -> usize {
+pub(super) fn find(step: usize, b: &Batch, base: u32, to: usize, table: &mut Table, found: &mut Found) -> usize {
+    let [starts, _, offsets] = hits(found);
     let bytes = |place: usize| b.string(place);
     let (mut n, mut last) = (0, 0);
     for slot in 0..(to - b.from).div_ceil(SLOTS * step) * SLOTS {
@@ -19,8 +20,8 @@ pub(super) fn find(step: usize, b: &Batch, base: u32, to: usize, table: &mut Tab
         let offset = new.wrapping_sub(old);
         let offset = if offset <= WINDOW_SIZE as u32 { offset as u16 } else { 0 };
         if offset != 0 && offset != last {
-            lists.start[AHEAD + n] = (from + step - 1 - BACK) as u16;
-            lists.offset[n] = lists.start[AHEAD + n] - offset;
+            starts[AHEAD + n] = (from + step - 1 - BACK) as u16;
+            offsets[AHEAD + n] = starts[AHEAD + n] - offset;
             n += 1;
         }
         last = offset;
@@ -29,19 +30,20 @@ pub(super) fn find(step: usize, b: &Batch, base: u32, to: usize, table: &mut Tab
 }
 
 /// Compares the bytes around each of the first `n` hits.
-pub(super) fn compare(b: &Batch, n: usize, lists: &mut Lists) {
+pub(super) fn compare(b: &Batch, n: usize, found: &mut Found) {
+    let [starts, both, offsets] = hits(found);
     let mut last = 0;
-    for i in 0..n {
-        let (here, there) = (lists.start[AHEAD + i], lists.offset[i]);
+    for i in AHEAD..AHEAD + n {
+        let (here, there) = (starts[i], offsets[i]);
         let same = |k: &usize| b.window[here as usize + k] == b.window[there as usize + k];
         // From 7 bytes before the hit
         let from = 7 - (1..8).rev().take_while(same).count();
         let to = 7 + (8..32).take_while(same).count();
         let offset = here - there;
-        lists.offset[i] = offset;
+        offsets[i] = offset;
         let near = 8 * (here - last).min(31) as u8 + from as u8;
         let far = 8 * to as u8 + NEARER[offset.leading_zeros() as usize];
-        lists.both[i] = near as u16 | (far as u16) << 8;
+        both[i] = near as u16 | (far as u16) << 8;
         last = here;
     }
 }
@@ -57,11 +59,12 @@ struct Way {
 
 /// Goes through the `rows` hits of each lane, and finds out which of them are worth it after the best one of three ways up to
 /// there. Each time, a new way begins, which is better than all before it.
-pub(super) fn choose(cost: u8, rows: usize, lists: &mut Lists) {
+pub(super) fn choose(cost: u8, rows: usize, lists: &mut Lists, found: &mut Found) {
+    let [_, both, _] = hits(found);
     for lane in 0..LANES {
         let mut ways = [Way { more: 0, reach: 0 }, Way { more: 255, reach: 0 }, Way { more: 255, reach: 0 }];
         for row in 0..rows {
-            let both = lists.both[lane * rows + row];
+            let both = both[AHEAD + lane * rows + row];
             let (near, far) = (both as u8, (both >> 8) as u8);
             ways.iter_mut().for_each(|w| w.reach = w.reach.saturating_sub(near & !7));
             // The match starts after the end of the way's last one. What it costs, from 7 bytes before the hit to there
@@ -105,12 +108,14 @@ pub(super) fn trace(rows: usize, lists: &mut Lists) {
 /// match. A match starts where all before it have ended, if that is later, and is dropped if fewer than 3 bytes remain.
 pub(super) fn collect(b: &Batch, rows: usize, lists: &mut Lists, found: &mut Found) -> bool {
     let w = b.window;
+    // The matches get the same memory.
+    let [starts, ends, offsets] = *hits(found);
     let mut done = b.from as i32;
     let mut long = 0;
     for lane in 0..LANES {
         for row in (0..rows).filter(|row| lists.chosen[row / 8][lane] >> (row % 8) & 1 != 0) {
-            let i = lane * rows + row;
-            let (at, both, offset) = (lists.start[AHEAD + i] + 1, lists.both[i], lists.offset[i]);
+            let i = AHEAD + lane * rows + row;
+            let (at, both, offset) = (starts[i] + 1, ends[i], offsets[i]);
             let start = done.max((at + both % 8) as i32).max((offset as usize + b.floor) as i32);
             let mut end = (at + both / 2048) as usize;
             long += (both / 2048 == 31 && end < b.limit) as usize; // Otherwise it may be behind the end of the segment.

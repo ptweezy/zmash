@@ -40,7 +40,7 @@ mod features {
 mod features {
     pub const CRC32: u32 = 1 << 1;
     pub const PMULL: u32 = 1 << 2;
-    /// EOR3
+    /// EOR3. Cores from about 2020 on have it, and more vector units.
     pub const SHA3: u32 = 1 << 3;
     pub const DOTPROD: u32 = 1 << 4;
 }
@@ -102,13 +102,10 @@ const ALWAYS: u32 = 0;
 
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(any(miri, target_env = "sgx"))))]
 fn detect() -> u32 {
-    use core::arch::x86_64::{__cpuid, __cpuid_count, _xgetbv};
-    #[target_feature(enable = "xsave")]
-    fn xcr0() -> u64 {
-        // SAFETY: only called if the operating system has turned XGETBV on
-        unsafe { _xgetbv(0) }
-    }
-
+    use core::arch::{
+        asm,
+        x86_64::{__cpuid, __cpuid_count},
+    };
     // In a virtual machine, each question can take 5 microseconds, so none is asked twice.
     let l1 = __cpuid(1);
     let (more7, b7, c7) = match __cpuid(0).eax {
@@ -122,8 +119,11 @@ fn detect() -> u32 {
     // All 64-bit CPUs have this one: it also says that they are.
     let c8 = __cpuid(0x8000_0001).ecx;
     // OSXSAVE and AVX; and the operating system has to save the registers.
-    // SAFETY: OSXSAVE says that XGETBV can be used
-    let saved = if !l1.ecx & (1 << 27 | 1 << 28) == 0 { unsafe { xcr0() as u32 } } else { 0 };
+    let mut saved = 0;
+    if !l1.ecx & (1 << 27 | 1 << 28) == 0 {
+        // SAFETY: OSXSAVE says that XGETBV can be used. It only reads a register.
+        unsafe { asm!("xgetbv", in("ecx") 0, out("eax") saved, out("edx") _, options(nomem, nostack, preserves_flags)) }
+    }
 
     let mut found = ALL;
     let mut needs = |features: u32, register: u32, bits: &[u32]| {
@@ -377,6 +377,11 @@ impl Features {
     pub(crate) fn known(self) -> bool {
         self.0 != 0
     }
+    /// Whether this feature is among them, for a choice that doesn't need the proof
+    #[inline(always)]
+    pub(crate) fn have(self, f: u32) -> bool {
+        (ALWAYS | self.0) & f != 0
+    }
 }
 
 #[cfg(any(
@@ -426,8 +431,6 @@ cpu_types! {
     Crc = CRC32, "neon,crc";
     /// Proof that the CPU has PMULL and the CRC32 instructions
     Pmull = PMULL | CRC32, "neon,aes,crc";
-    /// Proof that the CPU also has the SHA-3 instructions. These are cores from about 2020 on, which have more vector units.
-    Sha3 = SHA3 | PMULL | CRC32, "neon,aes,crc";
     /// Proof that the CPU has the dot product instructions
     Dotprod = DOTPROD, "neon,dotprod";
 }

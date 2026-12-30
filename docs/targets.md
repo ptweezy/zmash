@@ -50,16 +50,16 @@ Where zmash is weakest today. Everything here is a number that a script can chec
 <!-- cpus.py hungriest -->
 | KB in use | Now | Least of the others | Which one | A clear success: half of the difference |
 |---|---:|---:|---:|---:|
-| Decompression, 64 KB | **343** | 7 | libslz | 175 |
-| Decompression, 4 KB | **247** | 7 | libslz | 127 |
-| Decompression, 1 MB | **219** | 7 | libslz | 113 |
-| Level 0, 100 messages of 100 bytes | **143** | 7 | libslz -1 | 75 |
-| Decompression, 1 MB in pieces of 64 KB | **411** | 51 | zlib | 231 |
-| Level 1, 1 KB | **207** | 41 | ISA-L -1 | 124 |
-| Level 1, 4 KB | **251** | 53 | ISA-L -1 | 152 |
-| Level 9, 100 messages of 100 bytes | **503** | 123 | zlib -6 | 313 |
-| Decompression, 1 KB | **27** | 7 | libslz | 17 |
-| Level 0, 1 MB in pieces of 64 KB | **239** | 67 | libslz -1 | 153 |
+| Decompression, 64 KB | **283** | 7 | libslz | 145 |
+| Decompression, 4 KB | **147** | 7 | libslz | 77 |
+| Decompression, 1 MB | **115** | 7 | libslz | 61 |
+| Decompression, 1 MB in pieces of 64 KB | **343** | 51 | zlib | 197 |
+| Level 1, 1 KB | **191** | 41 | ISA-L -1 | 116 |
+| Decompression, 1 KB | **31** | 7 | libslz | 19 |
+| Level 1, 4 KB | **219** | 53 | ISA-L -1 | 136 |
+| Level 0, 100 messages of 100 bytes | **27** | 7 | libslz -1 | 17 |
+| Level 9, 100 messages of 100 bytes | **351** | 123 | zlib -6 | 237 |
+| Level 1, 100 messages of 100 bytes | **347** | 123 | zlib -6 | 235 |
 <!-- end -->
 
 **Output size (exact).** Level 10 should have the smallest output of all libraries with every file. [This table](../RESULTS.md#smallest-output) has the files where it doesn't, and by how much. These differences are too small for the referee, so one more file where it does is a win even if the referee says "no gain", unless the output for all files together is larger.
@@ -67,7 +67,7 @@ Where zmash is weakest today. Everything here is a number that a script can chec
 **Code size and unsafe code (exact).** The library has nearly reached its limits, so whatever needs more code has to find it elsewhere first. 64 bytes less on x86-64 or 64-bit ARM are a win. `bench/symbols.py` shows where the bytes are.
 
 <!-- cpus.py limits -->
-The limits in bytes are 78,343 for `x86_64-unknown-linux-gnu`, 61,052 for `aarch64-unknown-linux-gnu`, 59,300 for `armv7-unknown-linux-gnueabihf`, 58,600 for `riscv64gc-unknown-linux-gnu`, 59,400 for `wasm32-unknown-unknown`. 167 lines are unsafe code: 88 in `mem`, 65 in `inflate/lanes_x86`, 8 in `cpu`, 6 in `prof`.
+The limits in bytes are 78,343 for `x86_64-unknown-linux-gnu`, 61,052 for `aarch64-unknown-linux-gnu`, 59,300 for `armv7-unknown-linux-gnueabihf`, 58,600 for `riscv64gc-unknown-linux-gnu`, 59,400 for `wasm32-unknown-unknown`. 165 lines are unsafe code: 87 in `mem`, 65 in `inflate/lanes_x86`, 7 in `cpu`, 6 in `prof`.
 <!-- end -->
 
 ## Break it

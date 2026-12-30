@@ -12,8 +12,8 @@ use zmash::DecompressError::{BadData, NoSpace, Truncated};
 use zmash::{Decompressed, Format};
 
 /// Up to so many bytes of output go through a buffer of the decoder's own (`SMALL_OUTPUT` in src/inflate/mod.rs), and so do
-/// the last bytes of the input (`TAIL_MAX` in src/inflate/input.rs).
-const OWN_OUTPUT: usize = 2048;
+/// the last bytes of the input (`TAIL` in the same file).
+const OWN_OUTPUT: usize = 3769;
 const OWN_INPUT: usize = 1024;
 
 /// Small offsets, and the first and the last one of every symbol
@@ -299,8 +299,8 @@ fn header_counts() {
     });
 }
 
-/// A first call with up to 256 bytes of input has its buffers on the stack (`TINY` in src/inflate/mod.rs). The header here is
-/// a bit longer than that, and the input ends everywhere in it.
+/// A first call with up to 1 KB of input only has the smaller buffers (`TAIL` in src/inflate/mod.rs). The header here is
+/// 260 bytes long, and the input ends everywhere in it.
 #[test]
 fn long_header_in_a_first_call() {
     all_cases(1, |t| {

@@ -103,26 +103,17 @@ fn bytes(v: uint16x8_t) -> u64 {
     vget_lane_u64::<0>(vreinterpret_u64_u8(vmovn_u16(v)))
 }
 
-/// `copied` is how many bytes every record gets at first. `between` is called with 0 to 7, at places all over the calculation. Each kind
-/// of `between` needs a FORM of its own: if the code were the same up to there, the compiler would calculate everything first, only once
-/// for all of them, and then write.
+/// `copied` is how many bytes every record gets at first. `between` is called with 0 to 7, at places all over the calculation.
 #[target_feature(enable = "neon")]
 #[inline]
-fn prepare<const FORM: usize>([e, c, x]: [&[u32; G]; 3], copied: uint16x8_t, mut between: impl FnMut(usize)) -> Group {
-    let load = |v: &[u32; 8]| {
+fn prepare([e, c, x]: [&[Number; G]; 3], copied: uint16x8_t, mut between: impl FnMut(usize)) -> Group {
+    let load = |v: &[Number; 8]| {
         let v = v.as_chunks::<4>().0;
         (load128_32(&v[0]), load128_32(&v[1]))
     };
     let low = |a, b| vuzp1q_u16(vreinterpretq_u16_u32(a), vreinterpretq_u16_u32(b));
     let high = |a, b| vuzp2q_u16(vreinterpretq_u16_u32(a), vreinterpretq_u16_u32(b));
-    let ((mut e0, mut e1), (c0, c1), (x0, x1)) = (load(e), load(c), load(x));
-    let other = |v| vreinterpretq_u32_u16(hide(vreinterpretq_u16_u32(v)));
-    if FORM & 1 != 0 {
-        e0 = other(e0);
-    }
-    if FORM & 2 != 0 {
-        e1 = other(e1);
-    }
+    let ((e0, e1), (c0, c1), (x0, x1)) = (load(e), load(c), load(x));
     let (el, eh, xh) = (low(e0, e1), high(e0, e1), high(x0, x1));
     between(0);
 
@@ -250,14 +241,11 @@ fn write<const SIZE: usize>(w: &mut Window, [mut text, text2]: [uint16x8_t; 2], 
     Some(G)
 }
 
-/// How many bytes each record of a group has to copy if 16 aren't enough: 32 if no match is longer than `short`, or else 64, and then this
-/// copies what is behind them. Returns 0 if [`special`] has to write the output.
+/// How many bytes each record of a group has to copy if 32 aren't enough: 64, and then this copies what is behind them. Returns 0 if
+/// [`special`] has to write the output.
 #[target_feature(enable = "neon")]
 #[inline]
-fn larger(w: &mut Window, g: Group, p: Places, begin: u64, short: uint16x8_t) -> usize {
-    if too_long(g.size, g.literals, g.reach, short) == 0 {
-        return 32;
-    }
+fn larger(w: &mut Window, g: Group, p: Places, begin: u64) -> usize {
     // (Hidden, so that this number isn't in a register all the time.)
     let long = too_long(g.size, g.literals, in_steps(g.reach), hide(set(64)));
     if long == 0 || ends(w, g, p, begin, long).is_some() { 64 } else { 0 }
@@ -333,7 +321,7 @@ fn look_ahead(
             // Whether it has to be completed is found out together with the rest: a look of its own at the entries takes longer.
             let [e, c, x] = records.group(i);
             loop {
-                next = prepare::<0>([e, c, x], short[0], |_| ());
+                next = prepare([e, c, x], short[0], |_| ());
                 if next.special & (ONE_BIT >> 2) == 0 {
                     break;
                 }
@@ -342,7 +330,13 @@ fn look_ahead(
         }
         let mut g = group;
         let Some((places, end)) = find_places(&mut g, begin, limit) else { break };
-        let size = if g.special & ONE_BIT == 0 { 16 } else { larger(w, g, places, begin, short[1]) };
+        let size = if g.special & ONE_BIT == 0 {
+            16
+        } else if too_long(g.size, g.literals, g.reach, short[1]) == 0 {
+            32
+        } else {
+            larger(w, g, places, begin)
+        };
         let done = match size {
             16 => write::<16>(w, g.text, places),
             32 => write::<32>(w, g.text, places),
@@ -368,22 +362,30 @@ fn look_ahead(
 }
 
 /// The same, but the output of a group is written while the next one is looked at: an instruction here and there. Only copies of 64 bytes
-/// come right behind that.
+/// come right before that. All others have 32 bytes: with 16, they aren't faster, and the CPU would have to guess which groups need more.
 #[target_feature(enable = "neon")]
 fn interleave(
     t: &Large,
     rows: &Rows,
-    short: [u32; 2],
+    short: u32,
     w: &mut Window,
     limit: usize,
     records: &mut Records,
     at: &mut usize,
 ) -> bool {
-    let short = short.map(|n| set(n));
+    // Nothing fits behind `limit`, and a position there can have more than 16 bits.
+    if *at > limit {
+        return true;
+    }
+    let short = set(short);
     let (mut i, mut begin) = (records.from, *at as u64);
-    // What is left to do for the group before: `size` is how many bytes each record copies, or 0 if all of its output is there.
-    let nothing = ([set(0); 2], Places { start: 0, to: 0, from: 0 }, 0);
-    let (mut text, mut places, mut size) = nothing;
+    // What is left to do for the group before: `size` is how many bytes each record copies. If all of its output is there, it's 0, and
+    // the copies change nothing that counts: they go where the output of the next group begins, and come from there.
+    let nothing = |begin: u64| {
+        let at = whole([begin.wrapping_mul(EACH); 2]);
+        Places { start: at, to: at, from: at }
+    };
+    let (mut text, mut places, mut size) = ([set(0); 2], nothing(begin), 0);
     loop {
         // Behind the last group, its records are looked at once more, only so that its output gets written. (That can't fail: the window
         // goes on behind the last position that 16 bits can have.)
@@ -393,35 +395,27 @@ fn interleave(
         let late = |v: u128| whole([hidden(v as u64), hidden((v >> 64) as u64)]);
         let p = Places { start: late(places.start), to: late(places.to), from: late(places.from) };
         let text16 = [hide(text[0]), hide(text[1])];
-        let mut group = match hidden(size as u32) {
-            16 => prepare::<1>([e, c, x], short[0], |k| {
-                let _ = write_one::<16>(w, text16[k / 4], p.half(k / 4), k % 4);
-            }),
-            32 => prepare::<2>([e, c, x], short[0], |k| {
-                let _ = write_one::<32>(w, text16[k / 4], p.half(k / 4), k % 4);
-            }),
-            _ => {
-                let group = prepare::<3>([e, c, x], short[0], |_| ());
-                if size != 0 {
-                    let _ = write::<64>(w, text16, p);
-                }
-                group
-            }
-        };
+        // (After this, the 32 bytes for each record don't change anything any more. A case without them would take 150 bytes of code.)
+        if size == 64 {
+            let _ = write::<64>(w, text16, p);
+        }
+        let mut group = prepare([e, c, x], short, |k| {
+            let _ = write_one::<32>(w, text16[k / 4], p.half(k / 4), k % 4);
+        });
         if is_over {
             break;
         }
         // Whether it has to be completed is found out together with the rest: a look of its own at the entries takes longer.
         if group.special & (ONE_BIT >> 2) != 0 {
             complete(t, [e, c, x]);
-            (text, places, size) = nothing;
+            (text, places, size) = (group.text, nothing(begin), 0);
             continue;
         }
         let as_read = group;
         let Some((next, end)) = find_places(&mut group, begin, limit) else { break };
-        (text, places, size) = (group.text, next, 16);
+        (text, places, size) = (group.text, next, 32);
         if group.special & ONE_BIT != 0 {
-            size = larger(w, group, places, begin, short[1]);
+            size = larger(w, group, places, begin);
             if size == 0 {
                 let done = special(rows, w, &{ as_read }, &{ places });
                 if done != G {
@@ -429,7 +423,7 @@ fn interleave(
                     *at = pick(places.start, done);
                     return false;
                 }
-                (text, places, size) = nothing;
+                places = nothing(end);
             }
         }
         i += G;
@@ -448,7 +442,7 @@ simd_fn! { Neon = "neon"; pub(super) fn replay(t: &Large, rows: &Rows, records: 
         if cfg!(target_vendor = "apple") {
             look_ahead(t, rows, short, w, limit, records, at)
         } else {
-            interleave(t, rows, short, w, limit, records, at)
+            interleave(t, rows, short[1], w, limit, records, at)
         }
     })
 } }

@@ -1,11 +1,12 @@
 //! Decodes the symbols of a block one after the other.
 use super::DecompressError::{self, BadData, NoSpace, Truncated};
+use super::Many;
 #[cfg(any(
     all(target_arch = "x86_64", target_feature = "sse2"),
     all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
 ))]
 use super::copy;
-use super::input::{ASKS, Input, position};
+use super::input::{ASKS, Input, load, position};
 use super::narrow;
 use super::tables::*;
 use crate::common::*;
@@ -13,6 +14,7 @@ use crate::common::*;
 use crate::cpu::Avx2;
 #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
 use crate::cpu::Neon;
+use crate::mem::Reused;
 use core::hint::cold_path;
 
 /// Where the output goes
@@ -22,6 +24,16 @@ pub(super) struct Output<'a> {
     pub(super) at: usize,
     /// The most bytes that fit into the caller's buffer
     pub(super) max: usize,
+    /// In one go, where a window can come from if `data` is too small for the lanes
+    pub(super) window: Option<&'a mut Option<Reused<Many>>>,
+    /// The caller's buffer, if `data` is another one
+    pub(super) to: Option<&'a mut [u8]>,
+}
+impl<'a> Output<'a> {
+    #[inline(always)]
+    pub(super) fn new(data: &'a mut [u8], at: usize, max: usize) -> Output<'a> {
+        Output { data, at, max, window: None, to: None }
+    }
 }
 
 /// A round of the loop writes up to so many bytes, if there is no match of more than 32: an entry with up to 3 literals, as far as the
@@ -61,40 +73,40 @@ pub(super) fn decode(t: &Small, large: Option<&Large>, s: &mut Input, out: &mut 
     }
 }
 
-/// Decodes one symbol with all checks. Returns whether the block has ended.
-#[cold]
-#[inline(never)]
+/// Decodes one symbol with all checks. Returns whether the block has ended. (On 64-bit ARM, `fast` is a part of `decode`, and as long as
+/// this is a cold function, it can keep all of its values in registers.)
+#[cfg_attr(target_arch = "aarch64", cold, inline(never))]
 pub(super) fn careful(t: &View, s: &mut Input, out: &mut Output) -> Result<bool, DecompressError> {
-    let b = s.peek();
-    let (bits, bytes) = step(t, b, s.end - s.pos, out.data, out.at, out.max)?;
-    s.pos += bits as u64;
-    out.at += bytes as usize;
-    Ok(bytes == 0)
+    let (result, done) = step(t, s.peek(), s.end - s.pos, out.data, out.at, out.max);
+    s.pos += done as u16 as u64;
+    out.at += (done >> 16) as usize;
+    result.map(|()| done >> 16 == 0)
 }
 
-/// Decodes the symbol at the lowest bit of `b`, which has `left` bits. Returns how many of them that has used, and the number of bytes of
-/// output, which is 0 if the block ends there.
-#[cold]
+/// Decodes the symbol at the lowest bit of `b`, which has `left` bits. The number says how many of them that has used, and from bit 16 on
+/// how many bytes of output there are: none if the block ends there. After an error, it is 0. (This way, both results are in registers.
+/// Like [`careful`], it is cold for the registers of `fast`.)
+#[cfg_attr(target_arch = "aarch64", cold)]
 #[inline(never)]
-fn step(t: &View, b: u64, left: u64, out: &mut [u8], at: usize, max: usize) -> Result<(u32, u32), DecompressError> {
+fn step(t: &View, b: u64, left: u64, out: &mut [u8], at: usize, max: usize) -> (Result<(), DecompressError>, u32) {
     let x = t.symbol(b);
     let is_literal = x.entry >> 6 & 3 == 1;
     let to = at + is_literal as usize;
     let bytes = is_literal as u32 + x.len;
-    if x.bits as u64 > left {
-        return Err(Truncated);
-    }
-    if x.len != 0 && (x.offset as usize).wrapping_sub(1) >= to {
-        return Err(BadData);
-    }
-    if at + bytes as usize > max {
-        return Err(NoSpace);
-    }
-    if is_literal {
-        *part_mut(out, at) = (x.entry >> 16) as u8;
-    }
-    copy_plain(out, to, x.offset as usize, x.len as usize);
-    Ok((x.bits, bytes))
+    let error = if x.bits as u64 > left {
+        Truncated
+    } else if x.len != 0 && (x.offset as usize).wrapping_sub(1) >= to {
+        BadData
+    } else if at + bytes as usize > max {
+        NoSpace
+    } else {
+        if is_literal {
+            *part_mut(out, at) = (x.entry >> 16) as u8;
+        }
+        copy_plain(out, to, x.offset as usize, x.len as usize);
+        return (Ok(()), x.bits | bytes << 16);
+    };
+    (Err(error), 0)
 }
 
 /// In a position in the input: the block has ended there.
@@ -235,7 +247,7 @@ fn fast_loop<C: Cpu>(cpu: C, t: &View, s: &mut Input, out: &mut Output) -> (u64,
     let rows = &t.small.codes.constants.rows;
     // In a static block, which of the next literals have to have 8 bits so that they come at once. In others, this is 0.
     let mut eights = t.small.codes.is_static as u64;
-    let Output { data: out, at, max } = out;
+    let Output { data: out, at, max, .. } = out;
     let (mut at, mut next) = (*at, (s.pos >> 3) as usize);
     let nothing = (s.pos, at);
     let Some(data) = all.get(..s.near) else { return nothing };
@@ -247,10 +259,15 @@ fn fast_loop<C: Cpu>(cpu: C, t: &View, s: &mut Input, out: &mut Output) -> (u64,
     let Some(mask) = litlen.len().checked_sub(1) else { return nothing };
     let look_up = |b: u64| litlen[b as usize & mask];
     let limit = limit.min(*max);
-    let Some(first) = all.get(next..).and_then(|d| d.first_chunk()) else { return nothing };
     // The low 6 bits of `left` say how many bits of `buf` are valid at least. `next` is the byte that the bits behind those
     // come from.
-    let mut buf = u64::from_le_bytes(*first) >> (s.pos & 7);
+    let mut buf = if cfg!(target_arch = "aarch64") {
+        // (A call would take registers from the loop.)
+        let Some(first) = load(all, next) else { return nothing };
+        first >> (s.pos & 7)
+    } else {
+        s.peek()
+    };
     let mut left = 56 - (s.pos & 7) as u32;
     next += 7;
 
@@ -362,14 +379,16 @@ fn fast_loop<C: Cpu>(cpu: C, t: &View, s: &mut Input, out: &mut Output) -> (u64,
                     }
                     (to, len) = (at, (e >> 24) as usize + MIN_MATCH + extra());
                 }
-                if offset.wrapping_sub(1) >= to {
+                let from = to.wrapping_sub(offset);
+                if from >= to {
                     break; // It isn't in the table, or is invalid.
                 }
                 if !C::LARGE {
                     cpu.copy(rows, out, to, offset, len);
-                } else if !C::REPEATS && len <= 16 {
-                    let part = cpu.repeat(rows, *chunk(out, to - offset), offset);
-                    *chunk_mut(out, to) = part;
+                } else if !C::REPEATS && len <= 16 && from <= limit {
+                    let part = cpu.repeat(rows, *out[from..].first_chunk().unwrap(), offset);
+                    let window: &mut [u8; ROUND] = out[at..].first_chunk_mut().unwrap();
+                    put(window, to - at, part);
                 } else {
                     // In data that repeats, the same match often follows again and again, unless there is a literal in front.
                     let (bits, one, mut rest) = (e.wrapping_add(o) & 63, len, d); // 2 to 40 bits
@@ -403,8 +422,11 @@ fn fast_loop<C: Cpu>(cpu: C, t: &View, s: &mut Input, out: &mut Output) -> (u64,
         // A literal, a match and an index can take 7 + 48 + 12 bits, more than there are. If there may not be enough for the index, the
         // symbol is left to `careful`.
         let most = (left & 63) as u64 - LITLEN_BITS as u64;
-        let Ok((bits, bytes @ 1..)) = step(t, buf, most, out, at, out.len()) else { break false };
-        (buf, left, at) = (buf >> (bits & 63), left.wrapping_sub(bits), at + bytes as usize);
+        let done = step(t, buf, most, out, at, out.len()).1;
+        if done >> 16 == 0 {
+            break false;
+        }
+        (buf, left, at) = (buf >> (done & 63), left.wrapping_sub(done), at + (done >> 16) as usize);
     };
     (position(next, left) | (ended as u64) << 63, at)
 }

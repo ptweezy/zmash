@@ -13,6 +13,8 @@ mod crc_x86;
     all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
 ))]
 mod keys;
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+pub(crate) use keys::tables;
 mod plain;
 #[cfg(test)]
 mod tests;
@@ -99,10 +101,16 @@ pub fn adler32(adler: u32, data: &[u8]) -> u32 {
             return first(adler, data, adler32);
         }
         if data.len() >= 16 {
-            if let Some(cpu) = Vnni::of(f) {
-                return adler_x86::adler_vnni(cpu, adler, data);
+            if data.len() > adler_x86::MOST {
+                return adler_x86::parts(adler, data);
             }
             if let Some(cpu) = Avx2::of(f) {
+                if data.len() <= 64 {
+                    return adler_x86::adler_to_64(cpu, adler, data, f);
+                }
+                if let Some(cpu) = Vnni::of(f) {
+                    return adler_x86::adler_vnni(cpu, adler, data);
+                }
                 return adler_x86::adler_avx2(cpu, adler, data);
             }
             if let Some(cpu) = Pclmul::of(f) {

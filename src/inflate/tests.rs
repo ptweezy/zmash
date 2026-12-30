@@ -21,6 +21,7 @@ mod harness {
 }
 
 use super::*;
+use crate::Compressor;
 use crate::deflate::tests::{Random, junk};
 use crate::mem::{Junk, spoil, zeroed};
 use rng::Rng;
@@ -30,7 +31,7 @@ use std::vec;
 impl Engine {
     /// Gets all memory that there can be, and puts junk into what earlier streams may have changed.
     pub(super) fn spoil(&mut self, junk: &mut Junk) {
-        let EngineParts { tables, pairs, lanes } = &mut self.parts;
+        let EngineParts { tables, pairs, less, lanes } = &mut self.parts;
         let small = Reused::get(tables).unwrap();
         spoil(small, junk);
         // These were made when they were needed for the first time.
@@ -39,6 +40,7 @@ impl Engine {
         let large = Reused::get(pairs).unwrap();
         spoil(large, junk);
         large.step_bits.spoil(junk);
+        spoil::<Less>(Reused::get(less).unwrap(), junk);
         spoil::<Lanes>(Reused::get(lanes).unwrap(), junk);
     }
 }
@@ -61,15 +63,108 @@ impl Decompressor {
 fn memory() {
     let small = size_of::<Few>() + size_of::<Small>();
     // Nobody gets this where there are no lanes, as on 32-bit CPUs.
-    let lanes = if lanes::are_for(&[0; 1 << 16]) { size_of::<Lanes>() } else { 0 };
-    let all = small + size_of::<Many>() + size_of::<Large>() + lanes;
-    std::println!("{small} and {all} bytes");
+    let lanes = if lanes::are_there() { size_of::<Lanes>() } else { 0 };
+    // This one is for small outputs and for the end of large ones, and only on x86-64.
+    let less = if lanes > 0 && !tables::HAS_X { size_of::<Less>() } else { 0 };
+    let all = small + size_of::<Large>() + lanes + less + size_of::<Many>();
+    std::println!("{small}, and {all} bytes");
     let most = match (cfg!(target_arch = "aarch64"), cfg!(target_vendor = "apple")) {
-        (true, true) => 590_000,
-        (true, false) => 470_000,
-        _ => 420_000,
+        (true, true) => 510_000,
+        (true, false) => 390_000,
+        _ => 400_000,
     };
     assert!(small <= 22_000 && all <= most);
+}
+
+/// The lanes need more memory than everything else: for records, and for a window if the output is too small for them. Nobody asks for that
+/// if a stream has no lanes.
+#[test]
+fn memory_for_lanes() {
+    let mut r = Rng::new(1);
+    // (Half of it are short matches, because ARM servers have no lanes for blocks with hardly any.)
+    let data: Vec<_> = (0..40_000).map(|i| if i % 16 < 8 { 1 } else { (r.below(256) & r.below(256)) as u8 }).collect();
+    let pack = |level| Compressor::new(level).unwrap().compress_to_vec(Format::Zlib, &data);
+    // Lanes would never fall into step where nearly all symbols have codes of the same length.
+    let lengths = [vec![7; 127], vec![8], vec![0; 128], vec![8]].concat();
+    let codes = stream::Codes::dynamic(stream::Code::new(lengths), stream::Code::new(vec![1, 1]));
+    let mut even = stream::Stream::new();
+    even.begin(true, 2);
+    even.header(&mut r, &codes);
+    (0..data.len()).for_each(|_| even.literal(&codes, r.below(128) as u8));
+    even.end(&codes);
+    even.finish();
+    let (mut short, codes) = (stream::Stream::new(), stream::Codes::fixed());
+    short.begin(true, 1);
+    short.literal(&codes, 7);
+    (0..700).for_each(|_| short.matched(&codes, stream::Match::new(10, 1)));
+    short.end(&codes);
+    short.finish();
+    for (format, stream, data, has_tables, has_lanes) in [
+        (Format::Zlib, pack(0), &data, false, false),
+        (Format::Raw, short.bytes, &short.out, false, false),
+        (Format::Raw, even.bytes, &even.out, true, false),
+        (Format::Zlib, pack(1), &data, true, lanes::are_there()),
+    ] {
+        let (mut d, mut out) = (Decompressor::new(), vec![0; data.len()]);
+        d.decompress(format, &stream, &mut out).unwrap();
+        assert!(out == *data);
+        let EngineParts { tables, less, lanes, .. } = &d.engine.parts;
+        let has_window = d.buffers.many.is_some();
+        assert_eq!((tables.is_some(), has_window), (has_tables, has_lanes));
+        assert_eq!(less.is_some() || lanes.is_some(), has_lanes);
+    }
+}
+
+/// Behind a stream with more than 1 KB, the next one is decoded at once, and not in two parts.
+#[test]
+fn short_streams_at_once() {
+    let mut r = Rng::new(2);
+    let words: Vec<Vec<u8>> =
+        (0..300).map(|_| (0..2 + r.below(8)).map(|_| b'a' + r.below(26) as u8).collect()).collect();
+    let mut text = Vec::new();
+    while text.len() < 3000 {
+        text.extend(&words[r.below(words.len()).min(r.below(words.len()))]);
+        text.push(b' ');
+    }
+    let packed = Compressor::new(6).unwrap().compress_to_vec(Format::Zlib, &text);
+    assert!((1025..1500).contains(&packed.len()), "{} bytes", packed.len());
+    let (mut d, mut out) = (StreamDecompressor::new(Format::Zlib), [0; 4096]);
+    for i in 0..3 {
+        d.reset(Format::Zlib);
+        let done = d.decompress(&packed, &mut out).unwrap();
+        assert!(done.status == Status::Done && done.read == packed.len() && out[..done.written] == text);
+        assert_eq!(d.last_part(), packed.len(), "stream {i}");
+    }
+}
+
+/// Only a raw stream can be nothing but a stored block.
+#[test]
+fn stored_block_without_header() {
+    let stream = [&[1, 20, 0, 235, 255][..], &[7; 20]].concat();
+    for (format, right) in [
+        (Format::Raw, Ok(Decompressed { read: 25, written: 20 })),
+        (Format::Zlib, Err(BadData)),
+        (Format::Gzip, Err(BadData)),
+    ] {
+        assert_eq!(Decompressor::new().decompress(format, &stream, &mut [0; 99]), right);
+    }
+}
+
+/// If a buffer is much larger than what comes out, nothing gets written far behind that. So the system doesn't have to find memory for the rest
+/// of a new one.
+#[test]
+#[cfg(not(miri))]
+fn large_buffers() {
+    let mut r = Rng::new(1);
+    // (Lanes need literals with codes of different lengths, and ARM servers also want some matches.)
+    let data: Vec<_> = (0..100_000).map(|i| if i % 16 < 8 { 1 } else { (r.below(256) & r.below(256)) as u8 }).collect();
+    let packed = Compressor::new(1).unwrap().compress_to_vec(Format::Raw, &data);
+    let (mut d, mut out) = (Decompressor::new(), vec![0xa5; 1 << 21]);
+    let done = d.decompress(Format::Raw, &packed, &mut out);
+    assert_eq!(done, Ok(Decompressed { read: packed.len(), written: data.len() }));
+    assert_eq!(d.engine.parts.lanes.is_some(), lanes::are_there(), "the records have memory of their own");
+    assert!(out[..data.len()] == data);
+    assert!(out[data.len() + 4096..].iter().all(|&byte| byte == 0xa5));
 }
 
 /// What a decompressor has done before doesn't change what it does next, whether the stream is right or wrong, and neither does what
@@ -80,16 +175,35 @@ fn old_memory() {
     let threads = if cfg!(miri) { 1 } else { 8 };
     std::thread::scope(|scope| {
         for first in 0..threads {
-            scope.spawn(move || old_memory_for((first..seeds).step_by(threads as usize)));
+            scope.spawn(move || old_memory_for((first..seeds).step_by(threads as usize), (5, 18)));
         }
     });
 }
 
-fn old_memory_for(seeds: impl Iterator<Item = u64>) {
+/// The same with outputs that are large enough for having the lanes' records behind them
+#[test]
+#[cfg(not(miri))]
+fn large_outputs() {
+    let num = std::env::var("SEEDS").map_or(96, |s| s.parse().unwrap());
+    let sizes = std::thread::scope(|scope| {
+        let threads: Vec<_> =
+            (0..8).map(|first| scope.spawn(move || old_memory_for((first..num).step_by(8), (20, 21)))).collect();
+        threads.into_iter().flat_map(|thread| thread.join().unwrap()).collect::<Vec<_>>()
+    });
+    let large = sizes.iter().filter(|&&(size, _)| size >= 1000 << 10).count();
+    assert!(4 * large >= sizes.len(), "only {large} of them are large");
+    // The records only go there if the input is long enough for so much output.
+    let full = sizes.iter().filter(|&&(size, stream)| size >= 1000 << 10 && size <= 32 * stream).count();
+    assert!(8 * full >= sizes.len(), "only {full} of them have so much input");
+}
+
+/// Returns the sizes of the outputs and of their streams. Most outputs have up to 2 to the power of a number from this range.
+fn old_memory_for(seeds: impl Iterator<Item = u64>, (from, to): (usize, usize)) -> Vec<(usize, usize)> {
+    let mut sizes = Vec::new();
     let (mut old, mut old_pieces) = (Decompressor::new(), StreamDecompressor::new(Format::Raw));
     for seed in seeds {
         let mut r = Rng::new(seed);
-        let most = if cfg!(miri) { 300 } else { 1 << r.range(5, 18) };
+        let most = if cfg!(miri) { 300 } else { 1 << r.range(from, to) };
         let s = match r.below(5) {
             0 => {
                 let mistake = r.pick(&random::MISTAKES);
@@ -100,6 +214,7 @@ fn old_memory_for(seeds: impl Iterator<Item = u64>) {
             _ => random::valid(&mut r, most),
         };
         let (mut stream, mut room) = (s.bytes, s.out.len());
+        sizes.push((room, stream.len()));
         match r.below(8) {
             0 if !stream.is_empty() => stream.truncate(r.below(stream.len())),
             1 if !stream.is_empty() => {
@@ -160,4 +275,5 @@ fn old_memory_for(seeds: impl Iterator<Item = u64>) {
             assert!(out[..written] == again[..written], "{what}, in pieces: another output");
         }
     }
+    sizes
 }

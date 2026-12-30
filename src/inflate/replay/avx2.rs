@@ -1,7 +1,6 @@
 //! The replay for AVX2, with groups of 16 records
 use super::groups::*;
 use super::*;
-use crate::cpu::hidden;
 use crate::mem::*;
 use core::arch::x86_64::*;
 
@@ -50,25 +49,20 @@ features! {
 
     /// Finds out what the records of a group do, whose output starts at `at`. Returns how many bytes that is.
     #[inline]
-    fn prepare(offset_x: &[u64; 256], e: &[u32; G], c: &[u32; G], at: u32, (l, special): &mut Group) -> u32 {
-        #[rustfmt::skip]
-        let second = _mm256_setr_epi8(
-            1, -1, -1, -1, 5, -1, -1, -1, 9, -1, -1, -1, 13, -1, -1, -1,
-            1, -1, -1, -1, 5, -1, -1, -1, 9, -1, -1, -1, 13, -1, -1, -1,
-        );
+    fn prepare(offset_x: &[u64; 256], e: &[Number; G], c: &[Number; G], at: u32, (l, special): &mut Group) -> u32 {
         #[rustfmt::skip]
         let not3 = _mm256_setr_epi8(
             0, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
             0, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         );
         // `offset_x` for both kinds of records: the one for matches, and the one that tells if there is another literal
-        let x = |i: usize| f64::from_bits(offset_x[c[i] as u8 as usize]);
+        let x = |i: usize| f64::from_bits(offset_x[c[i][0] as usize]);
         let four = |i: usize| _mm256_castpd_ps(_mm256_setr_pd(x(i), x(i + 1), x(i + 4), x(i + 5)));
         let (a0, a1, b0, b1) = (four(0), four(2), four(8), four(10));
         let first = |a, b| _mm256_castps_si256(_mm256_shuffle_ps::<0x88>(a, b));
         let other = |a, b| _mm256_castps_si256(_mm256_shuffle_ps::<0xdd>(a, b));
         let (x0, x1) = (first(a0, a1), first(b0, b1));
-        let third = high(other(a0, a1), other(b0, b1));
+        let third = low(other(a0, a1), other(b0, b1));
 
         let (e, c) = (e.as_chunks::<8>().0, c.as_chunks::<8>().0);
         let ((e0, e1), (c0, c1)) = ((load256(&e[0]), load256(&e[1])), (load256(&c[0]), load256(&c[1])));
@@ -76,23 +70,25 @@ features! {
 
         // The offsets (see `offset_x`)
         let extra = |c, x| {
-            let c = _mm256_sllv_epi32(c, _mm256_and_si256(x, _mm256_set1_epi32(0xff)));
-            _mm256_srlv_epi32(c, _mm256_shuffle_epi8(x, second))
+            let c = _mm256_sllv_epi32(c, _mm256_srli_epi32::<24>(x));
+            // (Shifts need no constant, which would take a register from the loop. The compiler makes one if both are for 32 bits.)
+            _mm256_srlv_epi32(c, _mm256_srli_epi32::<24>(_mm256_slli_epi16::<8>(x)))
         };
-        let offset = _mm256_add_epi16(low(extra(c0, x0), extra(c1, x1)), high(x0, x1));
+        let offset = _mm256_add_epi16(low(extra(c0, x0), extra(c1, x1)), low(x0, x1));
         // The number of literals and the length. For a long match, they are 3 and the length - 3,
         let ones = make(1);
         let no_offset = _mm256_and_si256(el, _mm256_slli_epi16::<{ NO_OFFSET.trailing_zeros() as i32 }>(ones));
-        let none = _mm256_cmpgt_epi16(no_offset, _mm256_setzero_si256());
-        let num = _mm256_and_si256(_mm256_srli_epi16::<6>(el), set(3));
+        let is_match = _mm256_cmpgt_epi16(ones, no_offset);
+        // (Shifts need no constant, which would take a register from the loop. The compiler makes one if both are for 16 bits.)
+        let num = _mm256_srli_epi16::<14>(_mm256_slli_epi32::<8>(el));
         let more = _mm256_srli_epi16::<8>(_mm256_and_si256(third, no_offset)); // another literal
-        let len = _mm256_andnot_si256(none, _mm256_srli_epi16::<8>(eh));
+        let len = _mm256_and_si256(is_match, _mm256_srli_epi16::<8>(eh));
         let size = _mm256_add_epi16(_mm256_add_epi16(num, len), more);
         // which now become 0 and the length.
         let literals = _mm256_add_epi16(_mm256_shuffle_epi8(not3, num), more);
         // Matches that the tables couldn't resolve
         let stuck = _mm256_srai_epi16::<15>(_mm256_slli_epi16::<2>(el));
-        let offset = _mm256_blendv_epi8(offset, _mm256_sub_epi16(high(c0, c1), set(0xffff)), stuck);
+        let offset = _mm256_blendv_epi8(offset, _mm256_add_epi16(high(c0, c1), ones), stuck);
 
         // The sums of records 0 to 7 and 8 to 15, both at the same time
         let s = _mm256_add_epi16(size, _mm256_bslli_epi128::<4>(size));
@@ -106,7 +102,7 @@ features! {
         let start = _mm256_add_epi16(s, _mm256_sub_epi16(_mm256_set1_epi16(at as i16), size));
         let to = _mm256_add_epi16(start, literals);
         // The match comes from the byte below this. 0 if there is no match, or if the offset is too large
-        let below = _mm256_andnot_si256(none, _mm256_subs_epu16(_mm256_sub_epi16(to, set(0xffff)), offset));
+        let below = _mm256_and_si256(is_match, _mm256_subs_epu16(_mm256_add_epi16(to, ones), offset));
         let from = _mm256_subs_epu16(below, ones);
 
         // Matches that are longer than what is copied, or that repeat what they have made themselves. The length is also more than
@@ -147,7 +143,8 @@ features! {
     #[inline]
     fn ends(w: &mut Window, l: &List<G>) -> Option<()> {
         let (to, len, offset, begin) = (load256(&l.to), load256(&l.len), load256(&l.offset), set(l.start[0] as u32));
-        let twice = _mm256_adds_epu16(offset, _mm256_and_si256(offset, make(!31)));
+        // Twice the offset from 32 on. (For both shifts with 16 bits, the compiler would make a constant.)
+        let twice = _mm256_adds_epu16(offset, _mm256_slli_epi32::<5>(_mm256_srli_epi16::<5>(offset)));
         let long = _mm256_cmpgt_epi16(len, _mm256_min_epu16(twice, make(64)));
         // Where the bytes to copy end. Something else has the offset 0, so that is behind the group's start.
         let end = _mm256_add_epi16(_mm256_sub_epi16(to, offset), len);
@@ -218,11 +215,29 @@ features! {
         one_by_one(rows, w, l, place, count, _mm256_testz_si256(longer, longer) != 0).unwrap_or(0)
     }
 
+    /// Whether an entry is [`OPEN`]
+    #[inline]
+    fn any_open(e: &[Number; G]) -> bool {
+        let e = e.as_chunks::<8>().0;
+        // The bit goes to the top, because a mask for it would take a register from the loop. (Without `hidden`, the compiler makes one.)
+        let all = _mm256_slli_epi32::<{ OPEN.leading_zeros() as i32 }>(_mm256_or_si256(load256(&e[0]), load256(&e[1])));
+        hidden(_mm256_movemask_ps(_mm256_castsi256_ps(all)) as u32) != 0
+    }
+
+    /// See [`complete`]. As a function of its own, this takes no registers from the loop.
+    #[cold]
+    #[inline(never)]
+    fn complete_group(t: &Large, records: &mut Records, i: usize) {
+        complete::<G>(t, records.group(i));
+    }
+
     /// See [`drive`]. The records of a group get copies of 16 bytes if no match among them is longer, or of 32, or else of 64. It doesn't
     /// matter what is in `lists`.
     #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
     fn work(
         t: &Large,
+        offset_x: &[u64; 256],
         rows: &Rows,
         lists: &mut [Group; 2],
         w: &mut Window,
@@ -238,34 +253,37 @@ features! {
             let is_last = i >= records.to;
             let mut size = 0;
             if !is_last {
-                let [e, c] = records.group(i);
-                if e.iter().fold(0, |all, e| all | e) & OPEN != 0 {
-                    complete(t, [e, c]);
+                let [e, _] = records.group(i);
+                if any_open(e) {
+                    complete_group(t, records, i);
                 }
-                size = prepare(&t.offset_x, e, c, end as u32, next) as usize;
+                let [e, c] = records.group(i);
+                size = prepare(offset_x, e, c, end as u32, next) as usize;
             }
             if i != first {
-                if end > limit {
-                    return true;
+                let mut done = 0;
+                if end <= limit {
+                    done = if now.1[0] == 0 {
+                        write::<16>(w, &now.0).unwrap_or(0)
+                    } else if now.1[1] == 0 {
+                        write::<32>(w, &now.0).unwrap_or(0)
+                    } else if ends(w, &now.0).is_some() {
+                        write_more(w, &now.0).unwrap_or(0)
+                    } else {
+                        special(rows, w, &now.0)
+                    };
                 }
-                let done = if now.1[0] == 0 {
-                    write::<16>(w, &now.0)
-                } else if now.1[1] == 0 {
-                    write::<32>(w, &now.0)
-                } else if ends(w, &now.0).is_some() {
-                    write_more(w, &now.0)
-                } else {
-                    Some(special(rows, w, &now.0))
-                };
-                let done = done.unwrap_or(0);
-                records.from = i + done - G;
                 if done != G {
-                    *at = now.0.start[place(done)] as usize;
-                    return false;
+                    records.from = i + done - G;
+                    if records.from != first {
+                        *at = now.0.start[place(done)] as usize;
+                    }
+                    return end > limit;
                 }
-                *at = end;
             }
             if is_last {
+                records.from = i;
+                *at = end;
                 return true;
             }
             (now, next) = (next, now);
@@ -278,5 +296,5 @@ features! {
 simd_fn! { Avx2 = "avx2,bmi1,bmi2,lzcnt,popcnt"; pub(super) fn replay(t: &Large, rows: &Rows, records: Records, out: &mut Output) -> usize {
     // (Clearing them only once, and both together, takes less code.)
     let lists = &mut [const { (List::NEW, [0; 2]) }; 2];
-    drive(records, out, |w, limit, records, at| work(t, rows, lists, w, limit, records, at))
+    drive(records, out, |w, limit, records, at| work(t, &t.offset_x, rows, lists, w, limit, records, at))
 } }

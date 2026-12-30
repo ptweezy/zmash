@@ -1,5 +1,4 @@
 //! The compressed data as a stream of bits
-use super::DecompressError::{self, Truncated};
 
 /// So many bytes can be read behind the end of an input. Whoever stops at the last of them has gone past the end.
 pub(super) const PAD: usize = 32;
@@ -30,6 +29,18 @@ pub(super) struct Input<'a> {
     /// A place in the output and in `data` to go back to from there: the last one where somebody has asked
     pub(super) before: (usize, u64),
 }
+
+/// What comes behind the input that the decoder gets
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Rest {
+    /// Nobody knows how much.
+    Unknown,
+    /// Not enough to be worth other tables
+    Short,
+    /// Nothing. Then the [`PAD`] bytes are zeros.
+    Nothing,
+}
+
 /// `next` is the byte of the input behind those that are in a buffer, of which `left` bits are left.
 #[inline(always)]
 pub(super) fn position(next: usize, left: u32) -> u64 {
@@ -44,10 +55,11 @@ pub(super) const ASKS: bool = cfg!(target_arch = "aarch64") && !crate::common::N
 
 impl<'a> Input<'a> {
     /// It starts at bit `pos`. The last [`PAD`] bytes don't belong to it.
-    pub(super) fn new(data: &'a [u8], pos: u64, more: bool) -> Input<'a> {
+    pub(super) fn new(data: &'a [u8], pos: u64, rest: Rest) -> Input<'a> {
         let len = data.len() - PAD;
         // The loops load 8 bytes at a time, and then only use bits from 7 of them.
-        Input { data, pos, end: 8 * len as u64, more, near: (len + 1).max(8), before: (0, 0) }
+        let near = if rest == Rest::Nothing && !ASKS { data.len() } else { (len + 1).max(8) };
+        Input { data, pos, end: 8 * len as u64, more: rest == Rest::Unknown, near, before: (0, 0) }
     }
 
     /// The 8 bytes at `next`, if they aren't all in front of the end, for a loop that has decoded up to `at` in the output. It goes on
@@ -66,19 +78,7 @@ impl<'a> Input<'a> {
     /// The whole bytes from the next bit on
     #[inline(never)]
     pub(super) fn bytes(&self) -> &'a [u8] {
-        self.data.get(self.pos.div_ceil(8) as usize..(self.end >> 3) as usize).unwrap_or_default()
-    }
-
-    /// Takes the next one to four of them, as the lowest bytes of a number.
-    #[inline(never)]
-    pub(super) fn take(&mut self, bytes: u32) -> Result<u32, DecompressError> {
-        let start = self.pos;
-        self.pos = start.next_multiple_of(8);
-        let all = self.peek() as u32;
-        let end = self.pos + 8 * bytes as u64;
-        let is_there = end <= self.end;
-        self.pos = if is_there { end } else { start };
-        if is_there { Ok(all & !0 >> (32 - 8 * bytes)) } else { Err(Truncated) }
+        self.data.get((self.pos + 7 >> 3) as usize..(self.end >> 3) as usize).unwrap_or_default()
     }
 
     /// The next 57 bits or more
@@ -88,9 +88,10 @@ impl<'a> Input<'a> {
     }
 }
 
+/// The 8 bytes of `data` from `next` on, if they are there
 #[inline(always)]
-fn load(data: &[u8], next: usize) -> Option<u64> {
-    data.get(next..)?.first_chunk().map(|bytes| u64::from_le_bytes(*bytes))
+pub(super) fn load(data: &[u8], next: usize) -> Option<u64> {
+    data.get(next..next.wrapping_add(8))?.first_chunk().map(|bytes| u64::from_le_bytes(*bytes))
 }
 
 /// The 57 bits or more of `data` from bit `pos` on

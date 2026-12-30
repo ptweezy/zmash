@@ -9,9 +9,10 @@
 //! 4. `last_hits` lists where these rows end, and `measure` compares the bytes on both sides, which gives whole matches.
 //! 5. `choose` finds the cheapest way through the chunk, from its last match to its first.
 //! 6. `walk` goes along that way, and makes the list of its matches.
-use super::super::block::{Matches, Segment};
+use super::super::batches::equal;
+use super::super::block::{Matches, Segment, Work};
 use super::super::lanes::*;
-use super::super::tokens::{List, list_len};
+use super::super::tokens::{Few, List};
 use crate::common::*;
 use crate::cpu::hidden;
 #[cfg(test)]
@@ -32,48 +33,79 @@ const FURTHER: usize = 1024;
 const HASH_BITS: u32 = 12;
 /// Room around the text, so that loads don't have to look out for its ends
 const BEFORE: usize = 8;
-const BEHIND: usize = 4096;
+const BEHIND: usize = 2 * LANES + 3;
 const TEXT: usize = 2 * LIMIT;
+/// The input, or the last part of a stream
 type Text = [u8; TEXT + BEHIND];
 
+zeroable! {
+    /// What the first message needs, however short it is: the finder for small inputs, what the encoder works with, and room for the
+    /// tokens. In one piece, this is large enough for the system's allocator to get fresh memory, in which only what somebody writes to
+    /// takes room. It would fill smaller pieces with zeros itself.
+    #[repr(C)]
+    pub(crate) struct First {
+        pub(in crate::deflate) small: Small,
+        /// The tokens of a segment with at most [`MOST`] new bytes
+        pub(in crate::deflate) list: List<Few>,
+        text: Text,
+    }
+}
+const _: () = assert!(size_of::<First>() > 128 << 10, "The usual allocator of Linux clears pieces of up to 128 KB.");
+zeroable! {
+    /// The finder with the memory for its [`Chunk`], which is that of the block encoder
+    #[repr(C)]
+    pub(crate) struct Small {
+        pub(in crate::deflate) finder: Finder,
+        pub(in crate::deflate) work: Work,
+    }
+}
 zeroable! {
     /// With the numbers in front, compilers need fewer bytes to get at them.
     #[repr(C)]
     pub(crate) struct Finder {
-        /// The length of `text`
+        /// The length of the text
         len: usize,
         /// Where the text begins in the table. Everything before it doesn't count any more, so it needn't be cleared.
         base: usize,
+        /// Where the last match of the `way` ends
+        at: usize,
         /// How many literals and matches the new bytes are with those of the `way`
         pub(in crate::deflate) tokens: usize,
-        /// The matches of the chunk in the order of their last hits: start, end, distance, and the number of the one that the way goes
-        /// on with
-        matches: [[u16; 4]; LIST],
         /// The matches of the way through the whole text, for the block encoder: start, end and distance
-        way: Matches<[u32; 3 * WAY]>,
+        pub(in crate::deflate) way: Matches<[u32; 3 * WAY]>,
         /// For each hash value the last key that had it, which is hash value << 16 | position since the table was cleared
         table: [u32; 1 << HASH_BITS],
-        /// The hash values of even and of odd positions
+    }
+}
+
+/// What each stage leaves to the next ones. The encoder doesn't need this memory yet.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct Chunk {
+    /// The matches of a chunk in the order of their last hits: start, end, distance, and the number of the one that the way goes on with
+    matches: [[u16; 4]; LIST],
+    /// The hash values of even and of odd positions
+    hashes: [[u16; LIST / 2]; 2],
+    /// How far back the last key with the same hash value was, or some number above all distances if there is none.
+    /// Each entry has two little-endian numbers, for two positions.
+    back: [[u8; 8]; LIST / 2],
+    /// The distances of hits, and 0 for everything else
+    hits: [u16; LIST + 32],
+    /// Where rows of hits end
+    last: [u16; LIST + 4],
+}
+plain_struct! {
+    Chunk {
+        matches: [[u16; 4]; LIST],
         hashes: [[u16; LIST / 2]; 2],
-        /// How far back the last key with the same hash value was, or some number above all distances if there is none.
-        /// Each entry has two little-endian numbers, for two positions.
         back: [[u8; 8]; LIST / 2],
-        /// The distances of hits, and 0 for everything else
-        hits: [u16; 2 * LIST],
-        /// The input, or the last part of a stream
-        text: Text,
-        /// Where rows of hits end
-        last: [u16; 2 * LIST],
-        /// For the tokens of a segment
-        list: List<[[u8; 4]; list_len(MOST)]>,
+        hits: [u16; LIST + 32],
+        last: [u16; LIST + 4],
     }
 }
 /// More than there can be, with the room that [`Matches`] need
 const WAY: usize = 1703;
 const _: () = assert!(WAY > MOST.div_ceil(3) + 2 * Matches::SLACK);
-/// With 64 bits, the arrays behind them are at multiples of 4096. 64-bit ARM takes one instruction for such an address, and two for most
-/// others. Those that a loop needs at the same time are apart in a cache with 2 ways of 16 KB.
-const _: () = assert!(size_of::<usize>() == 4 || core::mem::offset_of!(Finder, table).is_multiple_of(4096));
 
 /// For each mask of 4 bits, the numbers of those that are set, in 16 bits each, and on top how many there are
 const SET: [u64; 16] = {
@@ -93,9 +125,18 @@ const SET: [u64; 16] = {
 const END: usize = LIST - 1;
 
 #[cfg(test)]
+impl First {
+    pub(in crate::deflate) fn spoil(&mut self, junk: &mut Junk) {
+        self.small.finder.spoil(junk);
+        self.small.work.spoil(junk);
+        spoil(&mut self.list, junk);
+        spoil(&mut self.text, junk);
+    }
+}
+#[cfg(test)]
 impl Finder {
     /// Puts junk into all that an earlier stream may have changed. The table has keys of any texts before.
-    pub(in crate::deflate) fn spoil(&mut self, junk: &mut Junk) {
+    fn spoil(&mut self, junk: &mut Junk) {
         spoil(self, junk);
         self.len %= TEXT - BEFORE;
         self.base %= 0xffff - self.len;
@@ -108,78 +149,184 @@ impl Finder {
     }
 }
 
-impl Finder {
-    /// The matches of the last segment, and room for its tokens
-    #[inline(always)]
-    pub(in crate::deflate) fn matches(&mut self) -> (&Matches, &mut List) {
-        (&self.way, &mut self.list)
-    }
-
+impl First {
     /// Finds the matches of a segment with at most [`MOST`] new bytes, and a way through them. What was in front of it in the
     /// stream has to have gone through the same finder before, or the last [`LIMIT`] bytes of that. If the new bytes are `known`,
     /// they only have to get into the table, and there can be [`LIMIT`] of them.
     // 64-bit ARM has enough registers for it within its caller, where it takes fewer bytes.
     #[cfg_attr(not(target_arch = "aarch64"), inline(never))]
     pub(in crate::deflate) fn find(&mut self, segment: &Segment) {
+        let First { small, text, .. } = self;
+        let finder = &mut small.finder;
         let (new, whole) = (segment.input.get(segment.from..).unwrap_or_default(), segment.from == 0);
-        let mut from = if whole { 0 } else { self.len };
+        let mut from = if whole { 0 } else { finder.len };
         // With exactly as many, the end would be marked at the start: the places are numbers below TEXT.
         if from + new.len() >= TEXT - BEFORE {
             from = KEEP;
-            self.text.copy_within((self.len - from) % TEXT.., 0);
+            text.copy_within((finder.len - from) % TEXT.., 0);
         }
-        self.base += self.len - from + whole as usize; // There can also be something at the position behind the end.
-        self.len = from + new.len();
-        if let Some(to) = self.text[(BEFORE + from) % TEXT..].get_mut(..new.len()) {
+        finder.base += finder.len - from + whole as usize; // There can also be something at the position behind the end.
+        finder.len = from + new.len();
+        if let Some(to) = text[(BEFORE + from) % TEXT..].get_mut(..new.len()) {
             to.copy_from_slice(new);
         }
         // What gets compared beyond the ends of the text should differ soon. Zeros often wouldn't.
-        *self.text.first_chunk_mut().unwrap() = [0x7f; 8];
-        *self.text[(BEFORE + self.len) % TEXT..].first_chunk_mut().unwrap() = [0x7f; 8];
-        if self.base + self.len >= 0xffff {
+        *text.first_chunk_mut().unwrap() = [0x7f; 8];
+        *text[(BEFORE + finder.len) % TEXT..].first_chunk_mut().unwrap() = [0x7f; 8];
+        if finder.base + finder.len >= 0xffff {
             // Entries that are 0 have to look like those from before the text.
-            let less = self.base as u32 - 1;
-            for key in &mut self.table {
+            let less = finder.base as u32 - 1;
+            for key in &mut finder.table {
                 no_unrolling();
                 *key = pick(*key & 0xffff > less, key.wrapping_sub(less), 0);
             }
-            self.base = 1;
+            finder.base = 1;
         }
-        (self.way.base, self.way.count, self.tokens) = (segment.from - from, 0, new.len());
+        (finder.way.base, finder.way.count, finder.tokens, finder.at) = (segment.from - from, 0, new.len(), from);
         // The hash values of the last two positions before weren't complete.
-        let (mut at, mut next) = (from, from.saturating_sub(2));
-        while next < self.len {
-            let size = CHUNK.min(self.len - next);
-            self.look_up(next, size);
-            // If the compiler knew that this is always the same, it would write the loop twice.
-            if !hidden(segment.known) {
-                let count = self.measure(from, size, next);
-                at = self.choose(count, at);
-            }
+        let mut next = from.saturating_sub(2);
+        while next < small.finder.len {
+            let size = CHUNK.min(small.finder.len - next);
+            small.chunk(text, from, next, size, segment.known);
             next += size;
         }
     }
+}
 
-    // The next three do all the work. If they were part of the loop above, compilers would load the vectors that never change for
-    // all of them, and again after each call.
-
-    /// Fills `hits` for a chunk, and puts it into the table.
+impl Small {
+    /// Does all the work for a chunk. If this were part of the loop above, compilers would load the vectors that never change in front of
+    /// it, and again after each call.
     #[inline(never)]
-    fn look_up(&mut self, from: usize, size: usize) {
-        prof!(hash, self.hash(from, size));
-        prof!(lookup, self.lookup(from, size));
-        prof!(hits, self.hits(from, size));
+    fn chunk(&mut self, text: &Text, from: usize, next: usize, size: usize, known: bool) {
+        self.look_up(text, next, size);
+        if !known {
+            let count = self.measure(text, from, size, next);
+            self.choose(count);
+        }
     }
 
+    /// Fills `hits` for a chunk, and puts it into the table.
+    #[inline(always)]
+    fn look_up(&mut self, text: &Text, from: usize, size: usize) {
+        let (finder, chunk): (_, &mut Chunk) = (&mut self.finder, self.work.before());
+        prof!(hash, chunk.hash(text, from, size));
+        prof!(lookup, chunk.lookup(&mut finder.table, finder.base + from, size));
+        prof!(hits, chunk.hits(from, size));
+    }
+
+    /// Fills `matches` with those around the last hits of the rows, and returns how many there are.
+    ///
+    /// This compares all bytes, also those of the hit. So whatever the hash table says, a match is always a real one. Only what is
+    /// behind `from` counts.
+    #[inline(always)]
+    fn measure(&mut self, text: &Text, from: usize, size: usize, first: usize) -> usize {
+        let chunk: &mut Chunk = self.work.before();
+        let count = prof!(last, chunk.last_hits(size));
+        prof!(measure, {
+            // The distance of the last long match, where it starts, and where it ends
+            let mut long = (0, 0, 0);
+            // This is 0. x86 CPUs guess that a value to load doesn't come from a store whose place they don't know yet. Here it often does,
+            // and starting again takes long. So they get to know this number, and with it the place, after those of the stores.
+            let mut number = if cfg!(target_arch = "x86_64") { hidden(count).wrapping_sub(count) } else { 0 };
+            while let Some([to_start, to_end, to_offset, _]) = chunk.matches[..count % LIST].get_mut(number) {
+                let hit = chunk.last[number] as usize % LIST;
+                number += 1;
+                let offset = chunk.hits[hit];
+                let here = first + hit;
+                // The 8 bytes on both sides of a position
+                let around = |at: usize| -> &[[u8; 8]; 2] {
+                    text[at.wrapping_add(BEFORE - 8) % TEXT..].as_chunks().0.first_chunk().unwrap()
+                };
+                let (now, old) = (around(here), around(here.wrapping_sub(offset as usize)));
+                let differs = |i: usize| u64::from_le_bytes(now[i]) ^ u64::from_le_bytes(old[i]);
+                let (before, after) = (differs(0), differs(1));
+                let (before, after) = if unlikely((before == 0) | (after == 0)) {
+                    // In a text that repeats itself, it is often the same match as before.
+                    if offset != long.0 || here >= long.2 {
+                        let (before, after) = long_match(text, here, offset as usize);
+                        long = (offset, here.wrapping_sub(before), here + after);
+                    }
+                    (here.wrapping_sub(long.1), long.2 - here)
+                } else {
+                    (before.leading_zeros() as usize / 8, after.trailing_zeros() as usize / 8)
+                };
+                // There is nothing in front of the text or behind it, and nothing to do in front of `from`. In another order,
+                // compilers would make branches of this.
+                let start = (here as isize - before as isize).max((offset as usize).max(from) as isize);
+                let end = (here + after).min(self.finder.len);
+                (*to_start, *to_end, *to_offset) = (start as u16, end as u16, offset);
+            }
+        });
+        count
+    }
+
+    /// Finds the way through the first `count` matches that saves the most bits, and goes along it.
+    ///
+    /// This is as if each literal took 8 bits, and each match about what static codes need: 12 bits and the extra ones of the
+    /// offset. Those of the length hardly matter.
+    ///
+    /// The way from each match on is the best one of three: that from the next match on, and the two that were the best before that one.
+    /// If a way begins before the match ends, then its first match gets shorter, and that many literals are lost.
+    #[inline(always)]
+    fn choose(&mut self, count: usize) {
+        let (finder, chunk): (_, &mut Chunk) = (&mut self.finder, self.work.before());
+        // For each of them: how many bits it saves compared to literals alone, and the same plus what those cost up to its start. Both
+        // are multiples of LIST, plus the number of its first match. At first, that's nothing, wherever a match ends.
+        const ONE: i32 = LIST as i32;
+        let (mut new, mut new_sum) = (END as i32, i32::MAX);
+        let (mut a, mut a_sum, mut b, mut b_sum) = (new, new_sum, new, new_sum);
+        let matches = &mut chunk.matches;
+        prof!(choose, {
+            for (number, [start, end, offset, next]) in matches[..count % LIST].iter_mut().enumerate().rev() {
+                let number = number as u16; // With 64 bits, x86 needs a long constant to count.
+                let (begin, finish) = (8 * ONE * *start as i32, 8 * ONE * *end as i32);
+                let cost = ONE * (11 + ((*offset as u32).wrapping_sub(1) | 2).ilog2() as i32);
+                let gain = |saved: i32, sum: i32| saved.min(sum - finish);
+                // Each step has to wait for the last one, so what depends on that comes last.
+                let best = gain(a, a_sum).max(gain(b, b_sum)).max(gain(new, new_sum));
+                *next = best as u16; // Its lowest bits are the number.
+                // The number doesn't matter. With it, this would be a maximum, and compilers would make a branch of that, which
+                // nobody can predict.
+                let better = new > a | (ONE - 1);
+                (b, b_sum) = (pick(better, a, b), pick(better, a_sum, b_sum));
+                (a, a_sum) = (pick(better, new, a), pick(better, new_sum, a_sum));
+                new_sum = (best & -ONE) + (finish - cost + number as i32);
+                new = new_sum - begin;
+            }
+        });
+        prof!(walk, {
+            let (mut number, mut found) = (new.max(a) as usize % LIST, finder.way.count);
+            let (mut tokens, mut at) = (finder.tokens, finder.at);
+            let mut lists = finder.way.parts::<WAY>();
+            while number != END {
+                let [start, end, offset, next] = matches[number];
+                let (start, end) = ((start as usize).max(at), end as usize);
+                let real = end >= start + MIN_MATCH;
+                // Matches that have become too short only get overwritten.
+                for (list, value) in lists.iter_mut().zip([start, end, offset as usize]) {
+                    if let Some(to) = list.get_mut(found + 1) {
+                        *to = value as u32;
+                    }
+                }
+                found += real as usize;
+                tokens -= pick(real, end.wrapping_sub(start + 1), 0);
+                at = pick(real, end, at);
+                number = next as usize % LIST;
+            }
+            (finder.way.count, finder.tokens, finder.at) = (found, tokens, at);
+        });
+    }
+}
+
+impl Chunk {
     /// Hashes the 3 bytes at each position.
     #[inline(always)]
-    fn hash(&mut self, from: usize, size: usize) {
+    fn hash(&mut self, text: &Text, from: usize, size: usize) {
         let [even, odd] = &mut self.hashes;
         let hashes = even.as_chunks_mut::<LANES>().0.iter_mut().zip(odd.as_chunks_mut::<LANES>().0);
         for (row, (even, odd)) in hashes.enumerate().take(size.div_ceil(2 * LANES)) {
             no_unrolling();
-            let text: &[u8; 2 * LANES + 3] =
-                self.text[(BEFORE + from + 2 * LANES * row) % TEXT..].first_chunk().unwrap();
+            let text: &[u8; 2 * LANES + 3] = text[(BEFORE + from + 2 * LANES * row) % TEXT..].first_chunk().unwrap();
             let pairs = |at: usize| Lanes(each(|l| load16(text, at + 2 * l) as i16));
             let hash = |a: Lanes, b: Lanes| {
                 let b = b.and(Lanes::all(0xff));
@@ -191,8 +338,8 @@ impl Finder {
     }
 
     #[inline(always)]
-    fn lookup(&mut self, from: usize, size: usize) {
-        let (table, mut at) = (&mut self.table, (self.base + from) as u32);
+    fn lookup(&mut self, table: &mut [u32; 1 << HASH_BITS], at: usize, size: usize) {
+        let mut at = at as u32;
         let hashes = self.hashes[0].iter().zip(&self.hashes[1]);
         // From the shift, compilers see that this isn't more than half of a chunk.
         for ((&even, &odd), back) in hashes.zip(&mut self.back).take((size + 1) >> 1) {
@@ -228,7 +375,7 @@ impl Finder {
     /// their 3 bytes leave no gap.
     #[inline(always)]
     fn last_hits(&mut self, size: usize) -> usize {
-        let Finder { hits, last, .. } = self;
+        let Chunk { hits, last, .. } = self;
         // Those that begin 1 to 3 bytes behind the others. If the compiler knew how far that is, it would load them all together, and
         // take the vectors apart.
         let one = hidden(1) % 4;
@@ -254,104 +401,6 @@ impl Finder {
         }
         count
     }
-
-    /// Fills `matches` with those around the last hits of the rows, and returns how many there are.
-    ///
-    /// This compares all bytes, also those of the hit. So whatever the hash table says, a match is always a real one. Only what is
-    /// behind `from` counts.
-    #[inline(never)]
-    fn measure(&mut self, from: usize, size: usize, chunk: usize) -> usize {
-        let count = prof!(last, self.last_hits(size));
-        prof!(measure, {
-            // The distance of the last long match, where it starts, and where it ends
-            let mut long = (0, 0, 0);
-            for ([to_start, to_end, to_offset, _], &hit) in self.matches[..count % LIST].iter_mut().zip(&self.last) {
-                let hit = hit as usize % LIST;
-                let offset = self.hits[hit];
-                let here = chunk + hit;
-                // The 8 bytes on both sides of a position
-                let around = |at: usize| -> &[[u8; 8]; 2] {
-                    self.text[at.wrapping_add(BEFORE - 8) % TEXT..].as_chunks().0.first_chunk().unwrap()
-                };
-                let (now, old) = (around(here), around(here.wrapping_sub(offset as usize)));
-                let differs = |i: usize| u64::from_le_bytes(now[i]) ^ u64::from_le_bytes(old[i]);
-                let (before, after) = (differs(0), differs(1));
-                let (before, after) = if unlikely((before == 0) | (after == 0)) {
-                    // In a text that repeats itself, it is often the same match as before.
-                    if offset != long.0 || here >= long.2 {
-                        let (before, after) = long_match(&self.text, here, offset as usize);
-                        long = (offset, here.wrapping_sub(before), here + after);
-                    }
-                    (here.wrapping_sub(long.1), long.2 - here)
-                } else {
-                    (before.leading_zeros() as usize / 8, after.trailing_zeros() as usize / 8)
-                };
-                // There is nothing in front of the text or behind it, and nothing to do in front of `from`. In another order,
-                // compilers would make branches of this.
-                let start = (here as isize - before as isize).max((offset as usize).max(from) as isize);
-                let end = (here + after).min(self.len);
-                (*to_start, *to_end, *to_offset) = (start as u16, end as u16, offset);
-            }
-        });
-        count
-    }
-
-    /// Finds the way through the first `count` matches that saves the most bits, and goes along it, `at` being the end of the last
-    /// chunk's way. Returns the new end.
-    ///
-    /// This is as if each literal took 8 bits, and each match about what static codes need: 12 bits and the extra ones of the
-    /// offset. Those of the length hardly matter.
-    ///
-    /// The way from each match on is the best one of three: that from the next match on, and the two that were the best before that one.
-    /// If a way begins before the match ends, then its first match gets shorter, and that many literals are lost.
-    // 64-bit ARM has enough registers for it within its caller, where it takes fewer bytes.
-    #[cfg_attr(not(target_arch = "aarch64"), inline(never))]
-    fn choose(&mut self, count: usize, mut at: usize) -> usize {
-        // For each of them: how many bits it saves compared to literals alone, and the same plus what those cost up to its start. Both
-        // are multiples of LIST, plus the number of its first match. At first, that's nothing, wherever a match ends.
-        const ONE: i32 = LIST as i32;
-        let (mut new, mut new_sum) = (END as i32, i32::MAX);
-        let (mut a, mut a_sum, mut b, mut b_sum) = (new, new_sum, new, new_sum);
-        prof!(choose, {
-            for (number, [start, end, offset, next]) in self.matches[..count % LIST].iter_mut().enumerate().rev() {
-                let number = number as u16; // With 64 bits, x86 needs a long constant to count.
-                let (begin, finish) = (8 * ONE * *start as i32, 8 * ONE * *end as i32);
-                let cost = ONE * (11 + ((*offset as u32).wrapping_sub(1) | 2).ilog2() as i32);
-                let gain = |saved: i32, sum: i32| saved.min(sum - finish);
-                // Each step has to wait for the last one, so what depends on that comes last.
-                let best = gain(a, a_sum).max(gain(b, b_sum)).max(gain(new, new_sum));
-                *next = best as u16; // Its lowest bits are the number.
-                // The number doesn't matter. With it, this would be a maximum, and compilers would make a branch of that, which
-                // nobody can predict.
-                let better = new > a | (ONE - 1);
-                (b, b_sum) = (pick(better, a, b), pick(better, a_sum, b_sum));
-                (a, a_sum) = (pick(better, new, a), pick(better, new_sum, a_sum));
-                new_sum = (best & -ONE) + (finish - cost + number as i32);
-                new = new_sum - begin;
-            }
-        });
-        prof!(walk, {
-            let (mut number, mut found, mut tokens) = (new.max(a) as usize % LIST, self.way.count, self.tokens);
-            let mut lists = self.way.parts::<WAY>();
-            while number != END {
-                let [start, end, offset, next] = self.matches[number];
-                let (start, end) = ((start as usize).max(at), end as usize);
-                let real = end >= start + MIN_MATCH;
-                // Matches that have become too short only get overwritten.
-                for (list, value) in lists.iter_mut().zip([start, end, offset as usize]) {
-                    if let Some(to) = list.get_mut(found + 1) {
-                        *to = value as u32;
-                    }
-                }
-                found += real as usize;
-                tokens -= pick(real, end.wrapping_sub(start + 1), 0);
-                at = pick(real, end, at);
-                number = next as usize % LIST;
-            }
-            (self.way.count, self.tokens) = (found, tokens);
-        });
-        at
-    }
 }
 
 /// 8 bytes of the text from a position on, or those in front of it with the position minus 8. What is outside of the text doesn't
@@ -367,23 +416,16 @@ fn load(text: &Text, at: usize) -> u64 {
 fn long_match(text: &Text, at: usize, offset: usize) -> (usize, usize) {
     // Longer matches often have several rows of hits, because some of their bytes also stand at a nearer place. So the last hit
     // can be far from the end.
-    (same(text, at.wrapping_sub(8), offset, LIST, -8), same(text, at, offset, FURTHER, 8))
-}
-
-/// How many bytes from a position on are the same as `offset` earlier. It takes 8 at a time, in steps of 8, or of -8 to go back.
-/// After `most` it stops, or a little later.
-#[inline(never)]
-fn same(text: &Text, mut at: usize, offset: usize, most: usize, step: isize) -> usize {
-    let (mut n, back) = (0, (step >> 8) as i64 as u64);
-    loop {
+    let mut back = 8;
+    let before = loop {
         no_unrolling();
+        let at = at.wrapping_sub(back);
         let differs = load(text, at) ^ load(text, at.wrapping_sub(offset));
-        // The bytes in the order in which they come
-        let differs = differs ^ (differs ^ differs.swap_bytes()) & back;
-        n += differs.trailing_zeros() as usize / 8;
-        at = at.wrapping_add_signed(step);
-        if differs != 0 || n >= most {
-            return n;
+        if differs != 0 || back >= LIST {
+            break back - 8 + differs.leading_zeros() as usize / 8;
         }
-    }
+        back += 8;
+    };
+    let at = BEFORE + at;
+    (before, equal(text, at + FURTHER, at, offset))
 }

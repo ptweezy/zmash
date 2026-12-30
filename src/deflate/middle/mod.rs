@@ -34,13 +34,15 @@ mod tests;
 mod ways;
 
 use super::NoSpace;
-use super::block::{BLOCK_MAX, Lengths, Matches, Segment, Stream};
+use super::block::{Lengths, Matches, Segment, Stream};
 use super::repeats::Repeats;
 use super::tables::*;
 use crate::common::*;
+use core::hint::select_unpredictable as pick;
 use find::Found;
+pub(crate) use find::More;
 use long::Longs;
-pub(crate) use passes::{LARGE, Passes, compress as passes};
+pub(crate) use passes::{LARGE, Nine, compress as passes};
 use path::Path;
 use price::Prices;
 pub(crate) use simd::Cpu;
@@ -52,6 +54,9 @@ const ROWS: usize = 256;
 const CHUNK: usize = LANES * ROWS;
 /// The encoder gets the matches of so many bytes at a time. Then there are new prices.
 const PART: usize = 2 * CHUNK;
+/// A piece with a long match ends here at the latest, so it's always smaller than [`BLOCK_MAX`](super::block::BLOCK_MAX). A match of 1 MB is
+/// only one piece, whose parts all have the same length but the last one.
+const LONGEST: usize = 4096 * MAX_MATCH;
 /// If the last match goes on for so many bytes, they aren't searched.
 const REPEAT: usize = 1024;
 /// The input is copied to a window that starts again after this many bytes, so that a position fits in 16 bits.
@@ -110,8 +115,6 @@ zeroable! {
         chunk: Chunk,
         prices: Prices,
         path: Path,
-        /// What there is to know about the match at each position of the chunk: see [`PRICE`](price::PRICE)
-        matches: find::List<u8>,
         longs: Longs,
         lists: Lists,
         found: Found,
@@ -126,7 +129,7 @@ impl Lists {
     fn offset_at(&mut self, end: usize) -> usize {
         let last = self.count % LIST;
         let [_, ends, offsets] = self.parts::<LIST>();
-        if last > 0 && ends[last] as usize == end { offsets[last] as usize } else { 0 }
+        pick((last > 0) & (ends[last] as usize == end), offsets[last] as usize, 0)
     }
 
     /// The last match, which ends at `start`, goes on to `end`. If it was in another part, this makes a new one.
@@ -173,13 +176,14 @@ zeroable! {
 impl Chunk {
     /// The next one if so many bytes are left, which is at least one
     fn new(from: usize, position: usize, left: usize) -> Chunk {
+        debug_assert!(left > 0);
         Chunk { from, position, size: left.min(CHUNK).min(WINDOW - position % WINDOW) }
     }
 
-    /// Where the last segment ends that is used
+    /// Where the last segment ends that is used. There is at least one, and at most [`CHUNK`]: this way, the compiler knows it, too.
     #[inline(always)]
     fn end(&self) -> usize {
-        self.size.next_multiple_of(ROWS)
+        (self.size.wrapping_sub(1) % CHUNK | (ROWS - 1)) + 1
     }
 }
 
@@ -206,8 +210,15 @@ impl Middle {
         crate::mem::seen_as(&mut self.found.tables)
     }
 
-    #[inline(never)]
-    pub(crate) fn compress(&mut self, cpu: Cpu, effort: &Effort, stream: &mut Stream) -> Result<(), NoSpace> {
+    #[cfg_attr(target_arch = "aarch64", inline(never))] // Which one is smaller depends on the CPU.
+    #[cfg_attr(not(target_arch = "aarch64"), inline(always))]
+    pub(crate) fn compress(
+        &mut self,
+        cpu: Cpu,
+        effort: &Effort,
+        mut more: Option<&mut More>,
+        stream: &mut Stream,
+    ) -> Result<(), NoSpace> {
         let Segment { input, mut from, closed, known, .. } = stream.segment;
         if from == 0 {
             self.found.start(&effort[3], if closed { input.len() } else { usize::MAX });
@@ -215,24 +226,23 @@ impl Middle {
             // Tables of numbers have cheap literals like texts, but many matches of 3 bytes, and only look-ups can tell. So where the
             // data begins or changes, these are for both kinds, unless it begins with bytes from 9 to 127 like a text: there, they
             // would take up to 30% longer. Behind a dictionary, short matches are worth it in short texts, too.
-            let first = u64::from_ne_bytes(*input.first_chunk().unwrap_or(&[0; 8]));
+            let first = input.first_chunk().map_or(0, |bytes| u64::from_ne_bytes(*bytes));
             let number = (first | first.wrapping_sub(0x0909_0909_0909_0909)) & 0x8080_8080_8080_8080 != 0;
             self.prices.effort = 1;
             self.prices.update(stream, number | known);
             self.goes_on = 0;
         }
-        if known {
-            self.goes_on = 0;
-        }
-        (stream.learns, stream.price) = (true, 500); // The time for a block matters less here.
+        // With a branch, there would be two copies of what comes next.
+        self.goes_on = pick(known, 0, self.goes_on);
+        stream.learns = true;
         self.lists.count = 0;
         // There's nothing in front of the first bytes of a stream to compare. So they aren't part of any chunk.
         let mut next = from.max(find::FRONT).min(input.len());
         // How far the matches go, which can be behind the last chunk's end. What is known needs none. Positions in front of
         // `useful` don't have to get into the tables.
-        let (mut at, mut useful) = (if known { input.len() } else { next }, 0);
+        let (mut at, mut useful) = (pick(known, input.len(), next), 0);
         loop {
-            let same = self.repeated(&input[..input.len().min(from + BLOCK_MAX - CHUNK)], at);
+            let same = self.repeated(input, from + LONGEST, at);
             if same > 0 {
                 self.lists.go_on(at - from, at + same - from, self.goes_on);
                 at += same;
@@ -243,7 +253,7 @@ impl Middle {
                 let rounds = &effort[(self.prices.effort as usize).min(2)];
                 let left = input.len() - next;
                 self.chunk = Chunk::new(next, stream.segment.base + next, left);
-                self.found.chunk(cpu, rounds, input, &self.chunk, useful);
+                self.found.chunk(cpu, more.as_deref_mut(), rounds, input, &self.chunk, useful);
                 next += self.chunk.size;
                 if at < next {
                     prof!(ends, long::find(cpu, self, left));
@@ -266,13 +276,13 @@ impl Middle {
         }
     }
 
-    /// For how many bytes the last match goes on from `at` to the end of this input, or 0 if they aren't worth it to leave out
-    /// the search
-    fn repeated(&self, input: &[u8], at: usize) -> usize {
-        if self.goes_on == 0 || self.goes_on > at || at > input.len() {
+    /// For how many bytes the last match goes on from `at`, but at most up to `limit`, or 0 if they aren't worth it to leave out the
+    /// search
+    fn repeated(&self, input: &[u8], limit: usize, at: usize) -> usize {
+        if self.goes_on.wrapping_sub(1) >= at {
             return 0;
         }
-        let same = super::batches::equal(input, input.len(), at, self.goes_on);
+        let same = super::batches::equal(input, limit, at, self.goes_on);
         if same < REPEAT { 0 } else { same }
     }
 }

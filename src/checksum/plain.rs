@@ -93,12 +93,11 @@ pub(super) fn crc_small(mut s: u32, data: &[u8]) -> u32 {
 /// Continues a CRC. It is a function of its own, so that a call of another way from the same place doesn't need a stack frame.
 #[inline(never)]
 pub(super) fn crc(crc: u32, data: &[u8]) -> u32 {
-    let s = !crc;
-    !match data.len() {
+    match data.len() {
         // `fold` needs one word more than it keeps.
-        0..48 => words(s, data),
-        1024.. if !RARE => far::<{ if VECTORS { 16 } else { WORD_BYTES } }>(s, data),
-        _ => fold(s, data),
+        0..48 => !words(!crc, data),
+        1024.. if !RARE => !far::<{ if VECTORS { 16 } else { WORD_BYTES } }>(!crc, data),
+        _ => fold(crc, data),
     }
 }
 
@@ -116,15 +115,15 @@ fn carry(w5: u64, w4: u64, w3: u64, w2: u64) -> u64 {
         ^ w4 << 44 ^ w5 >> 20 // 300
 }
 
-/// Moves all bits of the message but its last five words (and the bytes after them) forward with [`carry`], so that only
-/// those are left for the tables.
+/// Continues a CRC. This moves all bits of the message but its last five words (and the bytes after them) forward with [`carry`], so
+/// that only those are left for the tables.
 #[inline(never)]
-fn fold(s: u32, data: &[u8]) -> u32 {
+fn fold(crc: u32, data: &[u8]) -> u32 {
     let (message, rest) = data.as_chunks::<8>();
     let keep = message.len().saturating_sub(5);
     // The last five folded words, oldest first. The state goes into the first word of the message.
     let [mut a, mut b, mut c, mut d, mut e] = [0; 5];
-    let mut first = s as u64;
+    let mut first = !crc as u64;
     let mut out = [[0; 8]; 5];
     for (i, x) in message.iter().enumerate() {
         let next = u64::from_le_bytes(*x) ^ first ^ carry(a, b, c, d);
@@ -139,7 +138,7 @@ fn fold(s: u32, data: &[u8]) -> u32 {
         };
         [a, b, c, d, e] = [b, c, d, e, carries];
     }
-    words(words(0, out.as_flattened()), rest)
+    !words(words(0, out.as_flattened()), rest)
 }
 
 /// The distances of `carry`. The same with x^8 for x is a multiple of P as well, for whole bytes.
@@ -172,7 +171,7 @@ const BLOCK: usize = 1024;
 #[inline(never)]
 pub(super) fn far<const N: usize>(s: u32, data: &[u8]) -> u32 {
     let (message, rest) = data.as_chunks::<N>();
-    let Some(count) = message.len().checked_sub(KEEP / N) else { return fold(s, data) };
+    let Some(count) = message.len().checked_sub(KEEP / N) else { return !fold(!s, data) };
     let (folded, kept) = message.split_at(count);
     let mut h = [0u8; KEEP + BLOCK];
     // The state goes into the first word of the message, which is the only one that takes these bytes.
@@ -198,7 +197,7 @@ pub(super) fn far<const N: usize>(s: u32, data: &[u8]) -> u32 {
         *o = next(&h, p, x);
         h[p..][..N].fill(0);
     }
-    words(fold(0, &out), rest)
+    words(!fold(!0, &out), rest)
 }
 
 /// The modulus of Adler-32

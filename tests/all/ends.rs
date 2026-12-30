@@ -357,7 +357,7 @@ fn rows_of_empty_blocks() {
         few_variants(t);
         let r = &mut t.rng;
         let mut s = Stream::new();
-        let output = r.pick(&[0, 0, 1, 2048, 2049, 33_000]);
+        let output = r.pick(&[0, 0, 1, 3769, 3770, 33_000]);
         front(r, &mut s, output.min(100), output);
         let count = r.skewed(3000) + 1;
         empty_blocks(r, &mut s, count, true);

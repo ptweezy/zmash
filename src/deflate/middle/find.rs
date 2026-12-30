@@ -1,7 +1,9 @@
 //! Candidates for matches: where the same bytes were last, and how many of them are the same
+use super::path::Rows;
 use super::simd::*;
 use super::*;
 use crate::cpu::hidden;
+use crate::mem::seen_as;
 
 /// Each hash value can be an index.
 const ENTRIES: usize = 1 << 16;
@@ -25,17 +27,18 @@ zeroable! {
     /// are never spread over two lines of the cache.
     #[repr(C, align(64))]
     pub(super) struct Found {
-        /// Where the same bytes were last
-        last: Fours,
-        /// Which of the bytes there are the same, from [`FRONT`] bytes in front of the position on
-        equal: Fours,
-        /// The hash values for even and for odd positions, two bytes each, and those of long strings
-        hash: [[Bytes; 2]; 2],
-        /// How many of its bytes are the same, up to 8
-        pub(super) len: List<u8>,
-        /// Which bytes in front of the position are the same, too: the highest bit is for the nearest one. If there is no match,
-        /// it's 0.
-        pub(super) front: List<u8>,
+        /// The ways through the chunk. Until they are looked for, the search has its [`Hashes`] here, and the stage for long matches its
+        /// [`Places`]. Once they are found, it's where the matches on the best one are.
+        pub(super) rows: Rows,
+        /// Three bytes about each position:
+        ///
+        /// 1. How many bytes of its match are the same, up to 8. From [`price`] on, the price of the offset is there, too: see
+        ///    [`PRICE`](price::PRICE).
+        /// 2. Which bytes in front of the position are the same, too: the highest bit is for the nearest one. If there is no match, it's 0.
+        ///    Once the best steps are known, this has the codes of those that are on the way, or 0.
+        /// 3. Whether a run of positions begins there that have the same candidate, which could be a long match. From [`price`] on, it's
+        ///    the loss of the literal, compared to the best step.
+        pub(super) bytes: [List<u8>; 3],
         /// The offset of the longest match of each position - 1. Behind a whole chunk, there always is a 0.
         pub(super) offset: List<u16>,
         /// The bytes of the window begin at [`FRONT`]. In front of them are its last ones once more, and behind them its
@@ -43,37 +46,101 @@ zeroable! {
         pub(super) window: Window,
         /// Where in the window the same bytes were last, for each hash value. Each round has its own table.
         pub(super) tables: Tables,
-        /// So many entries of each table are enough for this stream, as a power of 2, or 0 for a round that there never is.
-        bits: Rounds,
     }
 }
 
 zeroable! {
+    /// What the look-ups for a piece need
+    #[repr(C, align(64))]
+    #[derive(Clone, Copy)]
+    struct Hashes {
+        /// Where the same bytes were last
+        last: Fours,
+        /// Which of the bytes there are the same, from [`FRONT`] bytes in front of the position on
+        equal: Fours,
+        /// The hash values for even and for odd positions, two bytes each, and those of long strings
+        hash: [[Bytes; 2]; 2],
+    }
+}
+plain_struct! { Hashes { last: Fours, equal: Fours, hash: [[Bytes; 2]; 2] } }
+
+zeroable! {
+    /// The tables of the first two rounds, and in front of them a small one for a third round at the levels that have no [`More`]. No index
+    /// needs a check, because the entries behind a small table seem to belong to it, too.
     #[repr(C, align(8))]
     #[derive(Clone, Copy)]
     pub(super) struct Tables {
-        all: [[u16; ENTRIES]; 4],
+        few: [u16; ENTRIES / 8],
+        all: [[u16; ENTRIES]; 2],
+        /// The entries of each table, as a power of 2, and how many are enough for this stream
+        bits: Rounds,
+        most: u32,
+        /// The same for tables that still have what was there before this stream, and 0 for the others
+        old: Rounds,
+        _end: u32,
     }
 }
-plain_struct! { Tables { all: [[u16; ENTRIES]; 4] } }
+plain_struct! { Tables { few: [u16; ENTRIES / 8], all: [[u16; ENTRIES]; 2], bits: Rounds, most: u32, old: Rounds, _end: u32 } }
+
+impl Tables {
+    /// How many entries of its table a round uses, as a power of 2
+    #[inline(always)]
+    fn bits(&self, number: usize) -> u32 {
+        (self.bits[number % 4] as u32).min(self.most)
+    }
+}
+
+zeroable! {
+    /// The other tables of levels 7 and 8: that of the third round, and in front of it one with half of the entries for the fourth
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub(crate) struct More {
+        all: [u16; ENTRIES / 2 * 3],
+    }
+}
+plain_struct! { More { all: [u16; ENTRIES / 2 * 3] } }
+
+/// The table of a round. The first time in a stream, this fills it.
+#[inline(never)]
+fn table<'a>(tables: &'a mut Tables, more: Option<&'a mut More>, number: usize) -> &'a mut [u16; ENTRIES] {
+    let old = core::mem::take(&mut tables.old[number % 4]) as u32;
+    let bits = old.min(tables.most);
+    // Behind these are the tables of other rounds.
+    debug_assert!(bits <= if more.is_some() { [16, 16, 16, 15] } else { [16, 16, 13, 0] }[number]);
+    let table = if number < 2 {
+        &mut tables.all[number]
+    } else if let Some(more) = more {
+        more.all[(number + 1) % 2 * (ENTRIES / 2)..].first_chunk_mut().unwrap()
+    } else {
+        seen_as(tables)
+    };
+    if bits > 0 {
+        // 2 to the power of `bits`: this way, the compiler knows that there are so many.
+        table[..ENTRIES.wrapping_shr(16u32.wrapping_sub(bits))].fill(NOTHING);
+    }
+    table
+}
 
 impl Found {
-    /// Before the first chunk of a stream with so many bytes. The tables have 2 to the power of `bits` entries, or fewer for a short one.
+    /// Before the first chunk of a stream with so many bytes. The tables have 2 to the power of `bits` entries. A short stream uses fewer.
+    #[inline(always)]
     pub(super) fn start(&mut self, bits: &Rounds, len: usize) {
-        // The compiler doesn't have to know that there are only four.
-        for number in 0..hidden(4) {
-            no_unrolling();
-            let bits = bits[number % 4].min(len.max(128).ilog2() as u8 + 1);
-            self.bits[number % 4] = bits;
-            if bits > 0 {
-                self.tables.all[number % 4][..(1 << bits).min(ENTRIES)].fill(NOTHING);
-            }
-        }
+        let Tables { bits: all_bits, most, old, .. } = &mut self.tables;
+        (*all_bits, *most, *old) = (*bits, len.max(128).ilog2() + 1, *bits);
     }
 
     /// Finds candidates for the next chunk of the input. If it's all in front of `useful`, it only gets into the window.
-    #[inline(never)]
-    pub(super) fn chunk(&mut self, cpu: Cpu, rounds: &Rounds, input: &[u8], chunk: &Chunk, useful: usize) {
+    // 64-bit ARM has enough registers for it within its caller, where it takes fewer bytes.
+    #[cfg_attr(not(target_arch = "aarch64"), inline(never))]
+    pub(super) fn chunk(
+        &mut self,
+        cpu: Cpu,
+        mut more: Option<&mut More>,
+        rounds: &Rounds,
+        input: &[u8],
+        chunk: &Chunk,
+        useful: usize,
+    ) {
         let from = chunk.from;
         // The bytes in front of it are read, too, and those behind it.
         let first = chunk.position % WINDOW;
@@ -82,12 +149,13 @@ impl Found {
         let end = first + bytes.len();
         set_bytes(crate::common::part_mut(&mut self.window, end..end + ROWS + 64), 0);
         crate::common::part_mut(&mut self.window, first..end).copy_from_slice(bytes);
-        // Bytes can be read across the window's end, wherever they begin.
-        if first < AHEAD {
-            self.window.copy_within(FRONT..FRONT + AHEAD, FRONT + WINDOW);
-        }
-        if first + CHUNK + AHEAD > WINDOW {
-            self.window.copy_within(WINDOW..WINDOW + FRONT + AHEAD, 0);
+        // Bytes can be read across the window's end, wherever they begin. At its start and from there on, it has the same ones.
+        let is_start = first < AHEAD;
+        if is_start || first + CHUNK + AHEAD > WINDOW {
+            let (start, end) = self.window.split_at_mut(WINDOW);
+            let [start, end] = [start, end].map(|part| part.first_chunk_mut::<{ FRONT + AHEAD }>().unwrap());
+            let (from, to) = if is_start { (start, end) } else { (end, start) };
+            *to = *from;
         }
         if from + chunk.size <= useful {
             return;
@@ -102,8 +170,10 @@ impl Found {
                     break;
                 }
                 let long = used == LONG_STRING;
-                prof!(hash, hashes(cpu, self, at, count, used, self.bits[number]));
-                prof!(look_up, look_up(cpu, self, number, long, at, count));
+                prof!(hash, hashes(cpu, self, at, count, used, self.tables.bits(number)));
+                let Found { rows, window, tables, .. } = &mut *self;
+                let table = table(tables, more.as_deref_mut(), number);
+                prof!(look_up, look_up(cpu, rows, window, table, long, at, count));
                 prof!(offsets, matches(cpu, self, number > 0, long, at, to, count));
             }
         }
@@ -131,13 +201,14 @@ const STEP: usize = 3;
 simd! {
     /// Where in a table the 3 to 7 bytes at each position belong: the highest bits of a sum of products. If there are 7, one of
     /// them doesn't count. For long strings, the same comes out of three hash values that the last round had.
-    fn hashes(cpu, found: &mut Found, first: usize, count: usize, used: u8, bits: u8) {
-        let Found { window, hash: [short, long], .. } = found;
-        let [a, b, c] = [0x7a35, 0xb2ad, if used > 4 { 0x91e7 } else { 0 }].map(|x| cpu.all_16(x));
+    fn hashes(cpu, found: &mut Found, first: usize, count: usize, used: u8, bits: u32) {
+        let Found { window, rows, .. } = found;
+        let Hashes { hash: [short, long], .. } = seen_as(rows);
+        let [a, b, c] = [0x7a35, 0xb2ad, if used > 4 { 0x91e7 } else { 0 }].map(|x| cpu.known_16(x));
         let is_long = used == LONG_STRING;
         let (second, third) = if is_long { (2 * STEP, 4 * STEP) } else { (used as usize / 4 + 1, (used as usize).wrapping_sub(2) % 8) };
-        for i in 0..hidden(2) {
-            let odd = i % 2;
+        let mut odd = 1;
+        loop {
             let bytes = window[FRONT + first % WINDOW + odd..].first_chunk().unwrap();
             let (from, to): (&Bytes, _) = if is_long { (&short[odd], &mut long[odd]) } else { (bytes, &mut short[odd]) };
             // Long strings need a few more.
@@ -146,8 +217,13 @@ simd! {
                 let word = |n: usize| cpu.load_bytes(from, at + n);
                 let sum = cpu.add_16(cpu.times_16(word(0), a), cpu.times_16(word(second), b));
                 let sum = cpu.add_16(sum, cpu.times_16(word(third), c));
-                cpu.store_bytes(to, at, cpu.shifted_16(sum, 16 - bits as u32));
+                cpu.store_bytes(to, at, cpu.shifted_16(sum, 16 - bits));
             }
+            // If the compiler knew that there are two rounds, it could write both down.
+            if hidden(odd) == 0 {
+                break;
+            }
+            odd = 0;
         }
     }
 }
@@ -172,11 +248,10 @@ fn four([a, b, c, d]: [u16; 4]) -> u64 {
 
 simd! {
     /// Finds where in the window each hash value was last, and compares the bytes. The table remembers the last position.
-    fn look_up(cpu, found: &mut Found, number: usize, long: bool, first: usize, count: usize) {
-        let Found { window, tables, hash, last, equal, .. } = found;
-        let (window, bytes) = (&*window, window[first % WINDOW..].first_chunk().unwrap());
+    fn look_up(cpu, rows: &mut Rows, window: &Window, table: &mut [u16; ENTRIES], long: bool, first: usize, count: usize) {
+        let Hashes { last, equal, hash } = seen_as(rows);
+        let bytes = window[first % WINDOW..].first_chunk().unwrap();
         let hash = &hash[long as usize];
-        let table: &mut [u16; ENTRIES] = tables.all[number % 4].first_chunk_mut().unwrap();
         for i in 0..count.div_ceil(4).min(PIECE / 4) {
             let at = (first + 4 * i) as u16;
             macro_rules! take {
@@ -197,10 +272,11 @@ simd! {
     /// Takes the candidate that a round has found for each position of a piece. If others are `known`, it has to be longer, but
     /// if nobody has seen where they end, that of a `long` string is the better one.
     fn matches(cpu, found: &mut Found, known: bool, long: bool, first: usize, to: usize, count: usize) {
-        let Found { last, equal, offset: offsets, len: lens, front: fronts, .. } = found;
+        let Found { rows, offset: offsets, bytes: [lens, fronts, _], .. } = found;
+        let Hashes { last, equal, .. } = seen_as(rows);
         // The positions - 1 make offsets - 1.
         let mut at = cpu.add_16(cpu.all_16((first as u16).wrapping_sub(1)), cpu.numbers());
-        let (half, two, long) = (cpu.all_16(S::N as u16 / 2), cpu.all(MIN_MATCH as u8 - 1), cpu.all(long as u8));
+        let (half, two, long) = (cpu.known_16(S::N as u16 / 2), cpu.known(MIN_MATCH as u8 - 1), cpu.all(long as u8));
         for i in every(S::N, count) {
             let (position, equal) = (cpu.fours(last, i), cpu.fours(equal, i));
             let mut offset = position;

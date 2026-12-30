@@ -63,11 +63,12 @@ fn noise(r: &mut Random, size: usize) -> Vec<u8> {
 impl FastAvx2 {
     /// Puts junk into all that an earlier stream may have changed.
     pub(crate) fn spoil(&mut self, junk: &mut Junk) {
-        let FastAvx2 { table, used, lists, space } = self;
+        let FastAvx2 { table, lists, space } = self;
+        let used = lists.used;
         spoil(lists, junk);
         space.spoil(junk);
-        lists.start[..AHEAD].fill(0);
-        old_positions(table, used, POSITION_BITS, ROUND, junk);
+        lists.used = used; // It belongs to the table.
+        old_positions(table, &mut lists.used, POSITION_BITS, ROUND, junk);
     }
 }
 

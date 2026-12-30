@@ -17,6 +17,7 @@ use super::batches::{self, Batch, Found, POSITION_BITS, ROOM, ROUND, Space, Tabl
 use super::block::Stream;
 use crate::common::*;
 use crate::cpu::Neon;
+use crate::mem;
 
 mod neon;
 #[cfg(test)]
@@ -48,7 +49,10 @@ const ROWS: usize = 8;
 const HITS: usize = 1 << 14;
 const _: () = assert!((BATCH + 8).next_multiple_of(ROWS * LANES) <= HITS);
 /// Room for so many hits, and for those that fill the lanes
-type List<T> = [T; HITS + ROWS * LANES];
+type List<T> = [T; 2 * ROOM - AHEAD];
+const _: () = assert!(HITS + ROWS * LANES <= 2 * ROOM - AHEAD);
+/// So many entries of each list come before the first hit: the first match in it has to stay as it is.
+const AHEAD: usize = 8;
 
 /// Each part of the first pass is so many rounds behind the one before. So what one of them stores is in the cache when the next one
 /// loads it: no CPU has to put it together from several stores that aren't done yet.
@@ -67,12 +71,18 @@ struct Slots {
     old: [[u32; 4]; 2],
 }
 
-/// The hits of a batch. All places in here are less by [`BACK`] than those in the window.
+/// The hits of a batch. All places in here are less by [`BACK`] than those in the window. They have the memory of the matches, which take
+/// their place in the last pass.
+#[repr(C)]
+#[derive(Clone, Copy)]
 struct Hits {
+    first: [u16; AHEAD],
     /// The first place of the hit's slot
     here: List<u16>,
+    second: [u16; AHEAD],
     /// The same, less by the offset
     there: List<u16>,
+    third: [u16; AHEAD],
     /// What the second pass finds out, in two bytes, where the bytes that got compared have the numbers from 0 to 31:
     ///
     /// - how many bytes in front of number 16 are in the match, up to 15, plus 16 times the distance from the hit before, in
@@ -88,6 +98,11 @@ const FAR: usize = 15;
 /// than one of the units of the cost gets lost.
 const CHEAPER: u8 = 13;
 
+#[inline(always)]
+fn hits(found: &mut Found) -> &mut Hits {
+    mem::seen_as(&mut found.lists)
+}
+
 /// What the third pass finds out. The first row is for the first hit of each lane, and so on.
 struct Rows {
     /// Until then, that's where the pass puts the two bytes of each hit.
@@ -100,25 +115,16 @@ struct Rows {
 /// for the third
 type Row = [[u8; LANES]; 2];
 
-/// The hits of a batch that were chosen, and more about them
-struct Chosen {
-    here: [u16; CHOSEN],
-    there: [u16; CHOSEN],
-    reach: [[u8; 2]; CHOSEN],
-    /// The last place in the match, as in the window
-    end: [u16; CHOSEN],
-    /// The numbers of those that go on behind the bytes that were compared
-    long: [u16; CHOSEN],
-}
+/// So many hits get chosen, or fewer.
+///
 /// Each one has at least 3 bytes that those before it in its lane don't have. In tables of numbers, it can also be 2, but not twice in a
 /// row. So this is more than enough.
 const CHOSEN: usize = (1 << 13) + 8;
 const _: () = assert!((BATCH + LANES * 32) * 2 / 5 + LANES + 16 < CHOSEN);
 
 zeroable! { @check Slots { hash: [u64; 2], new: [[u32; 4]; 2], old: [[u32; 4]; 2] } }
-zeroable! { @check Hits { here: List<u16>, there: List<u16>, reach: List<[u8; 2]> } }
+plain_struct! { Hits { first: [u16; AHEAD], here: List<u16>, second: [u16; AHEAD], there: List<u16>, third: [u16; AHEAD], reach: List<[u8; 2]> } }
 zeroable! { @check Rows { both: [Row; HITS / LANES + ROWS], taken: [[u8; LANES]; HITS / LANES / 8] } }
-zeroable! { @check Chosen { here: [u16; CHOSEN], there: [u16; CHOSEN], reach: [[u8; 2]; CHOSEN], end: [u16; CHOSEN], long: [u16; CHOSEN] } }
 zeroable! {
     /// What the passes work with, apart from the table
     #[repr(C)]
@@ -126,8 +132,6 @@ zeroable! {
         /// The last one is for rounds that don't exist.
         slots: [Slots; 2 * DELAY + 1],
         rows: Rows,
-        hits: Hits,
-        chosen: Chosen,
     }
 }
 zeroable! {
@@ -138,7 +142,7 @@ zeroable! {
         /// Where in the table the last segment has ended, see [`batches::shift`]
         used: u64,
         work: Work,
-        space: Space,
+        pub(super) space: Space,
     }
 }
 
@@ -152,14 +156,14 @@ impl FastArm {
         batches::compress(step, stream, space, &mut |b, found, _| {
             let to = b.limit.min(b.from + BATCH);
             let step = b.step as usize;
-            let count = prof!(find, find(step, b, shift.wrapping_add(b.base as u32), to, table, work));
+            let count = prof!(find, find(step, b, shift.wrapping_add(b.base as u32), to, table, work, hits(found)));
             count!(rounds, (to - b.from).div_ceil(8 * step));
             count!(hits, count);
             if count != 0 && !known {
-                prof!(compare, compare(b, count, &mut work.hits));
-                let n = fill(count, &mut work.hits);
+                prof!(compare, compare(b, count, hits(found)));
+                let n = fill(count, hits(found));
                 count!(segments, n);
-                prof!(choose, choose(b, n, work));
+                prof!(choose, choose(b, n, work, hits(found)));
                 prof!(trace, trace(n, work));
                 prof!(collect, collect(b, to, n, count, work, found));
             }
@@ -169,16 +173,16 @@ impl FastArm {
 }
 
 #[inline(always)]
-fn find(step: usize, b: &Batch, base: u32, to: usize, table: &mut Table, work: &mut Work) -> usize {
-    neon::find(Neon::get(), step, b, base, to, table, work)
+fn find(step: usize, b: &Batch, base: u32, to: usize, table: &mut Table, work: &mut Work, hits: &mut Hits) -> usize {
+    neon::find(Neon::get(), step, b, base, to, table, work, hits)
 }
 #[inline(never)]
 fn compare(b: &Batch, count: usize, hits: &mut Hits) {
     neon::compare(Neon::get(), b, count, hits)
 }
 #[inline(never)]
-fn choose(b: &Batch, n: usize, work: &mut Work) {
-    neon::choose(Neon::get(), b, &work.hits, n, &mut work.rows)
+fn choose(b: &Batch, n: usize, work: &mut Work, hits: &Hits) {
+    neon::choose(Neon::get(), b, hits, n, &mut work.rows)
 }
 #[inline(never)]
 fn trace(n: usize, work: &mut Work) {

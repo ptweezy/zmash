@@ -26,7 +26,7 @@ pub(super) fn replay(t: &Large, mut records: Records, out: &mut Output) -> usize
 impl Records<'_> {
     /// The parts of all of them
     #[inline(always)]
-    pub(super) fn parts(&mut self) -> [&mut [u32]; PARTS] {
+    pub(super) fn parts(&mut self) -> [&mut [Number]; PARTS] {
         let mut parts = self.all[self.from..].chunks_mut(STRIDE);
         core::array::from_fn(|_| &mut parts.next().unwrap()[..self.to - self.from])
     }
@@ -43,7 +43,7 @@ fn easy(t: &Large, records: &mut Records, w: &mut [u8], at: &mut usize) -> usize
     let records = records.parts().map(|part| &part[..n]); // Now the compiler knows that all have this length.
     let mut i = 0;
     while i < n {
-        let record = [records[0][i], records[1][i], records[PARTS - 1][i]];
+        let record = [records[0][i], records[1][i], records[PARTS - 1][i]].map(u32::from_ne_bytes);
         let [e, rest, x] = [record[0], record[1], x_of(t, record)];
         let offset = offset(x, rest);
         let is_match = (e >> 8 & 1).wrapping_sub(1); // all bits, or none
@@ -58,8 +58,8 @@ fn easy(t: &Large, records: &mut Records, w: &mut [u8], at: &mut usize) -> usize
             break;
         }
         // Behind the literals, there may be another one, or something that gets overwritten.
-        let text = e >> 16 | (x >> 16 & 0xff) << (8 * num);
-        num += x >> 24 & !is_match & 1;
+        let text = e >> 16 | (base_of(x) & 0xff) << (8 * num);
+        num += base_of(x) >> 8 & !is_match & 1;
         let (start, to) = (pos as usize, (pos + num) as usize);
         // where the match comes from; 0 without one
         let from = ((pos + num).wrapping_sub(offset) & is_match) as usize;
@@ -96,7 +96,7 @@ fn copy(w: &mut [u8], to: usize, from: usize) -> Option<()> {
 fn one(t: &Large, records: &mut Records, out: &mut [u8], at: &mut usize) -> bool {
     let mut group = records.parts().map(|part| part.first_chunk_mut::<1>().unwrap());
     complete(t, group.each_mut().map(|part| &mut **part));
-    let record = [group[0][0], group[1][0], group[PARTS - 1][0]];
+    let record = [group[0][0], group[1][0], group[PARTS - 1][0]].map(u32::from_ne_bytes);
     let [e, rest, x] = [record[0], record[1], x_of(t, record)];
     if e & END_OF_BLOCK == END_OF_BLOCK {
         return false;
@@ -104,8 +104,8 @@ fn one(t: &Large, records: &mut Records, out: &mut [u8], at: &mut usize) -> bool
     let (mut num, mut len, mut offset) = ((e >> 6 & 3) as usize, (e >> 24) as usize, offset(x, rest) as usize);
     let mut text = (e >> 16).to_le_bytes();
     if e & NO_OFFSET != 0 {
-        text[num] = (x >> 16) as u8;
-        (num, len) = (num + (x >> 24 & 1) as usize, 0);
+        text[num] = base_of(x) as u8;
+        (num, len) = (num + (base_of(x) >> 8 & 1) as usize, 0);
     } else if num == 3 {
         (num, len) = (0, len + MIN_MATCH);
         if e & LONG != 0 {
@@ -129,12 +129,18 @@ fn one(t: &Large, records: &mut Records, out: &mut [u8], at: &mut usize) -> bool
     true
 }
 
+/// The base of the offset in x (see [`offset_x`]). For a literal, bits 0–7 are the next one if bit 8 is set.
+#[inline(always)]
+pub(super) fn base_of(x: u32) -> u32 {
+    if HAS_X { x >> 16 } else { x & 0xffff }
+}
+
 /// The offset that x and the input `rest` stand for
 #[inline(always)]
 fn offset(x: u32, rest: u32) -> u32 {
     // The left shift is by 32 - the bits in front of the offset's end, and the right one by 32 - the extra bits, which may be 0.
-    let (left, right) = if HAS_X { (x.wrapping_neg(), !(x >> 8)) } else { (x, (x >> 8).wrapping_sub(1)) };
-    (rest << (left & 31) >> 1 >> (right & 31)) + (x >> 16)
+    let (left, right) = if HAS_X { (x.wrapping_neg(), !(x >> 8)) } else { (x >> 24, (x >> 16).wrapping_sub(1)) };
+    (rest << (left & 31) >> 1 >> (right & 31)) + base_of(x)
 }
 
 /// What [`offset_x`] says about the offset of a record, or about another literal

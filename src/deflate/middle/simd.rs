@@ -115,18 +115,22 @@ macro_rules! simd {
 
 zeroable! {
     /// Where some bytes of a list are
+    #[repr(C)]
+    #[derive(Clone, Copy)]
     pub(super) struct Places {
         /// A bit for each byte
         masks: [u64; CHUNK / 64],
         pub(super) list: List<u16>,
     }
 }
+plain_struct! { Places { masks: [u64; CHUNK / 64], list: List<u16> } }
 
 simd! {
-    /// Lists where the bytes in front of `end` are that aren't 0, and returns how many there are. `end` is a multiple of 64. It's
-    /// fastest if there are seldom more than `few` in 64 of them.
+    /// Lists where the bytes in front of `end` are that aren't 0, and returns how many there are. `end` is a multiple of 64, but not 0.
+    /// It's fastest if there are seldom more than `few` in 64 of them.
     pub(super) fn places(cpu, bytes: &List<u8>, end: usize, few: usize, to: &mut Places) -> usize {
-        let masks = &mut to.masks[..end.min(CHUNK) / 64];
+        debug_assert!(end > 0 && end.is_multiple_of(64));
+        let masks = &mut to.masks[..(end.min(CHUNK) / 64).max(1)];
         // All masks are there before the CPU guesses how many bits each one has. Then a wrong guess takes less time.
         for (i, mask) in masks.iter_mut().enumerate() {
             let zeros = core::array::from_fn(|part| cpu.equal(cpu.load(bytes, i * 64 + part * S::N % 64), cpu.all(0)));
@@ -171,6 +175,16 @@ pub(super) trait Simd: Copy + Into<Cpu> {
     fn set_row(self, to: &mut Row, part: usize, v: Self::V);
     fn all(self, x: u8) -> Self::V;
     fn all_16(self, x: u16) -> Self::V;
+    /// `all` for a number that the compiler knows. In a loop without a free register, `all` is better.
+    #[inline(always)]
+    fn known(self, x: u8) -> Self::V {
+        self.all(x)
+    }
+    /// `all_16` for a number that the compiler knows
+    #[inline(always)]
+    fn known_16(self, x: u16) -> Self::V {
+        self.all_16(x)
+    }
     /// 0, 1, 2 and so on, with 16 bits each
     fn numbers(self) -> Self::V;
     /// N bytes from `at` on, which is less than 2 * [`PIECE`]
@@ -185,6 +199,11 @@ pub(super) trait Simd: Copy + Into<Cpu> {
     fn unless(self, mask: Self::V, x: Self::V) -> Self::V;
     /// `a` where the mask is 255, and `b` where it's 0
     fn choose(self, mask: Self::V, a: Self::V, b: Self::V) -> Self::V;
+    /// `a` where the mask is 255 or the highest bit of `x` isn't set, and `b` elsewhere
+    #[inline(always)]
+    fn choose_unless(self, mask: Self::V, x: Self::V, a: Self::V, b: Self::V) -> Self::V {
+        self.choose(self.or(mask, self.equal(self.negative(x), self.all(0))), a, b)
+    }
     fn max(self, a: Self::V, b: Self::V) -> Self::V;
     /// A table of 16 bytes for the next function
     fn table(self, x: &[u8; 16]) -> Self::V;
@@ -208,8 +227,8 @@ pub(super) trait Simd: Copy + Into<Cpu> {
     fn shifted_16(self, x: Self::V, by: u32) -> Self::V;
     /// 32 times each byte, which is less than 8
     fn times_32(self, x: Self::V) -> Self::V;
-    /// The upper 3 bits of each byte as a number
-    fn top_3(self, x: Self::V) -> Self::V;
+    /// The upper 3 bits of each byte as a number. All bytes of `others` have the other bits, for CPUs that can't shift bytes.
+    fn top_3(self, x: Self::V, others: Self::V) -> Self::V;
     /// 255 where the highest bit is set, and 0 elsewhere
     fn negative(self, x: Self::V) -> Self::V;
     /// `x` where `by` is less than 2^15, and 0 elsewhere
@@ -227,8 +246,13 @@ pub(super) trait Simd: Copy + Into<Cpu> {
     fn twice(self, x: Self::V) -> [Self::V; 2];
     /// How many ones each byte has from its lowest bit on, up to the first zero
     fn low_ones(self, x: Self::V) -> Self::V;
-    /// The symbols of N offsets, which are given minus 1
-    fn symbols(self, offsets: [Self::V; 2]) -> Self::V;
+    /// The symbols of N offsets, which are given minus 1, with the [`numbers_for_symbols`](Simd::numbers_for_symbols)
+    fn symbols(self, offsets: [Self::V; 2], numbers: [Self::V; 3]) -> Self::V;
+    /// What `symbols` needs, for all calls in a loop
+    #[inline(always)]
+    fn numbers_for_symbols(self) -> [Self::V; 3] {
+        [self.known_16(1 << 15), self.known_16(286), self.known(31)]
+    }
     /// Replaces each number below 32 by the table's entry for it.
     fn look_up_32(self, table: &[u8; 32], x: Self::V) -> Self::V;
     /// One bit for each byte of masks that have 64 bytes together. Large registers don't need the last ones.
@@ -322,7 +346,7 @@ macro_rules! implement {
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 mod avx2 {
     use super::*;
-    use crate::cpu::Avx2;
+    use crate::cpu::{Avx2, hidden};
     use crate::mem::*;
     use core::arch::x86_64::*;
 
@@ -332,6 +356,19 @@ mod avx2 {
     #[target_feature(enable = "avx2")]
     fn two<T: Plain>(low: &T, high: &T) -> V {
         _mm256_inserti128_si256::<1>(_mm256_castsi128_si256(load128(low)), load128(high))
+    }
+    /// The same number in each byte, made in a register. If the compiler knows it, it makes a constant of 32 bytes, and even if it then
+    /// loads a single byte from somewhere else instead, that constant stays in the program.
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    fn eights(x: u32) -> V {
+        _mm256_set1_epi8(hidden(x) as i8)
+    }
+    /// The same for numbers of 16 bits
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    fn sixteens(x: u32) -> V {
+        _mm256_set1_epi16(hidden(x) as i16)
     }
     #[inline]
     #[target_feature(enable = "avx2")]
@@ -363,6 +400,8 @@ mod avx2 {
     fn set_row(to: &mut Row, _part: usize, v: V) { store256(to, v) }
     fn all(x: u8) -> V { _mm256_set1_epi8(x as i8) }
     fn all_16(x: u16) -> V { _mm256_set1_epi16(x as i16) }
+    fn known(x: u8) -> V { eights(x as u32) }
+    fn known_16(x: u16) -> V { sixteens(x as u32) }
     fn numbers() -> V { _mm256_setr_epi16(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) }
     fn load_bytes(from: &Bytes, at: usize) -> V { load256::<[u8; 32]>(bytes_part(from, at)) }
     fn store_bytes(to: &mut Bytes, at: usize, v: V) { store256::<[u8; 32]>(bytes_part_mut(to, at), v) }
@@ -372,6 +411,7 @@ mod avx2 {
     // With `andnot`, the compiler would make a constant of each number that is possible here.
     fn unless(mask: V, x: V) -> V { _mm256_subs_epu8(x, mask) }
     fn choose(mask: V, a: V, b: V) -> V { _mm256_blendv_epi8(b, a, mask) }
+    fn choose_unless(mask: V, x: V, a: V, b: V) -> V { _mm256_blendv_epi8(a, b, _mm256_andnot_si256(mask, x)) }
     fn max(a: V, b: V) -> V { _mm256_max_epu8(a, b) }
     fn table(x: &[u8; 16]) -> V { two(x, x) }
     fn look_up_16(table: V, x: V) -> V { _mm256_shuffle_epi8(table, x) }
@@ -386,7 +426,7 @@ mod avx2 {
     fn times_16(a: V, b: V) -> V { _mm256_mullo_epi16(a, b) }
     fn shifted_16(x: V, by: u32) -> V { _mm256_srl_epi16(x, _mm_cvtsi32_si128(by as i32)) }
     fn times_32(x: V) -> V { _mm256_slli_epi16::<5>(x) }
-    fn top_3(x: V) -> V { _mm256_and_si256(_mm256_srli_epi16::<5>(x), _mm256_set1_epi8(7)) }
+    fn top_3(x: V, others: V) -> V { _mm256_srli_epi16::<5>(_mm256_andnot_si256(others, x)) }
     fn negative(x: V) -> V { _mm256_cmpgt_epi8(_mm256_setzero_si256(), x) }
     fn if_small_16(x: V, by: V) -> V { _mm256_andnot_si256(_mm256_srai_epi16::<15>(by), x) }
     fn behind(before: V, x: V) -> V { _mm256_alignr_epi8::<15>(x, _mm256_permute2x128_si256::<0x21>(before, x)) }
@@ -406,31 +446,29 @@ mod avx2 {
     fn low_ones(x: V) -> V {
         // Without the bits above them, it's how many bits each half has.
         let x = _mm256_andnot_si256(_mm256_sub_epi8(x, _mm256_set1_epi8(-1)), x);
-        let (bits, half) = (both([0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4]), _mm256_set1_epi8(15));
+        let (bits, half) = (both([0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4]), eights(15));
         let low = _mm256_shuffle_epi8(bits, _mm256_and_si256(x, half));
         let high = _mm256_shuffle_epi8(bits, _mm256_and_si256(_mm256_srli_epi16::<4>(x), half));
         _mm256_add_epi8(low, high)
     }
-    fn symbols(offsets: [V; 2]) -> V {
-        let mut out = offsets;
+    fn symbols(offsets: [V; 2], numbers: [V; 3]) -> V {
+        let (mut out, [half, less, most]) = (offsets, numbers);
         for i in 0..2 {
             // As with SSE2
-            let (x, half) = (offsets[i], _mm256_set1_epi16(-0x8000));
+            let x = offsets[i];
             let low = _mm256_castps_si256(_mm256_cvtepi32_ps(_mm256_unpacklo_epi16(half, x)));
             let high = _mm256_castps_si256(_mm256_cvtepi32_ps(_mm256_unpackhi_epi16(half, x)));
             let symbols = _mm256_packs_epi32(_mm256_srli_epi32::<22>(low), _mm256_srli_epi32::<22>(high));
-            out[i] = _mm256_sub_epi16(symbols, _mm256_set1_epi16(286));
+            out[i] = _mm256_sub_epi16(symbols, less);
         }
         // For 65535 and others that are too large, that's 255.
-        _mm256_min_epu8(_mm256_permute4x64_epi64::<0xd8>(_mm256_packus_epi16(out[0], out[1])), _mm256_set1_epi8(31))
+        _mm256_min_epu8(_mm256_permute4x64_epi64::<0xd8>(_mm256_packus_epi16(out[0], out[1])), most)
     }
     fn look_up_32(numbers: &[u8; 32], x: V) -> V {
         let numbers = numbers.as_chunks::<16>().0;
         let (low, high) = (two(&numbers[0], &numbers[0]), two(&numbers[1], &numbers[1]));
-        // An index with the highest bit gives 0: each half of the table is only for its numbers.
-        let low = _mm256_shuffle_epi8(low, _mm256_add_epi8(x, _mm256_set1_epi8(112)));
-        let high = _mm256_shuffle_epi8(high, _mm256_sub_epi8(x, _mm256_set1_epi8(16)));
-        _mm256_or_si256(low, high)
+        // Bit 4 of a number says which half of the table has it, and becomes the highest one here.
+        _mm256_blendv_epi8(_mm256_shuffle_epi8(low, x), _mm256_shuffle_epi8(high, x), _mm256_slli_epi16::<3>(x))
     }
     fn bits(x: [V; 4]) -> u64 {
         _mm256_movemask_epi8(x[0]) as u32 as u64 | (_mm256_movemask_epi8(x[1]) as u64) << 32
@@ -443,7 +481,7 @@ mod avx2 {
     fn same_32(a: &[u8; 32], b: &[u8; 32]) -> u32 { _mm256_movemask_epi8(_mm256_cmpeq_epi8(load256(a), load256(b))) as u32 }
     fn look_up(table: [V; 8], x: V) -> V {
         // Three bits of a byte say which part of the table is the right one, and the highest one which half of the number there.
-        let (low, [a, b, c, d, e, f, g, h]) = (_mm256_set1_epi8(15), table);
+        let (low, [a, b, c, d, e, f, g, h]) = (eights(15), table);
         let i = _mm256_and_si256(x, low);
         let choose = |shifted, a, b| _mm256_blendv_epi8(_mm256_shuffle_epi8(a, i), _mm256_shuffle_epi8(b, i), shifted);
         let by_16 = _mm256_slli_epi16::<3>(x);
@@ -490,10 +528,12 @@ mod avx2 {
     }
     fn prices(table: &[u8; 32], x: &[u8; 16]) -> [V; 2] {
         let (table, x) = (table.as_chunks::<16>().0, load128(x));
-        // An index with the highest bit gives 0: each half of the table is only for its numbers.
-        let low = _mm_shuffle_epi8(load128(&table[0]), _mm_add_epi8(x, _mm_set1_epi8(112)));
-        let high = _mm_shuffle_epi8(load128(&table[1]), _mm_sub_epi8(x, _mm_set1_epi8(16)));
-        [_mm256_slli_epi16::<4>(_mm256_cvtepu8_epi16(_mm_or_si128(low, high))); 2]
+        let [low, high] = [0, 1].map(|half| load128(&table[half]));
+        // What the lower half has more than the other one. Numbers from 16 on get 0 for that, as their index has the highest bit then.
+        let index = _mm_add_epi8(x, _mm_set1_epi8(112));
+        let more = _mm_shuffle_epi8(_mm_sub_epi8(low, high), index);
+        let prices = _mm_add_epi8(_mm_shuffle_epi8(high, x), more);
+        [_mm256_slli_epi16::<4>(_mm256_cvtepu8_epi16(prices)); 2]
     }
     fn one_16(x: u16) -> V { _mm256_zextsi128_si256(_mm_cvtsi32_si128(x as i32)) }
     fn least_16(x: [V; 2]) -> u16 {
@@ -528,11 +568,12 @@ mod neon {
     fn b(x: uint16x8_t) -> uint8x16_t {
         vreinterpretq_u8_u16(x)
     }
-    /// A different bit for each of 8 bytes
+    /// A different bit for each of 8 bytes. All functions share it: the compiler would make one for each of them.
+    static WEIGHTS: [u64; 2] = [0x8040_2010_0804_0201; 2];
     #[inline]
     #[target_feature(enable = "neon")]
     fn weights() -> uint8x16_t {
-        vreinterpretq_u8_u64(vdupq_n_u64(0x8040_2010_0804_0201))
+        load128(crate::mem::table(&WEIGHTS))
     }
     implement! { Neon = "neon", 16, V;
     fn load(from: &List<u8>, at: usize) -> V { load128::<[u8; 16]>(part(from, at)) }
@@ -572,7 +613,7 @@ mod neon {
     fn times_16(x: V, y: V) -> V { b(vmulq_u16(u(x), u(y))) }
     fn shifted_16(x: V, by: u32) -> V { b(vshlq_u16(u(x), vdupq_n_s16(-(by as i16)))) }
     fn times_32(x: V) -> V { vshlq_n_u8::<5>(x) }
-    fn top_3(x: V) -> V { vshrq_n_u8::<5>(x) }
+    fn top_3(x: V, _others: V) -> V { vshrq_n_u8::<5>(x) }
     fn negative(x: V) -> V { vcltzq_s8(vreinterpretq_s8_u8(x)) }
     fn if_small_16(x: V, by: V) -> V {
         vbicq_u8(x, vreinterpretq_u8_s16(vshrq_n_s16::<15>(vreinterpretq_s16_u8(by))))
@@ -586,7 +627,7 @@ mod neon {
     fn in_order(x: V) -> V { x }
     fn twice(x: V) -> [V; 2] { [vzip1q_u8(x, x), vzip2q_u8(x, x)] }
     fn low_ones(x: V) -> V { vclzq_u8(vmvnq_u8(vrbitq_u8(x))) }
-    fn symbols(offsets: [V; 2]) -> V {
+    fn symbols(offsets: [V; 2], _numbers: [V; 3]) -> V {
         // The two highest bits, and two for each bit behind them
         let [x, y] = offsets.map(|x| u(x));
         let [i, j] = [x, y].map(|x| vclzq_u16(vorrq_u16(x, vdupq_n_u16(2))));
@@ -802,8 +843,8 @@ pub(super) mod loops {
         fn times_32(self, x: V) -> V {
             each(|i| x[i] << 5)
         }
-        fn top_3(self, x: V) -> V {
-            each(|i| x[i] >> 5)
+        fn top_3(self, x: V, others: V) -> V {
+            each(|i| (x[i] & !others[i]) >> 5)
         }
         fn negative(self, x: V) -> V {
             each(|i| (x[i] >> 7).wrapping_neg())
@@ -830,7 +871,7 @@ pub(super) mod loops {
         fn low_ones(self, x: V) -> V {
             each(|i| x[i].trailing_ones() as u8)
         }
-        fn symbols(self, offsets: [V; 2]) -> V {
+        fn symbols(self, offsets: [V; 2], _numbers: [V; 3]) -> V {
             each(|i| offset_symbol(get(&offsets[i / 8], i) as u32) as u8)
         }
         fn look_up_32(self, table: &[u8; 32], x: V) -> V {

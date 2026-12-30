@@ -3,7 +3,6 @@
 //! user when nobody needs them any more, and tables that are made once for the whole program.
 #![allow(dead_code)]
 use crate::common::no_unrolling;
-use crate::cpu::hidden;
 use crate::deflate::{Buffers, EngineParts, SPARES};
 use crate::inflate::{Decompressor, Few, Lanes};
 use alloc::alloc::{Layout, alloc_zeroed, dealloc};
@@ -215,10 +214,11 @@ pub(crate) fn clear<T: Zeroable>(memory: &mut T) {
 #[inline(never)]
 pub(crate) fn keep(data: &mut [u8], end: &mut usize, n: usize) {
     debug_assert!(n <= *end && *end <= data.len());
-    // This says the same in a way that can't fail, which takes less code.
+    // This says the same in a way that can't fail, which takes less code. The copy is the last step, so that nothing has to be saved for
+    // what comes after it.
     let to = (*end).min(data.len());
-    data.copy_within(to.saturating_sub(n)..to, 0);
     *end = n;
+    data.copy_within(to.saturating_sub(n)..to, 0);
 }
 /// How many bytes a line of the cache has. Vectors that lie in two of them take longer. In a large block from glibc, that would be every
 /// second one with 32 bytes, because such blocks begin 16 bytes behind the start of a page.
@@ -250,7 +250,7 @@ unsafe fn layout(size: usize) -> Layout {
 unsafe extern "Rust" {
     fn miri_promise_symbolic_alignment(p: *const (), align: usize);
 }
-/// Memory for a structure, or null if that runs out. The two bytes in front of it say how far behind the start of the block it is.
+/// Memory for a structure, or null if that runs out. The two bytes in front of it say where the block starts, as a negative number.
 ///
 /// # Safety
 /// The size comes from [`block`].
@@ -264,12 +264,11 @@ unsafe fn zeros(size: usize) -> *mut u8 {
             return block;
         }
         let line = line(size);
-        let skip = line - (block.addr() & (line - 1));
-        let p = block.add(skip);
+        let p = block.map_addr(|a| (a | (line - 1)) + 1);
         // With -Zmiri-symbolic-alignment-check, Miri only believes what the allocator has promised, unless somebody else does. It checks that.
         #[cfg(all(miri, not(zmash_without_miri)))]
         miri_promise_symbolic_alignment(p.cast(), line);
-        p.sub(2).cast::<u16>().write(skip as u16);
+        p.sub(2).cast::<i16>().write(block.offset_from(p) as i16);
         p
     }
 }
@@ -280,7 +279,7 @@ unsafe fn zeros(size: usize) -> *mut u8 {
 #[inline(never)]
 unsafe fn free(p: *mut u8, size: usize) {
     // SAFETY: what the caller promises
-    unsafe { dealloc(p.sub(p.sub(2).cast::<u16>().read() as usize), layout(size)) }
+    unsafe { dealloc(p.offset(p.sub(2).cast::<i16>().read() as isize), layout(size)) }
 }
 
 /// Types whose memory waits for the next one of them when it isn't needed any more. The macro `reused!` implements it.
@@ -444,20 +443,21 @@ pub(crate) type Part<T> = ManuallyDrop<Option<Reused<T>>>;
 /// Lets each of these parts wait in its place.
 ///
 /// # Safety
-/// There are as many as places, nobody uses them any more, and each is null or has the size of its place.
+/// There are as many as places, nobody uses them any more, and each is null or has the size of its place. Or `parts` itself is null: then
+/// there are none, and all places get empty.
 #[inline(never)]
-pub(crate) unsafe fn give_back(places: &[Spare], parts: *const *mut u8) {
-    let mut i = 0;
-    while let Some(spare) = places.get(i) {
-        // SAFETY: what the caller promises
-        unsafe {
-            let part = *parts.add(i);
-            if !part.is_null() {
-                put(spare, part);
-            }
+pub(crate) unsafe fn give_back(places: &[Spare], mut parts: *const *mut u8) {
+    for spare in places {
+        let mut part = null_mut();
+        if !parts.is_null() {
+            // SAFETY: the caller promises one for each place.
+            (part, parts) = unsafe { (*parts, parts.add(1)) };
         }
-        // The compiler would write down all rounds if it knew how many there are.
-        i = hidden(i + 1);
+        if parts.is_null() || !part.is_null() {
+            // SAFETY: the caller promises that it has the right size, and that nobody uses it.
+            unsafe { put(spare, part) }
+        }
+        no_unrolling();
     }
 }
 /// The parts of a decompressor are in two structs, one behind the other, and so are their places. So one call gives back all of them.
@@ -475,11 +475,8 @@ impl Drop for Decompressor {
 }
 /// Gives the system all memory that waits.
 pub(crate) fn free_unused() {
-    for spare in &SPARES {
-        no_unrolling();
-        // SAFETY: this is nobody's memory.
-        unsafe { put(spare, null_mut()) }
-    }
+    // SAFETY: there are no parts.
+    unsafe { give_back(&SPARES, core::ptr::null()) }
 }
 /// Replaces what is in a place by this memory, or by nothing if it is null. What was there goes back to the system.
 ///
@@ -871,7 +868,8 @@ pub(crate) fn fetch<T>(a: &T) {
 
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 mod ends {
-    use super::{load512, table};
+    use super::load512;
+    use crate::checksum::tables;
     use core::arch::x86_64::*;
 
     /// The last 64 bytes of a slice, or all of it with zeros before them if it is shorter
@@ -887,19 +885,6 @@ mod ends {
         unsafe { _mm512_maskz_loadu_epi8(k, s.as_ptr().wrapping_add(s.len()).wrapping_sub(64).cast()) }
     }
 
-    /// The numbers from 64 down to 1, and 64 zeros. Each half is one cache line.
-    pub(crate) static COUNTDOWN: Countdown = {
-        let mut t = [0; 128];
-        let mut i = 0;
-        while i < 64 {
-            t[i] = 64 - i as u8;
-            i += 1;
-        }
-        Countdown(t)
-    };
-    #[repr(align(64))]
-    pub(crate) struct Countdown(pub(crate) [u8; 128]);
-
     /// The last 256 bytes of a slice, or all of it with zeros before them if it is shorter. No branch depends on the length.
     #[target_feature(enable = "avx512f,avx512bw")]
     #[inline]
@@ -907,9 +892,9 @@ mod ends {
         let Some(most) = s.len().min(256).checked_sub(1) else { return [_mm512_setzero_si512(); 4] };
         // The number of bytes after each one, up to the end of the slice: 63 down to 0 in the last vector, and 64 more in each
         // before it. The bytes with more than `most` after them are missing.
-        let t = table(&COUNTDOWN);
-        let more = |after| _mm512_add_epi8(after, _mm512_set1_epi8(t.0[0] as i8));
-        let after3 = load512(t.0[1..].first_chunk::<64>().unwrap());
+        let t = &tables().countdown;
+        let more = |after| _mm512_add_epi8(after, _mm512_set1_epi8(t[0] as i8));
+        let after3 = load512(t[1..].first_chunk::<64>().unwrap());
         let after2 = more(after3);
         let after1 = more(after2);
         let start = s.as_ptr().wrapping_add(s.len()).wrapping_sub(256);

@@ -2,35 +2,41 @@
 //! much of the input they stand for.
 use super::input::peek;
 use super::lanes::{LANES, State};
-use super::replay::Records;
 use super::scan::count_same;
 use super::tables::*;
 use crate::common::*;
-use core::array::from_fn;
 use core::ops::Range;
 
 /// The most steps in a batch
 pub(super) const BATCH: usize = 64;
-/// How far it is from one part of a record to the next one, and the most records per lane and round. A store on ARM can reach the third
-/// part from the first one, and it isn't a multiple of 4 KB, so that the lanes don't compete for the same places in the cache.
-pub(super) const STRIDE: usize = 2040;
+/// The most records per lane and round. With ten lanes, one round has room for the largest blocks of zlib and many others, which have 16384
+/// symbols, and for local differences. With less room for these, some data takes up to 1.6 times as long. (With 1984, an M1 and an M4 take 2 to
+/// 5% longer.)
+pub(super) const MOST: usize = 1992;
+/// How far it is from one part of a record to the next one, and the size of a bank. There is one for each lane, or for several of them if the
+/// round is small (see [`State::spread`]). It isn't a multiple of 4 KB, so that the lanes don't compete for the same places in the cache.
+pub(super) const STRIDE: usize = MOST;
 /// The entries, the rests, and x
 pub(super) const PARTS: usize = 2 + HAS_X as usize;
 /// The replay takes so many records at once.
 pub(super) const GROUP: usize = if HAS_X { 8 } else { 16 };
 
-/// As many numbers as the largest round needs
-pub(super) const SIZE: usize = LANES * PARTS * STRIDE;
+/// One part of a record, in the CPU's byte order. (It can begin anywhere, because the records can be in a buffer for bytes.)
+pub(super) type Number = [u8; 4];
 
-zeroable! {
-    /// All records of a round. The parts of record i are the numbers i, i + [`STRIDE`] and so on. So there are banks of [`STRIDE`] records,
-    /// one behind the other. If the round is small, several lanes share one (see [`State::spread`]), which takes less memory and less of the
-    /// caches.
-    #[repr(C, align(64))]
-    pub(super) struct Store {
-        pub(super) numbers: [u32; SIZE],
-    }
-}
+/// All records of a round. The parts of record i are the numbers i, i + [`STRIDE`] and so on. So there are banks of [`STRIDE`] records, one
+/// behind the other. A small round only uses the first ones, which takes less memory and less of the caches. On x86-64, there is also a store
+/// that only has room for small rounds.
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+pub(super) type Numbers = [Number];
+#[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+pub(super) type Numbers = [Number; NUMBERS];
+/// Functions get a reference to this one, so that they need one register less where the length isn't known.
+pub(super) type Store<'a> = &'a mut Numbers;
+/// So many numbers are enough for any round,
+pub(super) const NUMBERS: usize = LANES * PARTS * MOST;
+/// and so many records for each lane at the end of a large output, and for a small one.
+pub(super) const FEW: usize = STRIDE / 3;
 
 /// The entry, the rest and x of a step. (See `replay/mod.rs`.)
 type Record = [u32; 3];
@@ -38,7 +44,6 @@ type Record = [u32; 3];
 /// Takes one symbol after the other in lane k, up to one that the tables can't resolve: there can be a literal in front of it that they
 /// have. Writes their records (see `replay/mod.rs`), but none from number `end` on. Returns whether the last one was the end of a block.
 #[cold]
-#[inline(never)]
 fn finish(store: &mut Store, t: &Tables, data: &[u8], lanes: &mut State, k: usize, end: u32) -> bool {
     loop {
         let s = t.symbol(peek(data, lanes.pos[k] as u64));
@@ -57,7 +62,7 @@ fn finish(store: &mut Store, t: &Tables, data: &[u8], lanes: &mut State, k: usiz
             let row = if e & END_OF_BLOCK == END_OF_BLOCK { e & NO_OFFSET } else { LONG };
             [e & !ROW | row | bits, (offset - 1) << 16, 0]
         };
-        store.set(lanes.step[k] as usize, record);
+        set(store, lanes.step[k], record);
         lanes.pos[k] += bits;
         lanes.step[k] += 1;
         if !is_literal || bits >= LITLEN_BITS as u32 || lanes.step[k] == end {
@@ -83,13 +88,13 @@ lanes_fn! {
     /// Returns whether that was the end of a block.
     pub(super) fn help(store: &mut Store, t: &Tables, data: &[u8], lanes: &mut State, k: usize, n: u32) -> bool {
         // It has written the same record again and again.
-        let last = lanes.step[k] as usize;
-        let [e, rest, _] = store.get(last - 1);
-        let steps = |i: usize| part(&store.numbers, last + i * STRIDE - n as usize..last + i * STRIDE);
+        let last = lanes.step[k];
+        let [e, rest, _] = get(store, last - 1);
+        let steps = |i: usize| part(&store[..], last as usize + i * STRIDE - n as usize..last as usize + i * STRIDE);
         let num = count_same(steps(0), steps(1), e, rest);
 
         lanes.step[k] -= num;
-        finish(store, t, data, lanes, k, last as u32)
+        finish(store, t, data, lanes, k, last)
     }
 }
 
@@ -98,7 +103,7 @@ lanes_fn! {
 pub(super) fn walk(store: &Store, t: &Tables, steps: Range<u32>, mut pos: u32, to: u32) -> (u32, u32) {
     let mut i = steps.start;
     while i < steps.end && pos < to {
-        let record = store.get(i as usize);
+        let record = get(store, i);
         pos += match step_bits(t, record) {
             0 => finished_bits(record), // or completed
             n => n,
@@ -108,32 +113,20 @@ pub(super) fn walk(store: &Store, t: &Tables, steps: Range<u32>, mut pos: u32, t
     (i, pos)
 }
 
-impl Store {
-    #[inline(always)]
-    pub(super) fn get(&self, step: usize) -> Record {
-        let parts: &[u32; (PARTS - 1) * STRIDE + 1] = chunk(&self.numbers, step);
-        from_fn(|i| if i < PARTS { parts[i * STRIDE] } else { 0 })
-    }
-    /// Whether this record is the end of a block
-    pub(super) fn is_end(&self, step: usize) -> bool {
-        part(&self.numbers, step) & UNKNOWN == END_OF_BLOCK
-    }
-    pub(super) fn set(&mut self, step: usize, record: Record) {
-        let parts: &mut [u32; (PARTS - 1) * STRIDE + 1] = chunk_mut(&mut self.numbers, step);
-        for i in 0..PARTS {
-            parts[i * STRIDE] = record[i];
-        }
-    }
-
-    /// The records `steps`. Behind them, there can be some without any output, so that these are whole groups. That changes
-    /// the [`GROUP`] behind `steps`. All of their numbers are 0, because even bytes that get written behind the output must not depend on
-    /// other streams.
-    pub(super) fn records(&mut self, steps: Range<u32>) -> Records<'_> {
-        let (from, end) = (steps.start as usize, steps.end as usize);
-        let mut records = Records { all: &mut self.numbers, from, to: from + (end - from).next_multiple_of(GROUP) };
-        for part in records.group(end) {
-            *part = [0; GROUP];
-        }
-        records
+#[inline(always)]
+pub(super) fn get(store: &Store, step: u32) -> Record {
+    // (There is one check if the last part comes first.)
+    let number = |i: usize| u32::from_ne_bytes(*part(&store[..], step as usize + i * STRIDE));
+    let x = if HAS_X { number(2) } else { 0 };
+    let rest = number(1);
+    [number(0), rest, x]
+}
+/// Whether this record is the end of a block
+pub(super) fn is_end(store: &Store, step: u32) -> bool {
+    get(store, step)[0] & UNKNOWN == END_OF_BLOCK
+}
+pub(super) fn set(store: &mut Store, step: u32, record: Record) {
+    for i in (0..PARTS).rev() {
+        *part_mut(&mut store[..], step as usize + i * STRIDE) = record[i].to_ne_bytes();
     }
 }

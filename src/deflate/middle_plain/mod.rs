@@ -22,6 +22,7 @@ use super::block::{Stream, by_chance};
 use super::fast_plain::{Match, better, cut};
 use super::tables::*;
 use crate::common::*;
+use crate::cpu::hidden;
 #[cfg(test)]
 use crate::mem::{Junk, spoil};
 use core::hint::select_unpredictable as pick;
@@ -45,10 +46,11 @@ const TABLES: usize = if cfg!(target_arch = "x86_64") { 1 } else { 3 };
 const CHEAP: u32 = 104;
 
 zeroable! {
+    #[repr(C)] // `space` comes first, as in the others.
     pub(crate) struct MiddlePlain {
+        pub(super) space: Space,
         work: Work,
         part: Part,
-        space: Space,
     }
 }
 
@@ -112,7 +114,7 @@ impl MiddlePlain {
                 work.tables = level as usize / 2 - 1;
             }
             work.table[..work.tables.clamp(1, TABLES)].as_flattened_mut().fill(0);
-            (work.factors, space.found.lists[0]) = (*[0, MOST, MORE].first_chunk().unwrap(), 0);
+            (work.factors, space.memory.found.lists[0]) = (*[0, MOST, MORE].first_chunk().unwrap(), 0);
             stream.forget();
         }
         // What is known already says little about what comes next. The time for a block matters less here.
@@ -160,7 +162,8 @@ impl MiddlePlain {
 impl Work {
     /// Uses the prices of the latest symbols from now on. Returns whether the look-ups for more bytes are better with them.
     fn set(&mut self, stream: &mut Stream) -> bool {
-        let (lens, _, literal) = stream.lengths();
+        let (_, literal) = stream.lengths();
+        let lens = stream.typical();
         // Symbols that weren't used get typical prices. If they were expensive, they would never be used again.
         let bits = |len: u8, typical| if len == 0 { typical } else { len as u32 };
         let lengths: &[u8; 32] = lens.litlen.last_chunk().unwrap();
@@ -169,11 +172,8 @@ impl Work {
             self.literal[i] = bits(lens.litlen[i], 7) as Price * BIT | LITERAL;
             let (slot, extra) = length_slot(i.max(3) - 3);
             // No byte at all is worse than one or two, because more of them in front can make a match of those.
-            let bits = match i {
-                0 => 2 * NEVER,
-                1 | 2 => NEVER,
-                _ => bits(lengths[(1 + slot) % 32], 7) + extra,
-            };
+            // If the compiler knew the number, it would make a table of all three.
+            let bits = if i < 3 { hidden(NEVER) << (i == 0) as u32 } else { bits(lengths[(1 + slot) % 32], 7) + extra };
             self.length[i + 1] = price(bits, i).wrapping_sub(FRONT);
         }
         // If there is no match, then there also is none without its last byte. Behind 255 bytes, the lengths start again from 0, but
@@ -281,7 +281,7 @@ impl Part {
 }
 
 /// Lists the matches on the cheapest way from `at` on, with the long one. Returns where the last one ends, or the part.
-#[inline(never)]
+#[inline(always)]
 fn walk(part: &Part, found: &mut Found, mut at: usize) -> usize {
     let mut n = found.count;
     let [starts, ends, offsets] = found.parts::<ROOM>();

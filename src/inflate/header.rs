@@ -1,5 +1,5 @@
 //! Reads which symbols of a block have codes of how many bits.
-use super::input::{peek, position};
+use super::input::{load, peek, position};
 use super::tables::{Constants, LONG, UNKNOWN, extra, fill, uses};
 use crate::common::*;
 use crate::cpu::hidden;
@@ -13,7 +13,7 @@ pub(super) const REPEATS: [usize; 3] = [286, 287, OFFSETS + 30];
 /// The offset symbols are numbered from here on, behind those of the litlen code.
 pub(super) const OFFSETS: usize = NUM_LITLEN;
 
-/// Where the symbols with codes of n bits start. In a valid block, both of its codes have at most 2^n of them, and up to 7 more
+/// Where the symbols with codes of n bits start. In a valid block, both of its codes have at most 2^n of them, and up to 8 more
 /// are written behind the last one. Those of an invalid one can end up in the next lists, but not behind the last one.
 static START: [u16; 17] = {
     let mut start = [0; 17];
@@ -67,8 +67,7 @@ impl<'a> Code<'a> {
     #[inline(always)]
     pub(super) fn of_length(&self, n: usize) -> &'a [u16] {
         let (from, to) = (self.places[0][n & 15] as usize, self.places[2][n & 15] as usize);
-        debug_assert!(from <= to && to <= self.codes.lists.len());
-        self.codes.lists.get(from..to).unwrap_or_default()
+        part(&self.codes.lists, from..to)
     }
     #[inline(always)]
     pub(super) fn count(&self, n: usize) -> u32 {
@@ -129,7 +128,7 @@ impl Codes {
         self.read(pre, &HEADER, &mut 0, NUM_LITLEN);
         // The last two symbols with 8 bits don't exist. This one has no meaning.
         let end = self.places[2][8] as usize;
-        part_mut(&mut self.lists, end - 2..end).fill(OFFSETS as u16 + 31);
+        *chunk_mut(&mut self.lists, end - 2) = [OFFSETS as u16 + 31; 2];
         self.end_bits = 16 + 14; // It is always 7, which says nothing. This stands for a long block, and is unlike all others.
     }
 
@@ -210,8 +209,8 @@ impl Codes {
                 let Some(bytes) = rest.get(place >> 3..(place >> 3) + 4) else { break };
                 b = (load32(bytes, 0) >> (place & 7)) as u64;
             } else {
-                let Some(more) = data.get(next..).and_then(|d| d.first_chunk()) else { break };
-                b |= u64::from_le_bytes(*more) << (left & 63);
+                let Some(more) = load(data, next) else { break };
+                b |= more << (left & 63);
                 next += (63 - (left & 63) as usize) >> 3;
                 left |= 56;
             }
@@ -224,16 +223,19 @@ impl Codes {
                 left = left.wrapping_sub(e); // Only the lowest 6 bits count.
                 place += (e & 31) as usize;
                 let n = (len & 15) as usize;
-                let at = end[n] as usize;
+                let (mut at, mut first) = (end[n] as usize, sym);
                 end[n] = (at + run) as u16;
-                *chunk_mut(&mut self.lists, at) = next_few(sym);
                 sym += run;
-                while unlikely(sym >= stop) {
+                loop {
+                    *chunk_mut(&mut self.lists, at) = next_few(first);
+                    if likely(sym < stop) {
+                        break;
+                    }
                     // The run can go on in the next part.
-                    let at = end[n] - (sym - stop) as u16;
+                    (at, first) = (end[n] as usize - (sym - stop), stop);
                     part = part % 4 + 1;
                     self.places[part] = end;
-                    self.places[part][n] = at;
+                    self.places[part][n] = at as u16;
                     if part == 1 {
                         // Symbol 256 is the last one of this part.
                         self.places[part][n] -= 1;
@@ -244,7 +246,7 @@ impl Codes {
                         break 'symbols;
                     }
                     if part == 2 {
-                        *chunk_mut(&mut self.lists, at as usize) = next_few(hidden(OFFSETS));
+                        first = OFFSETS;
                         sym += OFFSETS - litlen;
                         stop = OFFSETS + offset;
                     }
