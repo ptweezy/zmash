@@ -624,7 +624,7 @@ impl Parallel {
         let is_behind = !HAS_X & lanes.is_none() & (max >= LARGE) & (max as u64 <= FULL * s.end);
         let front = max.saturating_sub(at + size_of::<[Number; NUMBERS]>() + 4480);
         let room = front.min(1 << 22) as u32 * 512 / self.ratio.max(1);
-        let is_short = !HAS_X & lanes.is_none() & need_less(max) | is_behind & (room < way.min(short).max(1));
+        let is_short = !HAS_X & lanes.is_none() & need_less(max) | is_behind & (room <= way.min(short));
         // Where the output has to end, which is where the store begins if that is behind it, and the first record there
         let (mut to, mut from) = (max, 0);
         let (mut store, window): (Store, &mut Window) = if is_short | is_behind {
