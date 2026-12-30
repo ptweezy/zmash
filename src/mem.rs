@@ -359,25 +359,23 @@ impl Spare {
 #[repr(transparent)]
 pub(crate) struct Reused<T: Reusable>(ManuallyDrop<Heap<T>>);
 impl<T: Reusable> Reused<T> {
-    /// It has zeros in it, or whatever its last user has left. `None` if memory runs out
-    #[inline(always)]
-    pub(crate) fn new() -> Option<Reused<T>> {
-        // This is memory for a T, which allows zeros, and only `drop` lets others wait there.
-        NonNull::new(take(T::NUMBER).cast()).map(|p| Reused(ManuallyDrop::new(Heap(p))))
-    }
-    /// What is there already, or else a new one
-    #[inline(always)]
-    pub(crate) fn get(memory: &mut Option<Reused<T>>) -> Option<&mut T> {
-        if memory.is_none() {
-            *memory = Reused::new();
-        }
-        memory.as_deref_mut()
-    }
-    /// The same with less code, for what isn't needed for every message
+    /// What is there already, or else a new one. That has zeros in it, or whatever its last user has left. `None` if memory runs out
     #[inline(always)]
     pub(crate) fn find(memory: &mut Option<Reused<T>>) -> Option<&mut T> {
-        // SAFETY: this is the pointer of a box, or null for `None`, and `fill` puts memory for a T there.
+        // SAFETY: this is the pointer of a box, or null for `None`, and `fill` puts memory for a T there, which allows zeros. Only `drop` lets
+        // others wait where that comes from.
         unsafe { fill(&mut *core::ptr::from_mut(memory).cast::<*mut u8>(), T::NUMBER).cast::<T>().as_mut() }
+    }
+    #[cfg(test)]
+    pub(crate) fn new() -> Option<Reused<T>> {
+        let mut memory = None;
+        Reused::find(&mut memory)?;
+        memory
+    }
+    /// The same with more code, but without a call if it is there already, for what every message needs
+    #[inline(always)]
+    pub(crate) fn get(memory: &mut Option<Reused<T>>) -> Option<&mut T> {
+        if memory.is_none() { Reused::find(memory) } else { memory.as_deref_mut() }
     }
 }
 impl<T: Reusable> Drop for Reused<T> {
@@ -422,19 +420,16 @@ impl<T: Reusable> AnyPart for Reused<T> {
     }
 }
 
-/// The memory that waits in the place with this number, or else new memory, or null if that runs out
-#[inline(never)]
-fn take(number: usize) -> *mut u8 {
-    let Some(Spare { place, size }) = SPARES.get(number) else { return null_mut() };
-    let p = exchange(place, null_mut());
-    // SAFETY: the size is right.
-    if p.is_null() { unsafe { zeros(*size) } } else { p }
-}
-/// What is in this field of a struct with reused memory. If that is nothing, it gets what [`take`] finds first.
+/// What is in this field of a struct with reused memory. If that is nothing, it first gets the memory that waits in the place with this
+/// number, or else new memory, or null if that runs out.
 #[inline(never)]
 fn fill(part: &mut *mut u8, number: usize) -> *mut u8 {
-    if part.is_null() {
-        *part = take(number);
+    if part.is_null()
+        && let Some(Spare { place, size }) = SPARES.get(number)
+    {
+        let p = exchange(place, null_mut());
+        // SAFETY: the size is right.
+        *part = if p.is_null() { unsafe { zeros(*size) } } else { p };
     }
     *part
 }
