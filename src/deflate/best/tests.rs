@@ -56,7 +56,7 @@ fn finds_the_nearest_matches() {
         // The input comes in parts. Each region begins a bit in front of the end of the last one, where strings weren't complete.
         let (mut from, mut done) = (0, 0);
         while from < input.len() {
-            let end = (from + 1 + r.size(300_000)).max(done).min(input.len());
+            let end = (from + 1 + r.size(MOST * SEGMENT)).max(done).min(input.len());
             if finder.place(end) + find::BEHIND > find::ROOM {
                 let by = finder.place(from) - find::KEEP;
                 finder.slide(by);

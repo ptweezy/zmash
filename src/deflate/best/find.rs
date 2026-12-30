@@ -37,7 +37,7 @@ pub(super) const PART: usize = CHUNK / 2;
 pub(super) const NONE: u16 = 0xffff;
 /// So many places behind the last byte have no matches.
 pub(super) const BEHIND: usize = 64;
-/// Places in each list: the ones that stay in front of a region, up to 24 segments of it, and up to 600 behind it
+/// Places in each list: the ones that stay in front of a region, the region itself, and up to 600 behind it
 pub(super) const ROOM: usize = KEEP + super::MOST * CHUNK + MORE + BEHIND;
 /// So many numbers are between those of a string and of the one with one more byte from the same place on.
 pub(super) const NEXT: usize = ROOM + 1;

@@ -52,7 +52,7 @@ const DROP: u8 = 80;
 const FIRST: usize = 5;
 
 /// A region has at most so many segments.
-const MOST: usize = 20;
+const MOST: usize = 8;
 /// There are at most so many blocks in a region, with the one that goes on, and with one in front of them, which has nothing but an end. Behind these
 /// are the two for trials.
 const BLOCKS: usize = MOST * LANES + 4;
@@ -330,7 +330,7 @@ impl Region<'_, '_, '_> {
         let start = *part(&self.passes.ends, count - 1);
         let mut lanes = self.source.lanes;
         if self.source.end < self.source.input.len() {
-            lanes = if start > (MOST - 5) * LANES { start } else { MOST * LANES - 1 };
+            lanes = if start > (MOST - 3) * LANES { start } else { MOST * LANES - 1 };
         }
         lanes
     }
