@@ -59,8 +59,7 @@ fn pack(v: uint16x8_t, order: uint8x16_t) -> uint16x8_t {
     vreinterpretq_u16_u8(vqtbl1q_u8(bytes(v), order))
 }
 
-simd_fn! { Neon = "neon";
-#[inline(never)]
+simd_fn! { Neon = "neon", inline(never);
 pub(super) fn find(
     step: usize,
     b: &Batch,

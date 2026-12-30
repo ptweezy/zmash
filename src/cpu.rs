@@ -579,13 +579,14 @@ macro_rules! simd_fn {
     };
 }
 
-/// In WebAssembly, all functions have the same features.
+/// In WebAssembly, all functions have the same features, so there is only one.
 #[cfg(target_arch = "wasm32")]
 #[allow(unused_macros)]
 macro_rules! simd_fn {
-    ($cpu:ident = $features:literal; $(#[$m:meta])* $v:vis fn $name:ident ($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)? $body:block) => {
+    ($cpu:ident = $features:literal; $($f:tt)*) => { simd_fn! { $cpu = $features, inline(always); $($f)* } };
+    ($cpu:ident = $features:literal, $inner:meta; $(#[$m:meta])* $v:vis fn $name:ident ($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)? $body:block) => {
         $(#[$m])*
-        #[inline(always)]
+        #[$inner]
         #[allow(clippy::too_many_arguments)]
         $v fn $name(_: crate::cpu::$cpu, $($a: $t),*) $(-> $r)? $body
     };
