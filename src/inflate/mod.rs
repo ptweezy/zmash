@@ -7,6 +7,7 @@
 //! the output is an error instead of a reason to wait.
 use crate::checksum::{adler32, crc32};
 use crate::common::*;
+use crate::cpu::hidden;
 pub(crate) use crate::deflate::{Buffers, EngineParts};
 use crate::mem::{Own, Reused, own};
 use crate::{Format, Progress, Status};
@@ -294,10 +295,11 @@ impl Place {
         if self.format == Format::Gzip {
             // It starts at a whole byte.
             let head: &[u8; 10] = s.bytes().first_chunk().ok_or(Truncated)?;
-            let flags = head[3];
-            if head[..3] != [0x1f, 0x8b, 8] || flags & 0xe0 != 0 {
+            let magic = load32(head, 0);
+            if magic & 0xe0ff_ffff != 0x08_8b1f {
                 return Err(BadData);
             }
+            let flags = (magic >> 24) as u8;
             if flags & !1 != 0 {
                 self.sum = crc32(0, head);
                 self.fields = flags & 0x1c | (flags & 2) << 4;
@@ -312,7 +314,8 @@ impl Place {
             return Err(Truncated);
         }
         let head = all as u32 & 0xffff;
-        if !((head & 255) << 8 | head >> 8).is_multiple_of(31) || head & 0x8f != 8 {
+        // (Hidden, because the compiler's way to divide a number that it knows to have 16 bits takes more code.)
+        if head & 0x8f != 8 || !hidden((head as u16).swap_bytes() as u32).is_multiple_of(31) {
             return Err(BadData);
         }
         if head & 0x2000 != 0 {
