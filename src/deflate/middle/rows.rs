@@ -41,7 +41,9 @@ const WALK: u32 = 32;
 /// The set of a position gets into the cache while the last ones in front of it are looked up, which are so many.
 const SOON: usize = 64;
 /// What [`fill_in`] makes at once is for so many positions.
-pub(super) const PART: usize = 4 * ROWS;
+pub(super) const PART: usize = 2 * ROWS;
+/// So many parts of a region are there at the same time: each of the first ones, and the last one of all others that has been made
+pub(super) const PARTS: usize = 4;
 
 pub(super) type Table = [[u32; 4]; 64 << SETS];
 /// What the tables have found, a row for each of them. The first one is that of the last table, and has the positions in front of the
@@ -57,7 +59,7 @@ zeroable! {
     pub(super) struct Part {
         /// How far away the nearest match of each position is - 1, or a larger number if there is none: a row for each length from 3 to
         /// [`LONGEST`], and two that nothing is in. Behind the positions of the part come a few more.
-        pub(super) near: [[u16; PART + 96]; 16],
+        pub(super) near: [[u16; PART + 64]; 16],
         /// The symbols of all of them, those of each position together. The two halves of the lowest byte of its place change places.
         pub(super) symbols: [Turned; PART / (2 * ROWS)],
     }
@@ -71,8 +73,8 @@ zeroable! {
         found: Found,
         /// All tables, in halves of the largest ones: three take two of them, and five take one. The last one may have another half.
         sets: [[[u32; 4]; 32 << SETS]; 11 + 1],
-        /// The last two parts that [`fill_in`] has made: those with an even number, and those with an odd one
-        pub(super) parts: [Part; 2],
+        /// What [`fill_in`] has made
+        pub(super) parts: [Part; PARTS],
         /// Which positions of a part have to compare a byte, and a list of them
         unsure: List<u8>,
         places: Places,
@@ -142,7 +144,7 @@ simd! {
     /// comes behind them only changes their own numbers, and at the end of a region, no match goes that far.
     pub(super) fn fill_in(cpu, rows: &mut Rows, input: &[u8], from: usize, start: usize) {
         let Rows { bytes, parts, found, unsure, places: list, stride, sizes, .. } = rows;
-        let Part { near, symbols } = &mut parts[start / PART % 2];
+        let Part { near, symbols } = &mut parts[(start / PART).min(PARTS - 1)];
         let at = start % REGION;
         let mut row = WINDOW_SIZE + at;
         for k in (0..LONGEST - 2).rev() {

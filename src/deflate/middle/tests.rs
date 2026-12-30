@@ -447,7 +447,7 @@ fn passes_find_the_cheapest_way() {
                 for (i, known) in known.iter_mut().enumerate() {
                     known[MIN_MATCH..]
                         .iter_mut()
-                        .zip(&rows.parts[part % 2].near)
+                        .zip(&rows.parts[part.min(rows::PARTS - 1)].near)
                         .for_each(|(known, near)| *known = near[i] as usize + 1);
                 }
             }

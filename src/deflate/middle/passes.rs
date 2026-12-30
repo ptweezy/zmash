@@ -7,7 +7,7 @@
 //!    through a part of each, to see which symbols come. The last pass goes forward. Its prices come from the symbols of the groups around,
 //!    above all of the next few, and it knows what it costs to go on behind each group.
 //! 3. The last pass gives its matches to the stream, which makes blocks of them.
-use super::rows::{self, FRONT, PART, REGION, Rows};
+use super::rows::{self, FRONT, PART, PARTS, REGION, Rows};
 use super::simd::*;
 use super::ways::{self, BEHIND, GROUP, PLACES};
 use super::*;
@@ -70,8 +70,8 @@ zeroable! {
     }
 }
 
-// The first pass sees at most half of a group.
-const _: () = assert!(GROUP / 2 == 2 * PART);
+// The first pass sees at most half of a group, and then the last pass can have all of its parts but one.
+const _: () = assert!(GROUP / 2 == PARTS * PART);
 // On the heap, a structure of at least 4 MB begins where a page of memory does. So in 64-bit programs, these lists do that, too.
 const _: () = assert!(size_of::<Passes>() >= 1 << 22);
 const _: () =
@@ -119,9 +119,9 @@ simd! {
                         // The first pass is only there for the prices, so a part of each group is enough: an eighth of it if the input has
                         // more than 64 KB, a quarter above 32 KB, and otherwise half. In the two smaller ones, each symbol counts twice.
                         let less = work.bits.max(5) - 4;
-                        // It makes the first two parts of a group, or one if it sees less than half. If that is all there is, the last pass
-                        // finds them.
-                        let few = size <= 2 * PART >> (less / 2);
+                        // It ends with the first group, where the last pass begins. So there, that one finds the first parts: one, two, or
+                        // three of the four that are half of it.
+                        let made = if last { 4 - less as usize } else { 0 } * PART;
                         let less = if last { 0 } else { less };
                         let end = size.min(start + (GROUP >> less));
                         let behind = &mut work.behind[group];
@@ -142,7 +142,7 @@ simd! {
                         while to > start {
                             no_unrolling();
                             let part = (to - 1) / ROWS * ROWS;
-                            if (to == end || to % PART == 0) && !(last & few) {
+                            if (to == end || to % PART == 0) && part >= made {
                                 prof!(offsets, rows::fill_in(cpu.into(), &mut work.rows, input, from, part / PART * PART));
                             }
                             cut = prof!(find, ways::find(cpu.into(), work, part, to, cut));

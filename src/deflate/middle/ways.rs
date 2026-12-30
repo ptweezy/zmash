@@ -2,7 +2,7 @@
 //!
 //! It goes from the last position to the first one. What each length of a match costs there is compared in one register, or in two.
 use super::passes::Passes;
-use super::rows::{FRONT, LONGEST, PART, Part, REGION, Rows};
+use super::rows::{FRONT, LONGEST, PART, PARTS, Part, REGION, Rows};
 use super::simd::*;
 use super::*;
 use crate::deflate::counts::lengths;
@@ -38,7 +38,7 @@ simd! {
     /// in front of these.
     pub(super) fn find(cpu, work: &mut Passes, from: usize, to: usize, cut: usize) -> usize {
         let Passes { steps, costs, prices, rows: Rows { bytes, parts, hash: longest, .. }, .. } = work;
-        let Part { near, symbols } = &parts[from / PART % 2];
+        let Part { near, symbols } = &parts[(from / PART).min(PARTS - 1)];
         let offsets = prices[OFFSETS..].first_chunk().unwrap();
         // Longer matches have smaller numbers, so they win if the cost is the same. The rows have no matches of the last two lengths.
         let lens: [u16; 16] = core::array::from_fn(|i| {
