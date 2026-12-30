@@ -261,7 +261,7 @@ fn fast_loop<C: Cpu>(cpu: C, t: &View, s: &mut Input, out: &mut Output) -> (u64,
     let limit = limit.min(*max);
     // The low 6 bits of `left` say how many bits of `buf` are valid at least. `next` is the byte that the bits behind those
     // come from.
-    let mut buf = if cfg!(target_arch = "aarch64") {
+    let mut buf = if C::LARGE {
         // (A call would take registers from the loop.)
         let Some(first) = load(all, next) else { return nothing };
         first >> (s.pos & 7)
