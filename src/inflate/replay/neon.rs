@@ -254,11 +254,14 @@ fn write<const SIZE: usize>(w: &mut Window, [mut text, text2]: [uint16x8_t; 2], 
     Some(G)
 }
 
-/// How many bytes each record of a group has to copy if 32 aren't enough: 64, and then this copies what is behind them. Returns 0 if
-/// [`special`] has to write the output.
+/// How many bytes each record of a group has to copy if 16 aren't enough: 32 if no match is longer than `short`, or else 64, and then this
+/// copies what is behind them. Returns 0 if [`special`] has to write the output.
 #[target_feature(enable = "neon")]
 #[inline]
-fn larger(w: &mut Window, g: Group, p: Places, begin: u64) -> usize {
+fn larger(w: &mut Window, g: Group, p: Places, begin: u64, short: uint16x8_t) -> usize {
+    if too_long(g.size, g.literals, g.reach, short) == 0 {
+        return 32;
+    }
     // (Hidden, so that this number isn't in a register all the time.)
     let long = too_long(g.size, g.literals, in_steps(g.reach), hide(set(64)));
     if long == 0 || ends(w, g, p, begin, long).is_some() { 64 } else { 0 }
@@ -343,13 +346,7 @@ fn look_ahead(
         }
         let mut g = group;
         let Some((places, end)) = find_places(&mut g, begin, limit) else { break };
-        let size = if g.special & ONE_BIT == 0 {
-            16
-        } else if too_long(g.size, g.literals, g.reach, short[1]) == 0 {
-            32
-        } else {
-            larger(w, g, places, begin)
-        };
+        let size = if g.special & ONE_BIT == 0 { 16 } else { larger(w, g, places, begin, short[1]) };
         let done = match size {
             16 => write::<16>(w, g.text, places),
             32 => write::<32>(w, g.text, places),
@@ -375,19 +372,19 @@ fn look_ahead(
 }
 
 /// The same, but the output of a group is written while the next one is looked at: an instruction here and there. Only copies of 64 bytes
-/// come right behind that. All others have 32 bytes: with a form of its own for 16, this would take about 360 bytes more, and only data with
-/// hardly any longer matches, such as a list of words, would be faster.
+/// come right behind that. (With fewer kinds of copies, some data takes up to a quarter more time on a Neoverse N2: that CPU has to wait when
+/// it reads what was written just before, and larger copies than necessary make that more likely.)
 #[target_feature(enable = "neon")]
 fn interleave(
     t: &Large,
     rows: &Rows,
-    short: u32,
+    short: [u32; 2],
     w: &mut Window,
     limit: usize,
     records: &mut Records,
     at: &mut usize,
 ) -> bool {
-    let short = set(short);
+    let short = short.map(|n| set(n));
     let (mut i, mut begin) = (records.from, *at as u64);
     // What is left to do for the group before: `size` is how many bytes each record copies, or 0 if all of its output is there.
     let nothing = ([set(0); 2], Places { start: 0, to: 0, from: 0 }, 0);
@@ -401,16 +398,20 @@ fn interleave(
         let late = |v: u128| whole([hidden(v as u64), hidden((v >> 64) as u64)]);
         let p = Places { start: late(places.start), to: late(places.to), from: late(places.from) };
         let text16 = [hide(text[0]), hide(text[1])];
-        let mut group = if hidden(size as u32) == 32 {
-            prepare::<1>([e, c, x], short, |k| {
+        let mut group = match hidden(size as u32) {
+            16 => prepare::<1>([e, c, x], short[0], |k| {
+                let _ = write_one::<16>(w, text16[k / 4], p.half(k / 4), k % 4);
+            }),
+            32 => prepare::<2>([e, c, x], short[0], |k| {
                 let _ = write_one::<32>(w, text16[k / 4], p.half(k / 4), k % 4);
-            })
-        } else {
-            let group = prepare::<2>([e, c, x], short, |_| ());
-            if size != 0 {
-                let _ = write::<64>(w, text16, p);
+            }),
+            _ => {
+                let group = prepare::<3>([e, c, x], short[0], |_| ());
+                if size != 0 {
+                    let _ = write::<64>(w, text16, p);
+                }
+                group
             }
-            group
         };
         if is_over {
             break;
@@ -423,9 +424,9 @@ fn interleave(
         }
         let as_read = group;
         let Some((next, end)) = find_places(&mut group, begin, limit) else { break };
-        (text, places, size) = (group.text, next, 32);
+        (text, places, size) = (group.text, next, 16);
         if group.special & ONE_BIT != 0 {
-            size = larger(w, group, places, begin);
+            size = larger(w, group, places, begin, short[1]);
             if size == 0 {
                 let done = special(rows, w, &{ as_read }, &{ places });
                 if done != G {
@@ -452,7 +453,7 @@ simd_fn! { Neon = "neon"; pub(super) fn replay(t: &Large, rows: &Rows, records: 
         if cfg!(target_vendor = "apple") {
             look_ahead(t, rows, short, w, limit, records, at)
         } else {
-            interleave(t, rows, short[1], w, limit, records, at)
+            interleave(t, rows, short, w, limit, records, at)
         }
     })
 } }
