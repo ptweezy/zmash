@@ -12,9 +12,9 @@ use super::codes::{Code, Runs};
 use super::counts::*;
 use super::header::Header;
 use super::table::{self, Constants, Reversed, Table};
-use super::tables::{PRECODE_PLACE, SYMBOLS};
+use super::tables::{EXTRA, PRECODE_PLACE, SYMBOLS, length_slot};
 use super::tokens::*;
-use super::write::write;
+use super::write::{write, write_one};
 #[cfg(test)]
 use super::{Parts, table::CONSTANTS};
 use crate::common::*;
@@ -145,7 +145,7 @@ impl Scratch {
     /// How many bits a block with these symbols takes, with a header, if its codes are made for other counts
     fn size(&mut self, reversed: &Reversed, counts: &Counts, model: &Counts) -> u64 {
         // A model is made for as few bits as possible. With other counts, a shorter header may be worth it.
-        self.make_codes(model, core::ptr::eq(counts, model));
+        self.make_codes(model, counts == model);
         let Scratch { codes, header, runs, table, .. } = self;
         let size = header.make(runs, codes);
         table::fill(table, reversed, codes, 0);
@@ -408,15 +408,13 @@ impl<'a, 'o> Stream<'a, 'o> {
     }
 
     /// Writes everything up to `end` as a block of its own, with the codes that [`size`](Self::size) has made last. It takes so many bits
-    /// with them, and with the static ones. Only what [`add`](Self::add) gets is joined with other pieces, and the two don't mix.
-    pub(crate) fn block(&mut self, end: usize, matches: &Matches, sizes: [u64; 2]) -> Result<(), NoSpace> {
+    /// with them, and with the static ones. In front of its tokens, there are [`HEAD`] other words. No token is for a length and an offset
+    /// together. Only what [`add`](Self::add) gets is joined with other pieces, and the two don't mix.
+    pub(crate) fn block(&mut self, end: usize, tokens: &[[u8; 4]], sizes: [u64; 2]) -> Result<(), NoSpace> {
         let [piece, next, ..] = &mut *self.pieces;
-        let from = piece.at;
-        debug_assert!(matches.are_right(self.segment.input, [from, end]), "a match that isn't one");
-        let maker = &mut Maker::new(self.segment.padded, [from, end], matches);
-        piece.rows = !0;
-        (next.at, next.word) = (end, maker.fill(self.list, 0).0 as u32);
-        self.write_as(Some(maker), sizes);
+        debug_assert!(are_right(&tokens[HEAD..], &self.segment.input[..end], piece.at), "a match that isn't one");
+        (piece.rows, next.at) = (0, end);
+        self.write_as(Some(tokens), sizes);
         self.pieces[0].at = end;
         self.out.fits()
     }
@@ -435,6 +433,19 @@ impl<'a, 'o> Stream<'a, 'o> {
     #[inline(always)]
     pub(crate) fn len_cost(&self, len: usize) -> u64 {
         (self.scratch.header.precode_lens >> (3 * PRECODE_PLACE[len % 32])).wrapping_sub(1) % 8 + 1
+    }
+
+    /// From now on, [`len_cost`](Self::len_cost) is right for a header with these codewords, each with 3 bits, in the order in which they are sent.
+    /// Returns the ones before.
+    #[inline(always)]
+    pub(crate) fn guess(&mut self, lens: u64) -> u64 {
+        core::mem::replace(&mut self.scratch.header.precode_lens, lens)
+    }
+
+    /// The codewords of the last header
+    #[inline(always)]
+    pub(crate) fn guessed(&self) -> u64 {
+        self.scratch.header.precode_lens
     }
 
     /// Makes one more piece, as large as there is room for in the list, but doesn't add it to the others yet. Returns whether
@@ -562,11 +573,11 @@ impl<'a, 'o> Stream<'a, 'o> {
         }
     }
 
-    /// Writes the first piece as a block that takes so many bits with the codes in memory and with the static ones, or stores it. A
-    /// maker may still have to make some of its tokens. Returns `false`, and nothing is written, if the block turns out to be too large.
-    fn write_as(&mut self, mut maker: Option<&mut Maker>, [dynamic, fixed]: [u64; 2]) -> bool {
+    /// Writes the first piece as a block that takes so many bits with the codes in memory and with the static ones, or stores it. Its tokens are in
+    /// the list, or they are given. Returns `false`, and nothing is written, if the block turns out to be too large.
+    fn write_as(&mut self, given: Option<&[[u8; 4]]>, [dynamic, fixed]: [u64; 2]) -> bool {
         let [Piece { at: from, word, rows, .. }, Piece { at: end, word: next, .. }, ..] = *self.pieces;
-        let mut words = word as usize..next as usize;
+        let words = word as usize..next as usize;
         let done = end == self.segment.input.len();
         let last = done && self.segment.last;
         count!(blocks, 1);
@@ -579,8 +590,8 @@ impl<'a, 'o> Stream<'a, 'o> {
         let bytes = end - self.segment.from + self.segment.unwritten;
         let limit = self.start + bytes as u64 * 8 + (bytes >> 16) as u64 * 40;
         // A decoder copies stored bytes about 20 times as fast as it decodes others, so codes have to save more than a 512th. Only the best
-        // level, whose blocks come with a maker, takes what it can get.
-        let least = if maker.is_none() { (end - from) as u64 / 64 } else { 0 };
+        // level, whose tokens are given, takes what it can get.
+        let least = if given.is_none() { (end - from) as u64 / 64 } else { 0 };
         let most = if done { stored } else { stored.min(limit + 1) };
         let coded_is_less = coded + least < stored && coded < most;
         let before = self.out.bits();
@@ -601,16 +612,17 @@ impl<'a, 'o> Stream<'a, 'o> {
             self.out.put(last as u64 | (BLOCK_STATIC as u64) << 1, 3);
             &self.constants.table
         };
-        loop {
-            prof!(write, write(table, self.list.words.get(words).unwrap_or_default(), self.segment.input, self.out));
-            // The list may not have room for all that a maker makes.
-            let Some(maker) = maker.as_mut().filter(|maker| !maker.is_done()) else { break };
-            words = 0..maker.fill(self.list, 0).0;
-        }
+        prof!(
+            write,
+            match given {
+                Some(tokens) => write_one(table, (tokens, &[]), self.out),
+                None => write(table, self.list.words.get(words).unwrap_or_default(), self.segment.input, self.out),
+            }
+        );
         self.out.append(table[EOB]);
         // With counts of samples, the size was only an estimate until now.
         let size = self.out.position();
-        debug_assert!(size == coded || maker.is_none() && self.pieces[0].counts[SAMPLES] != 0);
+        debug_assert!(size == coded || given.is_none() && self.pieces[0].counts[SAMPLES] != 0);
         let fits = size < most;
         if fits {
             self.written = end;
@@ -691,6 +703,38 @@ impl<'a, 'o> Stream<'a, 'o> {
     pub(crate) fn finish(self) -> usize {
         self.out.bits().bytes()
     }
+}
+
+/// Whether tokens stand for the bytes from `at` to the end of the input, as [`Stream::block`] needs them. This is for debug assertions.
+fn are_right(tokens: &[[u8; 4]], input: &[u8], mut at: usize) -> bool {
+    let (mut tokens, mut right) = (tokens.iter(), true);
+    let extra = |token: &[u8; 4], symbol: usize| {
+        let bits = EXTRA[symbol - LENGTHS] as u32;
+        (u16::from_le_bytes([token[0], token[1]]) as usize) >> (16 - bits)
+    };
+    while let (Some(token), true) = (tokens.next(), right) {
+        let symbol = index(token);
+        if symbol < EOB {
+            right = input.get(at) == Some(&(symbol as u8));
+            at += 1;
+            continue;
+        }
+        let Some(offset) =
+            tokens.next().filter(|offset| (LENGTHS..OFFSETS).contains(&symbol) && index(offset) >= OFFSETS)
+        else {
+            return false;
+        };
+        let len =
+            (3..=MAX_MATCH).find(|&len| length_slot(len - 3).0 == symbol - LENGTHS).unwrap_or(0) + extra(token, symbol);
+        let slot = index(offset) - OFFSETS;
+        let base = if slot < 4 { slot } else { (2 + slot % 2) << (slot / 2 - 1) };
+        let far = 1 + base + extra(offset, slot + OFFSETS);
+        right = far <= at.min(WINDOW_SIZE)
+            && at + len <= input.len()
+            && input[at..at + len] == input[at - far..at - far + len];
+        at += len;
+    }
+    right && at == input.len()
 }
 
 /// Writes a whole segment as a single block with the static codes, or stores it if that isn't larger. Without a look at how often there

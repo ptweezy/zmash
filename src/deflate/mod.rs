@@ -1,6 +1,5 @@
 //! Compression: match finders, and [`block`], which turns their matches into bits
 mod batches;
-mod best;
 mod bits;
 mod block;
 mod codes;
@@ -22,7 +21,9 @@ mod fast_avx2;
 mod fast_plain;
 mod header;
 mod lanes;
+#[macro_use]
 mod middle;
+mod best;
 #[cfg(any(
     test,
     not(any(

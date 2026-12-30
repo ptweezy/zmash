@@ -44,7 +44,7 @@ const _: () = assert!(length_slot(255).0 == NUM_LITLEN_USED - 1 - (EOB + 1));
 
 /// When the length of each precode symbol is sent: 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15
 pub(crate) static PRECODE_PLACE: [u8; 32] =
-    [3, 17, 15, 13, 11, 9, 7, 5, 4, 6, 8, 10, 12, 14, 16, 18, 0, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    [3, 17, 15, 13, 11, 9, 7, 5, 4, 6, 8, 10, 12, 14, 16, 18, 0, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 /// For each length from 3 to 34, minus 3: its symbol minus 257
 pub(crate) static LENGTH_SLOT: [u8; 32] = {

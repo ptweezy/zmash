@@ -38,7 +38,7 @@ macro_rules! plain {
         }
     )*};
 }
-plain!(u8 i8 u16 i16 u32 i32 u64 i64 usize);
+plain!(u8 i8 u16 i16 u32 i32 u64 i64 usize f32);
 // SAFETY: arrays have no padding between their elements
 unsafe impl<T: Plain, const N: usize> Plain for [T; N] {}
 

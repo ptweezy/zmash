@@ -109,7 +109,7 @@ fn prepare<const N: usize>(batch: &mut Batch, next: &Next) {
 
 /// The token for a match, if it isn't too long
 #[inline(always)]
-fn token(start: u32, end: u32, offset: u32) -> u32 {
+pub(crate) fn token(start: u32, end: u32, offset: u32) -> u32 {
     // A float has the offset's symbol in its exponent and the highest bit below it, and then the extra bits.
     (end.wrapping_sub(start) << 21).wrapping_add(float(offset.wrapping_sub(1)) >> 6).wrapping_add(FIRST)
 }
@@ -145,7 +145,7 @@ pub(crate) struct Maker<'a> {
     pub(crate) at: usize,
     end: usize,
     /// The next match to look at
-    next: usize,
+    pub(crate) next: usize,
     pub(crate) matches: &'a Matches,
     /// What is behind the piece doesn't matter, but if there is something, the literals behind the last matches can be read faster.
     input: &'a [u8],
@@ -255,28 +255,34 @@ impl Words<'_> {
         self.at += HEAD;
     }
 
-    /// Puts the tokens of a match with more than 34 bytes into the list, two for up to 258 bytes, instead of the last one that is there.
-    // 64-bit ARM has enough registers for it within its caller, where it takes fewer bytes.
-    #[cfg_attr(not(target_arch = "aarch64"), inline(never))]
-    fn long_match(&mut self, mut left: u32) {
-        self.at -= 1;
-        // A row has as many entries as there are columns.
-        let token = u32::from_le_bytes(self.view()[0]);
-        let offset = token % ((COLUMNS as u32) << ENTRY) | (OFFSETS as u32) << ENTRY;
-        while left != 0 {
-            // What is left then has at least 3 bytes again.
-            let all = left as usize;
-            let len = if all > MAX_MATCH { MAX_MATCH.min(all - MIN_MATCH) } else { all };
-            left -= len as u32;
-            // As in `length_slot`, where length 258 counts as 259. Its extra bits are too high for the token.
-            let x = (len - MIN_MATCH) as u32 + (len == MAX_MATCH) as u32;
-            let extra = (x | 4).ilog2() - 2;
-            let slot = 4 * extra + (x >> extra);
-            let length = (LENGTHS as u32 + slot) << ENTRY | x << (ENTRY - extra) & 0xffff;
-            self.view()[..2].copy_from_slice(&[length, offset].map(u32::to_le_bytes));
-            self.at += 2;
-        }
+    /// Puts the tokens of a match with more than 34 bytes into the list instead of the last one that is there.
+    #[inline(always)]
+    fn long_match(&mut self, left: u32) {
+        self.at = pairs(self.list, self.at - 1, left);
     }
+}
+
+/// Makes the token of a match into two of them for up to 258 bytes, one for the length and one for the offset. Returns where they end.
+#[inline(never)]
+pub(crate) fn pairs(list: &mut [[u8; 4]], mut at: usize, mut left: u32) -> usize {
+    // A row has as many entries as there are columns.
+    let token = u32::from_le_bytes(*there(list.get(at)));
+    let offset = token % ((COLUMNS as u32) << ENTRY) | (OFFSETS as u32) << ENTRY;
+    while left != 0 {
+        no_unrolling();
+        // What is left then has at least 3 bytes again.
+        let all = left as usize;
+        let len = if all > MAX_MATCH { MAX_MATCH.min(all - MIN_MATCH) } else { all };
+        left -= len as u32;
+        // As in `length_slot`, where length 258 counts as 259. Its extra bits are too high for the token.
+        let x = (len - MIN_MATCH) as u32 + (len == MAX_MATCH) as u32;
+        let extra = (x | 4).ilog2() - 2;
+        let slot = 4 * extra + (x >> extra);
+        let length = (LENGTHS as u32 + slot) << ENTRY | x << (ENTRY - extra) & 0xffff;
+        *chunk_mut(list, at) = [length, offset].map(u32::to_le_bytes);
+        at += 2;
+    }
+    at
 }
 
 /// The next matches in one of the three lists

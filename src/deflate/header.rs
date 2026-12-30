@@ -19,7 +19,7 @@ zeroable! {
         /// How many lengths are sent for literals and lengths, for offsets, and for the precode
         sent: [usize; 3],
         /// The lengths of the precode's codewords as they are sent
-        pub(super) precode_lens: u64,
+        pub(in crate::deflate) precode_lens: u64,
         count: usize,
         /// How often each symbol of the precode comes: the lengths themselves, and 16 to 18, which repeat a length
         counts: [u32; 40],

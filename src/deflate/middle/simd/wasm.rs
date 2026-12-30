@@ -128,6 +128,10 @@ fn set_turned(to: &mut Turned, part: usize, row: usize, tile: usize, v: V) {
 fn tiles(from: &Column, part: usize) -> V { load128(&from[part % 16]) }
 fn set_tiles(to: &mut Column, part: usize, v: V) { store128(&mut to[part % 16], v) }
 fn mixed(x: V, y: V) -> [V; 2] { zipped(x, y) }
+fn largest(x: V) -> u8 {
+    let x = v128_not(x);
+    !least(u8x16_min(x, u16x8_shr(x, 8))) as u8
+}
 fn row_16(from: &[u16; 16], part: usize) -> V { load128(&from.as_chunks::<8>().0[part % 2]) }
 fn plus_16(x: V, y: V) -> V { u16x8_add_sat(x, y) }
 fn push(table: &mut Table, down: u32, hash: &[u32; 4], first: u32) -> [u16; 4] {

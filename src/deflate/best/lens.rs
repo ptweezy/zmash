@@ -1,98 +1,404 @@
-//! Codewords whose lengths take fewer bits in the header
+//! Codes whose lengths take few bits in the header
+//!
+//! What a length takes there depends on all the others, and which lengths are the best depends on what they take. So [`Lens::search`] goes in
+//! circles. A shortest path finds the lengths with which a block takes the least if they cost what they did in the last header. How much of
+//! the code space they take isn't fixed there, it only has a price. So Huffman's algorithm then makes a code that is like them and takes all
+//! of the space, and this code has the next header.
+//!
+//! Numbers are [`hidden`] where the compiler would write something twice, or in a longer way, if it knew them.
 use super::*;
+use core::array::from_fn;
+use core::mem::offset_of;
 
-/// Costs are in 1/16 bits, and above so many others: whether the length in front of it is another one, and the length itself.
-const BIT: u64 = 16;
-const COST: u32 = 5;
-const NEW: u64 = 16;
+/// The whole code space: a codeword of n bits takes 2^-n of it.
+const WHOLE: u32 = 1 << 15;
+/// Up to so many unused symbols in a row can all get codewords, as runs are short in the header.
+const GAP: usize = 12;
+/// When so many tries are left, the search starts again: as if the last header had other codewords, whose lengths come from this number.
+const STARTS: u32 = 1 << 15 | 1 << 10 | 1 << 5;
+const OTHER: u64 = -0x12345679i64 as u64;
+/// This is the number of the first symbol in the tree. The pairs of each alphabet have the numbers in front of its symbols. Those below 256 are
+/// for the classes, and 0 stands for nothing.
+const TREE: usize = 256 + OFFSETS;
+/// Everything weighs so little that it's in a class before this one.
+const LAST: u32 = 2048 + 1280;
+/// The first step of literals and lengths. The first one of offsets is 64 places behind it. The steps go on in front of these.
+const FIRST: usize = 319;
 
-/// Neither literals and lengths nor offsets have the last two symbols that their codes have room for.
-const LENS: usize = SYMBOLS - 4;
-fn symbol(i: usize) -> usize {
-    if i < OFFSETS - 2 { i } else { i + 2 }
-}
+/// What the shortest path has for a symbol, in 32 places. The first 12 are for the lengths from 1 to 12: the least that everything up to here
+/// takes if the symbol has that length. From `NOW` on, there is the same for each of them, minus what the codewords would take if all symbols
+/// had that length.
+type Step = [f32; 32];
+/// The least of the first 12
+const LEAST: usize = 12;
+/// How often the symbol comes, as a negative number
+const TIMES: usize = 13;
+/// Its number. This one and the next are the bits of integers.
+const SYMBOL: usize = 14;
+/// If its length isn't a repeated one, the last symbol before it that has a codeword is that of the step behind this one.
+const BACK: usize = 15;
+const NOW: usize = 16;
 
 zeroable! {
-    #[repr(C)]
+    #[repr(C, align(64))]
     pub(crate) struct Lens {
-        /// The counts for which the latest codes are made: those of the block, or the shares of the code space
-        pub(super) model: Counts,
-        _page: [u32; 1024 - SYMBOLS - 8],
-        /// The least that everything up to a symbol takes if it has a certain length, and then the least of those
-        pub(super) rows: [[u64; 17]; 512],
+        /// For literals and lengths, and for offsets: what the whole code space costs, in bits, and which number the steps end in front of
+        prices: [f32; 2],
+        ends: [u16; 2],
+        /// For each symbol of the header: what it takes there with its extra bits
+        head: [f32; 20],
+        /// For each length: what its part of the code space costs, and itself as a number
+        space: [f32; 20],
+        lens: [f32; 20],
+        /// What each symbol and pair weighs until it becomes a part of a pair. These are negative numbers, because the bits of light ones are less
+        /// then, as integers, and nothing comes last.
+        weights: [f32; TREE + 512],
+        /// The code with which the block takes the least so far. It's here because x86-64 CPUs are slow with places that are 4 KB apart.
+        best: Counts,
+        /// The first symbol of each class. For each symbol: the next one in its class, then the pair that it is a part of, and at last its part of
+        /// the code space. The last 9 numbers are only there so that the steps begin where a line of the cache does.
+        above: [u32; 1024 + 9],
+        /// Six steps with zeros are behind the first one of each alphabet.
+        steps: [Step; 512 + 8],
     }
+}
+// Some CPUs take longer for four numbers that are in two of these lines.
+const _: () = assert!(offset_of!(Lens, steps) % 64 == 0);
+
+/// These are single instructions, unlike `min` and `max`.
+#[inline(always)]
+fn less(a: f32, b: f32) -> f32 {
+    if a < b { a } else { b }
+}
+#[inline(always)]
+fn more(a: f32, b: f32) -> f32 {
+    if a > b { a } else { b }
+}
+
+#[inline(always)]
+fn count(x: u32) -> f32 {
+    x as i32 as f32
+}
+
+/// Four numbers from number 4 * q on
+#[inline(always)]
+fn four(x: &[f32], q: usize) -> &[f32; 4] {
+    &x.as_chunks::<4>().0[q]
 }
 
 impl Lens {
-    /// Looks for codes with which a block takes few bits together with its header. Returns how many these are, and how many it takes
-    /// with the static codes. `best` becomes the counts for which the codes are made: those of the block or, if other codes are better,
-    /// the shares of the code space that these have.
-    #[inline(always)]
-    pub(crate) fn improve(
-        &mut self,
-        stream: &mut Stream,
-        counts: &Counts,
-        best: &mut Counts,
-        tries: usize,
-    ) -> [u64; 2] {
-        // A codeword takes `2 * price >> length` for its share of the code space, for literals and lengths and for offsets. These numbers
-        // become the right ones for the counts below.
-        let (mut prices, mut least) = ([12 * BIT << 15; 2], !0);
-        self.model = *counts;
-        let fixed = size_with(counts, &stream.constants.table);
-        for left in (0..tries).rev() {
+    /// Looks for codes with which a block takes few bits together with its header, makes them, and returns how many bits that is. The first ones
+    /// are Huffman's. So many `tries` come after these, but none if they take more than `most` bits. They start from the header that the last
+    /// search has left in the stream.
+    #[inline(never)]
+    pub(super) fn search(&mut self, stream: &mut Stream, counts: &Counts, tries: usize, most: u64) -> u64 {
+        let (mut tries, mut least, mut start) = (tries as i32, !0u32, stream.guessed());
+        loop {
             no_unrolling();
-            let size = stream.size(counts, &self.model);
+            let code = if tries < 0 {
+                &self.best
+            } else {
+                // The offsets come first, as their pairs have numbers of lengths.
+                let mut i = hidden(1);
+                loop {
+                    no_unrolling();
+                    if hidden(least) == !0 {
+                        self.list(counts, i)
+                    } else {
+                        self.find(stream, i)
+                    }
+                    shortest(&mut self.weights, &mut self.above, i, 31 * (tries as usize % 2));
+                    if i == 0 {
+                        break chunk(&self.above, TREE);
+                    }
+                    i -= 1;
+                }
+            };
+            let size = stream.size(counts, code) as u32;
             if size < least {
-                (least, *best) = (size, self.model);
+                (least, self.best) = (size, *chunk(&self.above, TREE));
             }
-            // Nothing makes it so much smaller than with the static codes. This saves time in short messages.
-            if left == 0 || size - size / 8 > fixed {
-                break;
+            if tries <= 0 || least > most as u32 {
+                if size <= least {
+                    return least as u64;
+                }
+                // With -1 tries, the best code is made again.
+                tries = 0;
             }
-            // If more than all of the code space is in use, it gets dearer.
-            for (i, price) in prices.iter_mut().enumerate() {
-                no_unrolling();
-                *price = *price * sum(&self.model[[0..OFFSETS, OFFSETS..SYMBOLS][i % 2].clone()]) as u64 >> 15;
+            tries -= 1;
+            if STARTS >> (tries as u32 % 32) & 1 != 0 {
+                start = OTHER.wrapping_mul(tries as u64);
             }
-            // What the header takes depends on the codes, and they depend on that.
-            self.find(counts, prices, stream);
+            if start != 0 {
+                stream.guess(core::mem::take(&mut start));
+            }
         }
-        [least, fixed]
     }
 
-    /// Finds the best lengths for these prices of the code space. They become counts that lead to them.
+    /// Lists the symbols of an alphabet that a block has, and those in short gaps between them. Each symbol weighs as much as it is there.
     #[inline(never)]
-    fn find(&mut self, counts: &Counts, prices: [u64; 2], stream: &Stream) {
-        let Lens { rows, model, .. } = self;
-        for i in 0..LENS {
+    fn list(&mut self, counts: &Counts, i: usize) {
+        let Lens { prices, ends, weights, steps, .. } = self;
+        let i = i % 2;
+        let (mut symbol, last) = (i * OFFSETS, OFFSETS + i * COLUMNS - 1);
+        let first = FIRST + 2 * hidden(i * COLUMNS);
+        // The place for the next symbol, and the one behind the last used symbol. After a long gap, it goes on there.
+        let (mut end, mut used, mut sum) = (first, first, 0.0);
+        loop {
             no_unrolling();
-            let symbol = symbol(i);
-            let (price, count) = (prices[(symbol >= OFFSETS) as usize], counts[symbol] as u64 * (BIT << COST));
-            let [row, next] = &mut rows[i..][..2] else { unreachable!() };
-            let least = row[16] >> COST << COST;
-            let mut best = !0;
-            for (len, to) in next[..16].iter_mut().enumerate() {
+            // This way, nothing is 0.0 instead of -0.0, whose bits aren't 0.
+            let times = -(counts[symbol] as i32) as f32;
+            sum += times;
+            weights[TREE + symbol] = times;
+            if times.to_bits() != 0 {
                 no_unrolling();
-                let before = (len as u64).wrapping_sub(1);
-                // Repeated lengths have symbols of their own, above all unused ones: 3 / 16 bits, or 12 / 16 for all others.
-                let same = (row[len % 16] >> COST << COST) + ((12 << COST) >> (before >> 62 & 2));
-                let new = least + stream.len_cost(len) * (BIT << COST) + NEW;
-                // Without a codeword, a symbol would take more than everything else.
-                let takes = count * (before % (1 << 20) + 1) + (price >> (before % 64) << COST);
-                *to = same.min(new) + takes + len as u64;
-                best = best.min(*to);
+                if used > end + GAP {
+                    end = used;
+                }
+                used = end - 1;
             }
-            next[16] = best;
+            let step = &mut steps[end % 512];
+            (step[SYMBOL], step[TIMES]) = (f32::from_bits(symbol as u32), times);
+            end -= 1;
+            if symbol >= last {
+                break;
+            }
+            symbol += 1;
         }
-        let mut last = rows[LENS][16];
-        for i in (0..LENS).rev() {
+        (ends[i], prices[i]) = (used as u16, sum * -1.5);
+    }
+
+    /// Finds the best lengths of an alphabet for the last header and price. Then each symbol gets a weight with which Huffman's code has the
+    /// same lengths, unless others are nearly as good.
+    #[inline(never)]
+    fn find(&mut self, stream: &Stream, i: usize) {
+        let Lens { prices, ends, head, space, lens, weights, steps, .. } = self;
+        let i = i % 2;
+        // The code space of literals and lengths costs more than a run can save.
+        let far = prices[0];
+        let price = &mut prices[i];
+        let mut half = *price;
+        for i in 0..19 {
             no_unrolling();
-            let (symbol, len) = (symbol(i), last as u32 % 16);
-            // Whatever the prices are, a symbol that is there gets a codeword.
-            let Some(share) = model.get_mut(symbol) else { return };
-            *share = ((1 << 14) >> (len.wrapping_sub(1) % 32)).max((counts[symbol] != 0) as u32);
-            last = rows[i][if last & NEW != 0 { 16 } else { last as usize % 16 }];
+            head[i] = count(stream.len_cost(i) as u32 + EXTRA[PRECODE - EOB - 1 + i] as u32);
+            (lens[i], space[i]) = (count(i as u32), half);
+            half *= 0.5;
+        }
+        let again = head[16];
+
+        let (first, end) = (FIRST + i * 64, ends[i] as usize);
+        if end >= first {
+            return;
+        }
+        let mut at = first;
+        // The least that everything takes up to here, and up to the last used symbol, whose step is in front of `back`. What zeros take since then
+        let (mut least, mut before, mut run, mut back) = (0.0, 0.0, 0.0, at);
+        loop {
+            no_unrolling();
+            let Some([step, last, _, d, c, b, a]) = steps[at % 512..].first_chunk_mut::<7>() else { break };
+            if last[TIMES].to_bits() != 0 {
+                no_unrolling();
+                (before, run, back) = (least, 0.0, at);
+            }
+            // After a long gap, and at the beginning, everything seems to take less, so that no run goes over that.
+            if step[SYMBOL].to_bits() != last[SYMBOL].to_bits() + 1 {
+                no_unrolling();
+                before -= far;
+            }
+            // Perhaps none of the symbols since the last used one have codewords.
+            let zeros = before + less(run, head[17]);
+            step[BACK] = f32::from_bits(if zeros < least { back } else { at } as u32);
+            run += head[0];
+            least = less(zeros, least);
+            let times = step[TIMES];
+            // Anything is taken instead of this, as it isn't a number.
+            let mut best = [f32::from_bits(!0); 4];
+            for q in 0..3 {
+                no_unrolling();
+                let (head, lens, space) = (four(&head[1..], q), four(&lens[1..], q), four(&space[1..], q));
+                let [a, b, c, d, now] = [&*a, &*b, &*c, &*d, &*last].map(|step| four(&step[NOW..], q));
+                let all = four(last, q);
+                let old: [f32; 4] = from_fn(|k| all[k] - now[k]);
+                let new: [f32; 4] = from_fn(|k| head[k] + least - old[k]);
+                let same: [f32; 4] = from_fn(|k| less(less(less(a[k], b[k]), c[k]), d[k]) + again);
+                let now: [f32; 4] = from_fn(|k| less(same[k], new[k]));
+                // The last number to be added is the one that everything waits for.
+                let all: [f32; 4] = from_fn(|k| old[k] - lens[k] * times + space[k] + now[k]);
+                best = from_fn(|k| less(best[k], all[k]));
+                step[NOW..].as_chunks_mut::<4>().0[q] = now;
+                step.as_chunks_mut::<4>().0[q] = all;
+            }
+            least = less(less(best[0], best[1]), less(best[2], best[3]));
+            step[LEAST] = least;
+            at -= 1;
+            if at <= end {
+                break;
+            }
+        }
+
+        at = end;
+        // The way back. `run` counts places, which are 32 for each of the next symbols with the same length and weight. What these are is only
+        // known after the first one.
+        let (mut run, mut k, mut own, mut weight, mut sum) = (0, 0, run, before, 0.5);
+        loop {
+            no_unrolling();
+            at += 1;
+            let Some(before) = steps[at % 512..].first_chunk::<9>() else { break };
+            let step = &before[0];
+            run -= 32;
+            if run < 0 {
+                // Any length is possible: this is the shortest one of the best.
+                let (mut shorter, mut all);
+                all = 0.0;
+                (k, own) = (15, *price);
+                loop {
+                    no_unrolling();
+                    shorter = all;
+                    own *= 0.5;
+                    k = (k + 1) % 16;
+                    all = step[k];
+                    let more = all > step[LEAST];
+                    if !more {
+                        break;
+                    }
+                }
+                // It weighs more if a shorter codeword is nearly as good, and less if a longer one is.
+                let longer = step[k + 1];
+                let half = own * 0.5;
+                weight = more(all - longer + half, less(shorter - all, half * 0.5)) - own;
+            }
+            if run <= 0 {
+                // It repeats the length of the 6, 5, 4 or 3 symbols before it, or it has a length of its own.
+                run = hidden(6 * 32u32) as i32;
+                loop {
+                    no_unrolling();
+                    let more = before.as_flattened()[run as u8 as usize + NOW + k] + again > step[NOW + k];
+                    if !more {
+                        break;
+                    }
+                    run -= 32;
+                    if run == 2 * 32 {
+                        run = 0;
+                        at = step[BACK].to_bits() as usize;
+                        break;
+                    }
+                }
+            }
+            weights[TREE + hidden(step[SYMBOL].to_bits()) as usize % 512] = weight;
+            sum += own;
+            if at >= first {
+                break;
+            }
+        }
+        // The space gets more expensive if they take too much of it. Its price never becomes 0, from which there would be no way back.
+        *price = sum;
+    }
+}
+
+/// Huffman's code for the weights of an alphabet, as the parts of the code space that its symbols take. Codewords can still be too long.
+///
+/// Symbols with nearly the same weight are in one class, which is a sorted list. The pairs get heavier and heavier, so they are in order without
+/// one: they count down from the first symbol. If symbols weigh the same, they are in order, too, or with a `turn` of 31, each 32 are the other
+/// way round.
+#[inline(never)]
+fn shortest(weights: &mut [f32; TREE + 512], above: &mut [u32; 1024 + 9], i: usize, turn: usize) {
+    let i = hidden(i * COLUMNS);
+    let end = TREE + OFFSETS + i;
+    // The first class that has a symbol
+    let (mut next, mut class) = (end, LAST);
+    loop {
+        no_unrolling();
+        next = (next - 1) % 1024;
+        if next < TREE + OFFSETS / COLUMNS * i {
+            break;
+        }
+        let symbol = (next ^ turn) % 1024;
+        let bits = weights[symbol].to_bits() as i32;
+        let mut one = 0;
+        if bits != 0 {
+            let new = bits as u32 >> 20;
+            if new < class {
+                no_unrolling();
+                class = new;
+            }
+            let mut at = new as usize % 256;
+            loop {
+                no_unrolling();
+                one = above[at] as usize % 1024;
+                if weights[one].to_bits() as i32 >= bits {
+                    break;
+                }
+                at = one;
+            }
+            above[at] = symbol as u32;
+        }
+        above[symbol] = hidden(one) as u32;
+    }
+    // The lightest pair
+    let mut pair = next;
+    'tree: loop {
+        no_unrolling();
+        let (mut weight, mut two) = (0.0, hidden(0u32));
+        loop {
+            no_unrolling();
+            let mut one = above[class as usize % 256] as usize % 1024;
+            if one == 0 && class < LAST {
+                no_unrolling();
+                class += 1;
+                continue;
+            }
+            if (weights[pair].to_bits() as i32) < weights[one].to_bits() as i32 {
+                one = pair;
+                pair = (pair - 1) % 1024;
+            } else {
+                // Only the whole code was left, and the last pair stays without a second member.
+                if one == 0 {
+                    break 'tree;
+                }
+                above[class as usize % 256] = above[one];
+            }
+            weight += weights[one];
+            weights[one] = 0.0;
+            above[one] = next as u32;
+            two ^= 1;
+            if two == 0 {
+                break;
+            }
+        }
+        weights[next] = weight;
+        next = (next - 1) % 1024;
+    }
+    // Everything takes half as much as the pair that it is a part of, but not less than 1.
+    let mut part = 2 * WHOLE - 1;
+    loop {
+        no_unrolling();
+        above[next] = part;
+        next = (next + 1) % 1024;
+        if next == end {
+            break;
+        }
+        part = above[above[next] as usize % 1024].div_ceil(2);
+    }
+}
+
+#[cfg(test)]
+impl Lens {
+    /// Between two searches, all classes are empty, nothing weighs anything, and there are the steps with zeros.
+    pub(super) fn check(&self) {
+        assert!(self.above[..256].iter().all(|&x| x == 0));
+        assert!(self.weights.iter().all(|&x| x.to_bits() == 0));
+        for first in [FIRST, FIRST + 64] {
+            let zeros = &self.steps[first + 1..][..6];
+            assert!(zeros.as_flattened().iter().all(|x| x.to_bits() == 0));
+        }
+    }
+
+    /// Makes that true again after there was junk.
+    pub(super) fn repair(&mut self) {
+        self.above[..256].fill(0);
+        self.weights.fill(0.0);
+        for first in [FIRST, FIRST + 64] {
+            self.steps[first + 1..][..6].fill([0.0; 32]);
         }
     }
 }

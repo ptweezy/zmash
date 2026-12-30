@@ -247,12 +247,30 @@ impl Case {
                 stream.add(&matches, *end)?;
             } else {
                 let sizes = block_sizes(&mut stream, &counts, *end);
-                stream.block(*end, &matches, sizes)?;
+                stream.block(*end, &tokens_of([from, *end], &self.input, &matches), sizes)?;
             }
             from = *end;
         }
         Ok(stream.finish())
     }
+}
+
+/// The tokens for a part of the input with these matches, as [`Stream::block`] takes them, behind a head
+fn tokens_of([mut at, end]: [usize; 2], input: &[u8], matches: &Matches) -> Vec<[u8; 4]> {
+    let mut tokens = vec![[0xaa; 4]; tokens::HEAD];
+    let literals = |bytes: &[u8], tokens: &mut Vec<_>| tokens.extend(bytes.iter().map(|&byte| [0, 0, byte, 0]));
+    for i in 1..=matches.count {
+        let [from, to, offset] = matches.get(i);
+        literals(&input[at..matches.base + from], &mut tokens);
+        let start = tokens.len();
+        tokens.resize(start + 2 * (to - from).div_ceil(128) + 2, [0; 4]);
+        tokens[start] = tokens::token(0, 0, offset as u32).to_le_bytes();
+        let end = tokens::pairs(&mut tokens, start, (to - from) as u32);
+        tokens.truncate(end);
+        at = matches.base + to;
+    }
+    literals(&input[at..end], &mut tokens);
+    tokens
 }
 
 /// How long a match is, compared with a loop over single bytes, also close to the start and to the end of the input
@@ -546,7 +564,7 @@ fn never_larger_than_stored() {
                 for end in (block..size).step_by(block).chain([size]) {
                     let counts = counts([from, end], &input, &[]);
                     let sizes = block_sizes(&mut stream, &counts, 1);
-                    stream.block(end, &list_of(0, &[], 0), sizes).unwrap();
+                    stream.block(end, &tokens_of([from, end], &input, &list_of(0, &[], 0)), sizes).unwrap();
                     from = end;
                 }
                 let n = stream.finish();

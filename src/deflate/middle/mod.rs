@@ -22,7 +22,7 @@
     allow(dead_code, unreachable_code, unused_imports, unused_mut, unused_variables)
 )]
 #[macro_use]
-mod simd;
+pub(crate) mod simd;
 mod find;
 mod long;
 mod passes;
