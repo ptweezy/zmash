@@ -75,6 +75,17 @@ fn more(a: f32, b: f32) -> f32 {
     if a > b { a } else { b }
 }
 
+/// The sum as it would be in memory. The registers of x86 CPUs without SSE have more bits, and these would lead to another output there.
+#[inline(always)]
+fn add(a: f32, b: f32) -> f32 {
+    let sum = a + b;
+    if cfg!(all(target_arch = "x86", not(target_feature = "sse"))) {
+        f32::from_bits(hidden(sum.to_bits()))
+    } else {
+        sum
+    }
+}
+
 #[inline(always)]
 fn count(x: u32) -> f32 {
     x as i32 as f32
@@ -203,10 +214,10 @@ impl Lens {
             // After a long gap, and at the beginning, everything seems to take less, so that no run goes over that.
             if step[SYMBOL].to_bits() != last[SYMBOL].to_bits() + 1 {
                 no_unrolling();
-                before -= far;
+                before = add(before, -far);
             }
             // Perhaps none of the symbols since the last used one have codewords.
-            let zeros = before + less(run, head[17]);
+            let zeros = add(before, less(run, head[17]));
             step[BACK] = f32::from_bits(if zeros < least { back } else { at } as u32);
             run += head[0];
             least = less(zeros, least);
@@ -218,12 +229,12 @@ impl Lens {
                 let (head, lens, space) = (four(&head[1..], q), four(&lens[1..], q), four(&space[1..], q));
                 let [a, b, c, d, now] = [&*a, &*b, &*c, &*d, &*last].map(|step| four(&step[NOW..], q));
                 let all = four(last, q);
-                let old: [f32; 4] = from_fn(|k| all[k] - now[k]);
-                let new: [f32; 4] = from_fn(|k| head[k] + least - old[k]);
-                let same: [f32; 4] = from_fn(|k| less(less(less(a[k], b[k]), c[k]), d[k]) + again);
+                let old: [f32; 4] = from_fn(|k| add(all[k], -now[k]));
+                let new: [f32; 4] = from_fn(|k| add(add(head[k], least), -old[k]));
+                let same: [f32; 4] = from_fn(|k| add(less(less(less(a[k], b[k]), c[k]), d[k]), again));
                 let now: [f32; 4] = from_fn(|k| less(same[k], new[k]));
                 // The last number to be added is the one that everything waits for.
-                let all: [f32; 4] = from_fn(|k| old[k] - lens[k] * times + space[k] + now[k]);
+                let all: [f32; 4] = from_fn(|k| add(add(add(old[k], -(lens[k] * times)), space[k]), now[k]));
                 best = from_fn(|k| less(best[k], all[k]));
                 step[NOW..].as_chunks_mut::<4>().0[q] = now;
                 step.as_chunks_mut::<4>().0[q] = all;
@@ -239,7 +250,7 @@ impl Lens {
         at = end;
         // The way back. `run` counts places, which are 32 for each of the next symbols with the same length and weight. What these are is only
         // known after the first one.
-        let (mut run, mut k, mut own, mut weight, mut sum) = (0, 0, run, before, 0.5);
+        let (mut run, mut k, mut own, mut weight, mut taken) = (0, 0, run, before, 0.5);
         loop {
             no_unrolling();
             at += 1;
@@ -265,14 +276,14 @@ impl Lens {
                 // It weighs more if a shorter codeword is nearly as good, and less if a longer one is.
                 let longer = step[k + 1];
                 let half = own * 0.5;
-                weight = more(all - longer + half, less(shorter - all, half * 0.5)) - own;
+                weight = add(more(add(add(all, -longer), half), less(add(shorter, -all), half * 0.5)), -own);
             }
             if run <= 0 {
                 // It repeats the length of the 6, 5, 4 or 3 symbols before it, or it has a length of its own.
                 run = hidden(6 * 32u32) as i32;
                 loop {
                     no_unrolling();
-                    let more = before.as_flattened()[run as u8 as usize + NOW + k] + again > step[NOW + k];
+                    let more = add(before.as_flattened()[run as u8 as usize + NOW + k], again) > step[NOW + k];
                     if !more {
                         break;
                     }
@@ -285,13 +296,13 @@ impl Lens {
                 }
             }
             weights[TREE + hidden(step[SYMBOL].to_bits()) as usize % 512] = weight;
-            sum += own;
+            taken = add(taken, own);
             if at >= first {
                 break;
             }
         }
         // The space gets more expensive if they take too much of it. Its price never becomes 0, from which there would be no way back.
-        *price = sum;
+        *price = taken;
     }
 }
 
