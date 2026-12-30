@@ -71,9 +71,18 @@ fn memory() {
     let most = match (cfg!(target_arch = "aarch64"), cfg!(target_vendor = "apple")) {
         (true, true) => 510_000,
         (true, false) => 390_000,
-        _ => 400_000,
+        _ => 402_000,
     };
     assert!(small <= 22_000 && all <= most);
+}
+
+/// The window doesn't fit into what glibc's heap has left when it has grown: up to 128 KB and a page. There, even the smallest output would
+/// use all of it.
+#[cfg(target_os = "linux")]
+#[test]
+fn window_in_new_pages() {
+    let page = if cfg!(target_arch = "aarch64") { 16 << 10 } else { 4 << 10 };
+    assert!(size_of::<Many>() >= (128 << 10) + page);
 }
 
 /// The lanes need more memory than everything else: for records, and for a window if the output is too small for them. Nobody asks for that

@@ -90,9 +90,18 @@ pub struct StreamDecompressor {
 
 /// For so many bytes of a piece, there should be enough room in the window, or else for all of a smaller one.
 const PIECE: usize = 32768;
-/// The window has room for so many bytes behind those that matches can go back to. With 128 KB in all, glibc takes new pages for it, which are
-/// only in use when somebody has written to them. It would clear all of a smaller one.
-pub(super) const NEW: usize = 98304;
+/// The window has room for so many bytes behind those that matches can go back to. In all, that is 128 KB, and on Linux a page more, which can
+/// have 16 KB on 64-bit ARM, as on a Raspberry Pi 5. When glibc's heap grows, or a new thread gets one, it has up to that much more than it
+/// needs. A block that fits into this is cleared, and so all of it is in use. For a larger one, there are new pages, which are only in use when
+/// somebody has written to them.
+pub(super) const NEW: usize = 98_304
+    + if cfg!(not(target_os = "linux")) {
+        0
+    } else if cfg!(target_arch = "aarch64") {
+        16_384
+    } else {
+        4096
+    };
 /// The window is full if there is less room than this. The longest match has to fit.
 const SPARE: usize = 1024;
 /// The window of a small stream
