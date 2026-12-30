@@ -42,8 +42,7 @@ deflate/mod.rs of: this CPU has all finders with SIMD
 deflate/mod.rs segment: one of the limits is for CPUs without SIMD
 deflate/stream.rs whole: for the interface for C, which has tests of its own
 deflate/tokens.rs float: for CPUs without vectors
-deflate/write.rs write_each: only for x86 CPUs without AVX2
-deflate/write.rs write_part: x86 CPUs without AVX2 take write_each() instead
+deflate/write.rs write_part: one way is for CPUs other than x86
 inflate/header.rs read: one way is for 32-bit CPUs without SIMD
 inflate/lanes.rs in_lanes: on ARM servers, the room for the output would have to end just where a block turns out to be a long one
 inflate/lanes.rs round: no address has more than 60 bits

@@ -24,8 +24,6 @@ type Part<'a> = (&'a [[u8; 4]], &'a [u8]);
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 simd_fn! { Avx2 = "avx2,bmi1,bmi2,lzcnt,popcnt";
 fn write_avx2(table: &Table, part: &Part, out: &mut BitWriter) { in_groups(table, part, out) }}
-// 64-bit ARM has enough registers for it within its caller, where it takes fewer bytes.
-#[inline(always)]
 fn write_part(table: &Table, part: &Part, out: &mut BitWriter) {
     if cfg!(not(any(target_arch = "x86_64", target_arch = "x86"))) {
         return in_groups(table, part, out);
