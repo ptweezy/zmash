@@ -638,7 +638,7 @@ impl Way {
         // `pairs` only needs the symbol of the offset and its extra bits. As in `token`, a float has them, and that of twice the number has the right
         // exponent for it.
         let far = offset as u32;
-        let far = ((2 * far.wrapping_sub(1)).max(far.wrapping_add(1)) as i32 as f32).to_bits() >> 6;
+        let far = (far.wrapping_sub(1).wrapping_mul(2).max(far.wrapping_add(1)) as i32 as f32).to_bits() >> 6;
         *part_mut(tokens, way.start) = choose(is_match, far, (first as u32) << ENTRY).to_le_bytes();
         way.count = way.start + 1;
         if is_match {
