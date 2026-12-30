@@ -152,9 +152,9 @@ fn to_64_vnni(adler: u32, data: &[u8], s1: __m256i, x: __m256i, v: __m256i, y: _
 } }
 
 /// The versions for AVX2 and AVX-VNNI, for more than 64 bytes, up to `MOST`. `dot` gives the products of 32 bytes and their weights in
-/// 32-bit lanes, `block` those of `k` bytes with weights that are `e` less than the bytes need, and their sum.
+/// 32-bit lanes, `block` those of 128 bytes with weights that are `e` less than the bytes need, and their sum.
 macro_rules! adler_ymm {
-    ($cpu:ident = $features:literal; $(#[$m:meta])* $name:ident, $k:literal, $e:literal, $dot:expr, $block:expr) => { simd_fn! { $cpu = $features;
+    ($cpu:ident = $features:literal; $(#[$m:meta])* $name:ident, $e:literal, $dot:expr, $block:expr) => { simd_fn! { $cpu = $features;
         $(#[$m])*
         pub(super) fn $name(adler: u32, data: &[u8]) -> u32 {
             let Some(first) = data.first_chunk::<32>() else { return adler };
@@ -164,7 +164,7 @@ macro_rules! adler_ymm {
             let w = load256(weights::<32>(63 - head.len()));
             let x = _mm256_sign_epi8(load256(first), w);
             let (mut s1, mut d) = (_mm256_sad_epu8(x, zero), $dot(x, w));
-            while !rest.len().is_multiple_of($k / 32)
+            while !rest.len().is_multiple_of(4)
                 && let Some((x, more)) = rest.split_first()
             {
                 rest = more;
@@ -173,7 +173,7 @@ macro_rules! adler_ymm {
                 s1 = _mm256_add_epi32(s1, _mm256_sad_epu8(x, zero));
                 no_unrolling();
             }
-            // (There always is a block of 64 bytes, but the compiler doesn't know that, and this is the shortest way out.)
+            // Up to 128 bytes end here.
             if rest.is_empty() {
                 return finish256(adler, data, s1, d);
             }
@@ -181,7 +181,7 @@ macro_rules! adler_ymm {
             if $e != 0 {
                 d = _mm256_sub_epi32(d, s1);
             }
-            for x in rest.as_chunks::<{ $k / 32 }>().0 {
+            for x in rest.as_chunks::<4>().0 {
                 let (p, s) = $block(x);
                 s2 = _mm256_add_epi32(s2, s1);
                 s1 = _mm256_add_epi32(s1, s);
@@ -190,27 +190,26 @@ macro_rules! adler_ymm {
             if $e != 0 {
                 d = _mm256_add_epi32(d, s1);
             }
-            if $k == 128 {
-                s2 = _mm256_add_epi32(s2, s2);
-            }
-            finish_long(adler, data, s1, d, s2)
+            finish_long(adler, data, s1, d, _mm256_add_epi32(s2, s2))
         }
     } };
 }
 adler_ymm! { Avx2 = "avx2,bmi1,bmi2,lzcnt,popcnt";
 /// Continues an Adler-32.
-adler_avx2, 64, 0,
+adler_avx2, 0,
 |x, w| _mm256_madd_epi16(_mm256_maddubs_epi16(x, w), ones16()),
-|x: &[[u8; 32]; 2]| {
-    let (x0, x1) = (load256(&x[0]), load256(&x[1]));
+|x: &[[u8; 32]; 4]| {
+    let (x0, x1, x2, x3) = (load256(&x[0]), load256(&x[1]), load256(&x[2]), load256(&x[3]));
     let dot = |x, at| _mm256_madd_epi16(_mm256_maddubs_epi16(x, load256(weights::<32>(at))), ones16());
     let bytes = |x| _mm256_sad_epu8(x, _mm256_setzero_si256());
-    (_mm256_add_epi32(dot(x0, 0), dot(x1, 32)), _mm256_add_epi32(bytes(x0), bytes(x1)))
+    let s = _mm256_add_epi32(bytes(x0), bytes(x1));
+    let p = _mm256_add_epi32(_mm256_add_epi32(dot(x0, 0), dot(x1, 32)), _mm256_slli_epi32::<6>(s));
+    (_mm256_add_epi32(p, _mm256_add_epi32(dot(x2, 0), dot(x3, 32))), _mm256_add_epi32(s, _mm256_add_epi32(bytes(x2), bytes(x3))))
 } }
 adler_ymm! { Vnni = "avx2,avxvnni,bmi1,bmi2,lzcnt,popcnt";
 /// The same with dot products of bytes. Most of the byte sums come from some with ones, because Intel's cores have only one
 /// port for PSADBW, which other instructions need, too. The weights of a block are 127 down to 0, as they are signed numbers.
-adler_vnni, 128, 1,
+adler_vnni, 1,
 |x, w| _mm256_dpbusd_avx_epi32(_mm256_setzero_si256(), x, w),
 |x: &[[u8; 32]; 4]| {
     let (x0, x1, x2, x3) = (load256(&x[0]), load256(&x[1]), load256(&x[2]), load256(&x[3]));
