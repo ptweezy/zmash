@@ -186,7 +186,7 @@ pub(super) const fn offset_x(base: u32, total: u32, extra: u32) -> u32 {
         // NEON shifts to the right by negative numbers.
         total | (extra + 224) << 8 | base << 16
     } else {
-        base | (32 - extra) << 16 | (32 - total) << 24
+        base + (32 << 16 | 32 << 24) - (extra << 16) - (total << 24)
     }
 }
 
