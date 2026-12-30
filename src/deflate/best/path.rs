@@ -226,7 +226,7 @@ const VECTORS: bool = cfg!(any(
 const HIGH: u8 = 160;
 
 zeroable! {
-    /// What [`plain`] needs for half a row
+    /// What [`plain`](plain()) needs for half a row
     #[repr(C, align(16))]
     struct Room {
         /// Which lanes get new steps
@@ -274,7 +274,7 @@ fn from_mut<const K: usize>(rows: &mut [Row], at: usize) -> &mut [Half; K] {
     chunk_mut(part_mut(rows.as_flattened_mut(), at..).as_chunks_mut().0, 0)
 }
 
-/// The same as [`path`] for CPUs without SIMD
+/// The same as [`path`](path()) for CPUs without SIMD
 #[inline(never)]
 pub(super) fn plain(segment: &mut Segment, work: &mut Work, prices: &Prices, lanes: &Row, hope: bool) {
     // With SIMD on all CPUs, nobody calls this.
