@@ -439,7 +439,7 @@ impl Small {
             }
             more.build_pairs(codes.litlen(), litlen);
             // If a length and an offset have codes of one bit, most tokens are probably the same.
-            lanes_fit = lanes_fit && !(codes.litlen().count(1) != 0 && codes.offset().count(1) != 0);
+            lanes_fit &= !(codes.litlen().count(1) != 0 && codes.offset().count(1) != 0);
         } else {
             (bits, lanes_fit) = (longest.clamp(5, SMALL_BITS), false);
             fill(&mut litlen[..1 << bits], codes.litlen());

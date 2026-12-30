@@ -174,9 +174,9 @@ impl Decompressor {
         let (from, to, read, written) = if let Some(([1, sizes @ ..], from)) = input.split_first_chunk::<5>()
             && let written = from.len()
             && let len = written as u64 // If this has more than 16 bits, it can't be what the header says.
-            && u32::from_le_bytes(*sizes) as u64 == len | (len ^ 0xffff) << 16
-            && format as u32 == 0
-            && written <= output.len()
+            && (u32::from_le_bytes(*sizes) as u64 == len | (len ^ 0xffff) << 16)
+                & (format as u32 == 0)
+                & (written <= output.len())
         {
             // Nothing but one stored block: many short messages can't get any smaller.
             (from, output, input.len(), written)
@@ -204,7 +204,7 @@ impl Decompressor {
                 let result = self.engine.run(&mut place, data, rest, &mut out);
                 read += (place.pos >> 3) as usize;
                 place.pos &= 7;
-                if rest == Rest::Nothing || result != Err(Truncated) {
+                if (rest == Rest::Nothing) | (result != Err(Truncated)) {
                     result?;
                     break;
                 }
@@ -347,7 +347,7 @@ impl Place {
         while self.fields != 0 {
             let field = self.fields & self.fields.wrapping_neg();
             // The size of the extra field and the CRC have two bytes. Everything else goes byte by byte.
-            let size = if field & (4 | 32) != 0 && self.left == 0 { 2 } else { 1 };
+            let size = if (field & (4 | 32) != 0) & (self.left == 0) { 2 } else { 1 };
             let Some(bytes) = s.bytes().get(..size) else { return Err(Truncated) };
             s.pos += 8 * size as u64;
             let next = bytes.iter().rfold(0, |next, &byte| next << 8 | byte as u32);

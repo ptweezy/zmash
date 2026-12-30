@@ -113,7 +113,7 @@ impl<'a> Code<'a> {
     /// Like in zlib, a code is allowed to be incomplete if it has no symbol, or one of one bit.
     fn is_valid(&self) -> bool {
         let end = self.end(MAX_CODELEN);
-        end == 1 << 16 || end == (self.count(1) & 1) << 15
+        (end == 1 << 16) | (end == (self.count(1) & 1) << 15)
     }
 }
 
