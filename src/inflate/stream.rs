@@ -269,7 +269,9 @@ impl StreamDecompressor {
         }
         let max = window.len() - single::ROOM;
         let mut out = Output::new(window, *window_end, max);
-        let is_small = out.at == 0 && replace(read, 0).wrapping_sub(1) < TAIL;
+        // There can be many small streams in a piece, one behind the other. The decoder would take what is behind the next one for a part of
+        // it, and get ready for a long block. So behind a small one, this starts with less.
+        let mut starts_with_less = out.at == 0 && replace(read, 0).wrapping_sub(1) < TAIL && piece.len() > TAIL;
         let mut rest = Rest::Unknown;
         let stop = loop {
             no_unrolling();
@@ -278,9 +280,7 @@ impl StreamDecompressor {
             if left == 0 && piece.is_empty() {
                 break Err(Truncated);
             }
-            // There can be many small streams in a piece, one behind the other. The decoder would take what is behind the next one for a part of
-            // it, and get ready for a long block. So behind a small one, this starts with less.
-            let is_first = is_small && out.at == 0 && piece.len() > TAIL;
+            let is_first = replace(&mut starts_with_less, false);
             // The bridge gets all of a small piece, or else as much as it takes to get past what is left there.
             let fits = !is_first && left + piece.len() + PAD <= bridge.len();
             let n = if place.stage == Stage::Block { HEADER } else { 16 };
@@ -307,8 +307,11 @@ impl StreamDecompressor {
                 break stop;
             }
         };
-        self.new = out.at.saturating_sub(replace(window_end, out.at)); // It can start again: see `Place::header`.
-        Some(stop)
+        let end = out.at;
+        self.new += end.saturating_sub(replace(window_end, end)); // It can start again: see `Place::header`.
+        // Behind a full smaller window, this goes on in the larger one, which an earlier stream may also have left: how much of the input a call
+        // takes doesn't depend on that. Nothing has to move there for so little, so what hasn't been handed out yet stays where it is.
+        if stop == Err(NoSpace) && end < SMALL { self.fill(piece) } else { Some(stop) }
     }
 }
 

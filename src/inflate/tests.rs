@@ -146,6 +146,32 @@ fn short_streams_at_once() {
     }
 }
 
+/// How much of the input a call takes, and how much output there is at once, depends on the stream, but not on those before it or on the memory
+/// that they have left. A short one in front changes how the next one is decoded, and only a long one leaves the larger window.
+#[test]
+fn same_steps() {
+    let mut r = Rng::new(4);
+    let pack = |data: &[u8]| Compressor::new(6).unwrap().compress_to_vec(Format::Raw, data);
+    let data: Vec<u8> = (0..5000).map(|_| (r.below(256) & r.below(256)) as u8).collect();
+    // The second one has few bytes, but its output doesn't fit into the smaller window.
+    let (short, long, repeats) = (pack(&data[..100]), pack(&data), pack(&data[..100].repeat(200)));
+    assert!(long.len() > 3 * TAIL && repeats.len() < TAIL);
+    for stream in [&long, &repeats] {
+        let steps = [&[][..], &[&short], &[&long], &[&long, &short]].map(|before: &[&Vec<u8>]| {
+            let mut d = StreamDecompressor::new(Format::Raw);
+            for one in before {
+                assert_eq!(d.decompress(one, &mut [0; 5000]).unwrap().status, Status::Done);
+                d.reset(Format::Raw);
+            }
+            let first = d.decompress(stream, &mut [0; 10]).unwrap();
+            let mut rest = &stream[first.read..];
+            let chunk = d.next_chunk(&mut rest).unwrap().unwrap().len();
+            (first, chunk, rest.len())
+        });
+        assert!(steps.iter().all(|step| *step == steps[0]), "{steps:?}");
+    }
+}
+
 /// Only a raw stream can be nothing but a stored block.
 #[test]
 fn stored_block_without_header() {

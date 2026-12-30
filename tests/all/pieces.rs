@@ -338,6 +338,18 @@ fn nothing_of_other_streams() {
                     let p = [a.ok()?, b.ok()?];
                     (p.iter().all(|p| p.status != Status::Done) && !r.one_in(100)).then_some(p)
                 };
+                // Sometimes, one of them is new, or had a very short stream last, and the other one didn't. (When the window is full, a few symbols
+                // more or less can be done, depending on where the decoder began. So this is for streams that fit into it.)
+                let kind = r.below(4);
+                if is_same && kind < 2 && same.out.len() < 90_000 {
+                    let d = &mut both[r.below(2)];
+                    if kind == 0 {
+                        *d = new().unwrap();
+                    } else {
+                        d.reset(Format::Raw, None);
+                        assert_eq!(d.decompress(&[3, 0], &mut []).unwrap().status, Status::Done);
+                    }
+                }
                 both.iter_mut().for_each(|d| d.reset(Format::Raw, None));
                 let (mut at, size) = ([0; 2], streams[0].bytes.len());
                 loop {
