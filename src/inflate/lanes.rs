@@ -618,10 +618,11 @@ impl Parallel {
         let short = round_max / 64 * 19;
         // For a large output, the records go to the end of the buffer if there probably is enough room for the output of a short round, with as
         // much of it for each bit as in the last one. Half of it has to fit in front of the records, because the output of the other half can go
-        // where the first ones have been. If there isn't enough after all, the next round goes on where this one stops.
+        // where the first ones have been. If there isn't enough after all, the next round goes on where this one stops. The last one may have
+        // had no output, which says nothing about this one, so there is always room for the longest group and the margin of the replay.
         let is_behind = !HAS_X & lanes.is_none() & (max >= LARGE) & (max as u64 <= FULL * s.end);
-        let room =
-            max.saturating_sub(at + size_of::<[Number; NUMBERS]>()).min(1 << 22) as u32 * 512 / self.ratio.max(1);
+        let front = max.saturating_sub(at + size_of::<[Number; NUMBERS]>() + 4480);
+        let room = front.min(1 << 22) as u32 * 512 / self.ratio.max(1);
         let is_short = !HAS_X & lanes.is_none() & need_less(max) | is_behind & (room < way.min(short));
         // Where the output has to end, which is where the store begins if that is behind it, and the first record there
         let (mut to, mut from) = (max, 0);
@@ -1269,6 +1270,32 @@ mod tests {
         assert!(!p.left(&s, &out).1);
         p.begin(&t.small.codes);
         assert!(p.left(&s, &out).1 || ARM_SERVER);
+    }
+
+    /// Behind a round without any output, nobody knows how much the next one has. So however near the records are, it makes some.
+    #[test]
+    fn room_in_front_of_records() {
+        let Some(cpu) = Loop::cpu() else { return };
+        if HAS_X {
+            return;
+        }
+        // The zeros of the input are matches of 258 bytes, which need the most room.
+        let (mut litlen, mut offset) = (alloc::vec![0; 288], alloc::vec![0; 30]);
+        litlen[..3].fill(3);
+        (litlen[EOB], litlen[285]) = (3, 1);
+        offset[..2].fill(1);
+        let mut memory = Memory::new();
+        memory.set(litlen, offset);
+        let mut t = memory.build();
+        build_for_lanes(cpu, &mut t);
+        let (data, mut bytes) = (alloc::vec![0; 80_000 + PAD], alloc::vec![0; LARGE]);
+        for front in (0..10_000).step_by(50) {
+            let at = LARGE - size_of::<[Number; NUMBERS]>() - front;
+            let (mut s, mut out) = (Input::new(&data, 0, Rest::Short), Output::new(&mut bytes, at, LARGE));
+            let mut p = Parallel { symbol_bits: 8 << 10, ..Parallel::new() };
+            p.round(cpu, (&mut None, &mut None), &mut t, 1 << 18, &mut s, &mut out);
+            assert!(out.at > at, "{front} bytes in front of them");
+        }
     }
 
     /// A large output has the records behind it, and at its end in a smaller block. So it doesn't need the larger one.
