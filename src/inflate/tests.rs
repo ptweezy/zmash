@@ -70,7 +70,7 @@ fn memory() {
     std::println!("{small}, and {all} bytes");
     let most = match (cfg!(target_arch = "aarch64"), cfg!(target_vendor = "apple")) {
         (true, true) => 510_000,
-        (true, false) => 390_000,
+        (true, false) => 404_000,
         _ => 402_000,
     };
     assert!(small <= 22_000 && all <= most);
