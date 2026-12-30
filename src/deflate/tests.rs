@@ -985,6 +985,12 @@ fn memory_of_streams() {
         ];
         assert_eq!(now.map(|n| PARTS[n]), expected.map(|n: usize| PARTS[n]), "level {level}, {first:?}");
     }
+    // A dictionary waits like input, but level 0 has no use for it.
+    for (level, small, large) in [(0, true, false), (1, false, true), (4, true, false)] {
+        let mut c = StreamCompressor::new(level, Format::Zlib).unwrap();
+        c.reset_with_dictionary(Format::Zlib, b"abc");
+        assert_eq!([c.parts().short.is_some(), c.parts().long.is_some()], [small, large], "level {level}");
+    }
     // The small one has room for 12,000 bytes, and as long as input only waits, no output needs any.
     let mut c = StreamCompressor::new(4, Format::Gzip).unwrap();
     for (flush, room) in [(Flush::None, 0), (Flush::Sync, 20_000), (Flush::Finish, 20_000)] {

@@ -84,9 +84,9 @@ pub enum Flush {
 /// It gets its memory when it first needs it, and keeps it for the next streams: what a [`Compressor`] has, and up to 0.25 MB more for input
 /// that waits and for output that there may be no room for. If there always is as much room as [`compress_bound`](Self::compress_bound) says,
 /// a stream that comes in a single call doesn't need that from level 1 on if it has up to 8,000 bytes, and from level 4 on, up to 96 KB. 14 KB are
-/// enough for a stream of up to 12,000 bytes from level 4 on, and for any at level 0 if each call has a flush. When it is gone, the same waits for
-/// the next one as with a [`Compressor`], and what it had of these 0.25 MB. So up to level 8, a new one for each stream is nearly as fast as one
-/// for all of them.
+/// enough for a stream of up to 12,000 bytes from level 4 on, and for any at level 0 if each call has a flush. From level 1 on, the last 32 KB of a
+/// preset dictionary wait there like input. When it is gone, the same waits for the next one as with a [`Compressor`], and what it had of these
+/// 0.25 MB. So up to level 8, a new one for each stream is nearly as fast as one for all of them.
 #[repr(C)] // What is used most comes first, which makes the code for x86-64 shorter.
 pub struct StreamCompressor {
     place: Place,
@@ -168,8 +168,9 @@ impl StreamCompressor {
     pub fn new(level: u32, format: Format) -> Option<StreamCompressor> {
         let compressor = Compressor::new(level)?;
         // The finders of the first levels copy what has less than 64 KB behind it, and that makes them up to 3% slower. And what waits at
-        // level 0 is mostly the start of a long stream, because messages don't have to wait there.
-        let short = if level < 4 { 0 } else { SHORT };
+        // level 0 is mostly the start of a long stream, because messages don't have to wait there. Only a dictionary, of which nothing stays at
+        // that level, goes into the smaller buffer.
+        let short = if level < 4 { (level == 0) as usize } else { SHORT };
         let waiting = Waiting { from: 0, end: 0, base: 0, short };
         Some(StreamCompressor { compressor, waiting, place: Place::new(format), parts: StreamParts::new() })
     }
