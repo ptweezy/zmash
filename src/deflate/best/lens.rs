@@ -14,9 +14,9 @@ use core::mem::offset_of;
 const WHOLE: u32 = 1 << 15;
 /// Up to so many unused symbols in a row can all get codewords, as runs are short in the header.
 const GAP: usize = 12;
-/// When so many tries are left, the search starts again: as if the last header had other codewords, whose lengths come from this number.
-const STARTS: u32 = 1 << 15 | 1 << 10 | 1 << 5;
-const OTHER: u64 = -0x12345679i64 as u64;
+/// When a multiple of four tries is left, the search starts again: as if the last header had other codewords, whose lengths come from this number.
+/// Many of them are long then.
+const OTHER: u64 = -0x050b_8821i64 as u64;
 /// This is the number of the first symbol in the tree. The pairs of each alphabet have the numbers in front of its symbols. Those below 256 are
 /// for the classes, and 0 stands for nothing.
 const TREE: usize = 256 + OFFSETS;
@@ -65,10 +65,16 @@ zeroable! {
 // Some CPUs take longer for four numbers that are in two of these lines.
 const _: () = assert!(offset_of!(Lens, steps) % 64 == 0);
 
-/// These are single instructions, unlike `min` and `max`.
+/// These are single instructions, unlike `min` and `max` on x86. On ARM, it's the other way round, which only matters for the first one.
 #[inline(always)]
 fn less(a: f32, b: f32) -> f32 {
-    if a < b { a } else { b }
+    if cfg!(target_arch = "aarch64") {
+        a.min(b)
+    } else if a < b {
+        a
+    } else {
+        b
+    }
 }
 #[inline(always)]
 fn more(a: f32, b: f32) -> f32 {
@@ -137,7 +143,7 @@ impl Lens {
                 tries = 0;
             }
             tries -= 1;
-            if STARTS >> (tries as u32 % 32) & 1 != 0 {
+            if tries % 4 == 0 && tries > 0 {
                 start = OTHER.wrapping_mul(tries as u64);
             }
             if start != 0 {
@@ -201,6 +207,8 @@ impl Lens {
         if end >= first {
             return;
         }
+        // What the places up to here take without a header, if all have the same length
+        let mut sums = [0.0; 12];
         let mut at = first;
         // The least that everything takes up to here, and up to the last used symbol, whose step is in front of `back`. What zeros take since then
         let (mut least, mut before, mut run, mut back) = (0.0, 0.0, 0.0, at);
@@ -222,23 +230,26 @@ impl Lens {
             run += head[0];
             least = less(zeros, least);
             let times = step[TIMES];
-            // Anything is taken instead of this, as it isn't a number.
-            let mut best = [f32::from_bits(!0); 4];
+            // The least with a length that is repeated, and with one that is sent as it is, but without `least`. Anything is taken instead of what is
+            // there at first, as it isn't a number.
+            let (mut old, mut new) = ([f32::from_bits(!0); 4], [f32::from_bits(!0); 4]);
             for q in 0..3 {
                 no_unrolling();
                 let (head, lens, space) = (four(&head[1..], q), four(&lens[1..], q), four(&space[1..], q));
-                let [a, b, c, d, now] = [&*a, &*b, &*c, &*d, &*last].map(|step| four(&step[NOW..], q));
-                let all = four(last, q);
-                let old: [f32; 4] = from_fn(|k| add(all[k], -now[k]));
-                let new: [f32; 4] = from_fn(|k| add(add(head[k], least), -old[k]));
+                let [a, b, c, d] = [&*a, &*b, &*c, &*d].map(|step| four(&step[NOW..], q));
+                let sum = &mut sums.as_chunks_mut::<4>().0[q];
                 let same: [f32; 4] = from_fn(|k| add(less(less(less(a[k], b[k]), c[k]), d[k]), again));
-                let now: [f32; 4] = from_fn(|k| less(same[k], new[k]));
-                // The last number to be added is the one that everything waits for.
-                let all: [f32; 4] = from_fn(|k| add(add(add(old[k], -(lens[k] * times)), space[k]), now[k]));
-                best = from_fn(|k| less(best[k], all[k]));
-                step[NOW..].as_chunks_mut::<4>().0[q] = now;
-                step.as_chunks_mut::<4>().0[q] = all;
+                step[NOW..].as_chunks_mut::<4>().0[q] = from_fn(|k| less(same[k], add(add(head[k], -sum[k]), least)));
+                let own: [f32; 4] = from_fn(|k| add(space[k], -(lens[k] * times)));
+                *sum = from_fn(|k| add(sum[k], own[k]));
+                let repeated: [f32; 4] = from_fn(|k| add(sum[k], same[k]));
+                let alone: [f32; 4] = from_fn(|k| add(head[k], own[k]));
+                old = from_fn(|k| less(old[k], repeated[k]));
+                new = from_fn(|k| less(new[k], alone[k]));
+                step.as_chunks_mut::<4>().0[q] = from_fn(|k| less(repeated[k], add(alone[k], least)));
             }
+            // Each place waits for the least of the one before. This way, that's only a few steps.
+            let best: [f32; 4] = from_fn(|k| less(old[k], add(new[k], least)));
             least = less(less(best[0], best[1]), less(best[2], best[3]));
             step[LEAST] = least;
             at -= 1;
@@ -308,15 +319,17 @@ impl Lens {
 
 /// Huffman's code for the weights of an alphabet, as the parts of the code space that its symbols take. Codewords can still be too long.
 ///
-/// Symbols with nearly the same weight are in one class, which is a sorted list. The pairs get heavier and heavier, so they are in order without
-/// one: they count down from the first symbol. If symbols weigh the same, they are in order, too, or with a `turn` of 31, each 32 are the other
-/// way round.
+/// Symbols with nearly the same weight are in one class, which is a sorted list, unless there are so many of them that sorting takes too long. The
+/// pairs get heavier and heavier, so they are in order without one: they count down from the first symbol. If symbols weigh the same, they are in
+/// order, too, or with a `turn` of 31, each 32 are the other way round.
 #[inline(never)]
 fn shortest(weights: &mut [f32; TREE + 512], above: &mut [u32; 1024 + 9], i: usize, turn: usize) {
     let i = hidden(i * COLUMNS);
     let end = TREE + OFFSETS + i;
     // The first class that has a symbol
     let (mut next, mut class) = (end, LAST);
+    // How many symbols can still be passed for sorting
+    let mut steps = 512;
     loop {
         no_unrolling();
         next = (next - 1) % 1024;
@@ -336,9 +349,10 @@ fn shortest(weights: &mut [f32; TREE + 512], above: &mut [u32; 1024 + 9], i: usi
             loop {
                 no_unrolling();
                 one = above[at] as usize % 1024;
-                if weights[one].to_bits() as i32 >= bits {
+                if weights[one].to_bits() as i32 >= bits || steps == 0 {
                     break;
                 }
+                steps -= 1;
                 at = one;
             }
             above[at] = symbol as u32;

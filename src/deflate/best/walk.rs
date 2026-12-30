@@ -86,7 +86,7 @@ impl Segment {
             let (symbols, len) = self.step(bits, at as usize);
             if let Some(way) = &mut way {
                 debug_assert_eq!(way.at, self.at(at as usize / LANES, lane));
-                way.push(source, bits, symbols, len);
+                Way::push(source, way, len, bits, symbols);
             }
             for symbol in symbols {
                 group[symbol] += 1;

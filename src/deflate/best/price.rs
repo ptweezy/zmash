@@ -35,37 +35,40 @@ pub(super) fn mix(counts: &Counts, table: &Table, part: u32, to: &mut Bits) {
     let (mut i, mut size) = (SYMBOLS, SYMBOLS - OFFSETS);
     'all: loop {
         no_unrolling();
-        let all = super::part(counts, i - size..i).iter().fold(0, |all, count| {
+        let all = super::part(counts, i - size..i).iter().fold(0u32, |all, count| {
             no_unrolling();
-            all + count
+            all.wrapping_add(*count)
         });
-        let all = log(all + (all < 2) as u32);
+        let all = log(all + (all < 2) as u32) as i32;
         loop {
             no_unrolling();
             i = hidden(i.wrapping_sub(1));
-            let Some(&count) = counts[..SYMBOLS].get(i) else { break 'all };
+            if i >= SYMBOLS {
+                break 'all;
+            }
             // Those of the two offsets that no block has are cut, so that all sums of prices fit.
             let extra = 256 * (if i > EOB { EXTRA[i - EOB - 1] } else { 0 } & 95) as i32;
-            // Unused symbols cost 16 bits, but not with the static codes, which have codewords for all.
-            let mut price = 4096;
-            if count > 0 || part == 0 {
-                let (mut ideal, mut part) = ((all - log(count)) as i32, part as i32);
+            let (ideal, mut part) = (all - log(counts[i]) as i32, part as i32);
+            // An unused symbol costs as much as if it came once, 3 bits more for the header, and at most 16. The static codes have codewords for all.
+            let mut price = (ideal - 127 * 64 + 768).min(4096) + extra;
+            if counts[i] > 0 || part == 0 {
+                let ideal = ideal.max(77);
                 // With only a few symbols, it matters which ones get the shorter codewords.
                 if ideal < 640 {
-                    no_unrolling();
-                    (ideal, part) = (ideal.max(77), part.min(16));
+                    part = part.min(16);
                 }
-                let coded = 256 * (table[i] as i32 & 63) - extra;
-                price = coded + ((ideal - coded) * part >> 6);
+                // The table has the extra bits, too.
+                price = 256 * (table[i] as i32 & 63);
+                price += (ideal + extra - price) * part >> 6;
             }
-            let price = 2 * (price + extra) as u16;
+            let price = 2 * price as u16;
             to[i] = price;
             if i >= OFFSETS {
                 to[i + 32] = least;
                 least = least.min(price);
-            }
-            if hidden(i) == OFFSETS {
-                break;
+                if hidden(i) == OFFSETS {
+                    break;
+                }
             }
         }
         size = i;

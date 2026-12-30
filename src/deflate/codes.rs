@@ -264,6 +264,26 @@ impl Code {
         bits as u64
     }
 
+    /// Takes a code from the parts of the code space that the symbols from `first` on have. Each one is 0 or a power of two, and together, they are
+    /// 2^15. This is only possible if there are at least two codewords, and none has more than 14 bits.
+    #[inline(never)]
+    pub(crate) fn known(&mut self, first: usize, space: &[u32]) -> bool {
+        let (mut all, mut last, mut count, mut end) = (0, !0, 0, first as u32);
+        self.first = end;
+        for &space in space {
+            no_unrolling();
+            end += 1;
+            count += (space != last) as usize;
+            // The length of unused symbols is 0.
+            self.parts[count % ROOM] = [end, (16 - (2 * space | 1).ilog2()) % 16];
+            last = space;
+            all |= space;
+        }
+        // Unused symbols behind the last codeword aren't a part.
+        self.count = count - (last == 0) as usize;
+        all != 0 && all & 0x8001 == 0
+    }
+
     /// Takes a code whose lengths are known.
     // 64-bit ARM has enough registers for it within its caller, where it takes fewer bytes.
     #[cfg_attr(not(target_arch = "aarch64"), inline(never))]
@@ -284,7 +304,7 @@ impl Code {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{simd::NEAR, table::CONSTANTS, tables::EXTRA, tokens::LENGTHS};
+    use super::super::{simd::NEAR, table::CONSTANTS, tables::EXTRA, tests::Random, tokens::LENGTHS};
     use super::*;
 
     /// The shortest possible code with codewords of at most `limit` bits (package-merge). `lens` gets 0 for unused symbols.
@@ -400,6 +420,33 @@ mod tests {
             [(1, 1, 0, 0), (6, 2, 0, 12), (256, 1, 0, 64), (5, 6, 0, 0), (6, 1, 1, 12), (3, 1, 2, 0)]
         {
             assert_eq!(log_int(sum, n, shift), want);
+        }
+    }
+
+    /// If it's known how much of the code space each codeword takes, that's as good as making the code.
+    #[test]
+    fn known_codes() {
+        let mut r = Random::new(1);
+        let [mut known, mut made] = [(); 2].map(|_| crate::mem::zeroed::<Code>().unwrap());
+        for round in 0..if cfg!(miri) { 20 } else { 3000 } {
+            let mut used = alloc::vec![r.below(286)];
+            let mut space = [0; 288];
+            space[used[0]] = 1 << 15;
+            // A codeword gets one bit longer, and a new one takes what is left.
+            for _ in 0..r.size(285) {
+                let (from, to) = (used[r.below(used.len())], r.below(286));
+                if space[from] > 1 && space[to] == 0 {
+                    space[from] /= 2;
+                    space[to] = space[from];
+                    used.push(to);
+                }
+            }
+            let possible = used.len() > 1 && used.iter().all(|&i| space[i] > 1);
+            assert_eq!(known.known(0, &space), possible, "round {round}");
+            if possible {
+                make(&mut made, &space, 15, false);
+                assert_eq!((known.first, known.parts()), (made.first, made.parts()), "round {round}");
+            }
         }
     }
 

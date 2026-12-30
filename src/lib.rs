@@ -28,7 +28,7 @@
 //! Level 10 makes the same output everywhere. Levels 4 to 9 make the same output in all 64-bit programs on CPUs with AVX2 or NEON, and in
 //! WebAssembly with SIMD. The output of levels 1 to 3 depends on the CPU, and so does that of levels 4 to 9 in other programs and on other
 //! CPUs. Without AVX2 or NEON, levels 2 and 3 use the same method, and on x86-64, so do levels 4 to 8. Level 9 works like level 10 there,
-//! but only takes half as long. Levels 1 to 8 use faster code for small inputs.
+//! but with fewer passes, and takes about half as long for large inputs. Levels 1 to 8 use faster code for small inputs.
 //!
 //! Up to 4 KB, level 1 is for speed alone: such an input, or what a stream gets between two flushes, is mostly written with the
 //! codes that the format has for all data. With 1 KB, that takes less than half as long as level 2, and the output is about 20%

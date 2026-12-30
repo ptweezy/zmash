@@ -194,8 +194,8 @@ enum Finder {
     FastPlain(bool),
     Middle(middle::Cpu, &'static middle::Effort),
     Passes(middle::Cpu),
-    /// It has all of its passes, or one out of so many.
-    Best(usize),
+    /// With `true`, it has fewer passes. That's level 9, which only needs it without SIMD.
+    Best(bool),
     #[cfg(any(
         test,
         not(any(
@@ -317,7 +317,7 @@ impl Finder {
         let plain = cfg!(test) && number > PLAIN;
         let level = (if cfg!(test) { number % ALONE } else { number }).clamp(1, MAX_LEVEL) as usize;
         if level >= BEST as usize {
-            return Some(Finder::Best(1));
+            return Some(Finder::Best(false));
         }
         if let Some(cpu) = cpu
             && !plain
@@ -343,7 +343,7 @@ impl Finder {
         ))]
         return Some(match level {
             1..=3 => Finder::FastPlain(level == 1),
-            9 => Finder::Best(3),
+            9 => Finder::Best(true),
             _ => Finder::MiddlePlain,
         });
         #[cfg(not(any(
@@ -609,11 +609,11 @@ impl Compressor {
                     }
                     middle::passes(cpu, passes.as_mut().ok_or(NoMemory)?, stream)?
                 }
-                Finder::Best(step) => {
+                Finder::Best(less) => {
                     if best.is_none() {
                         *best = Best::new();
                     }
-                    best.as_mut().ok_or(NoMemory)?.compress(step, stream)?
+                    best.as_mut().ok_or(NoMemory)?.compress(less, stream)?
                 }
                 #[cfg(any(
                     test,

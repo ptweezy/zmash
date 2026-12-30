@@ -142,10 +142,13 @@ impl Scratch {
             + offset.make(&mut self.runs, &counts[OFFSETS..=SYMBOLS], [OFFSETS as u32, MAX_CODELEN as u32], smooth)
     }
 
-    /// How many bits a block with these symbols takes, with a header, if its codes are made for other counts
-    fn size(&mut self, reversed: &Reversed, counts: &Counts, model: &Counts) -> u64 {
-        // A model is made for as few bits as possible. With other counts, a shorter header may be worth it.
-        self.make_codes(model, counts == model);
+    /// How many bits a block with these symbols takes, with a header, if each codeword takes such a part of the code space, see [`Code::known`]
+    fn size(&mut self, reversed: &Reversed, counts: &Counts, space: &Counts) -> u64 {
+        let [litlen, offset] = &mut self.codes;
+        // The end of the block comes only once, so if there are longer codewords than that, it nearly always has one of them.
+        if space[EOB] < 2 || !litlen.known(0, &space[..OFFSETS]) || !offset.known(OFFSETS, &space[OFFSETS..SYMBOLS]) {
+            self.make_codes(space, false);
+        }
         let Scratch { codes, header, runs, table, .. } = self;
         let size = header.make(runs, codes);
         table::fill(table, reversed, codes, 0);
@@ -420,8 +423,8 @@ impl<'a, 'o> Stream<'a, 'o> {
     }
 
     /// See [`Scratch::size`].
-    pub(crate) fn size(&mut self, counts: &Counts, model: &Counts) -> u64 {
-        self.scratch.size(&self.constants.reversed, counts, model)
+    pub(crate) fn size(&mut self, counts: &Counts, space: &Counts) -> u64 {
+        self.scratch.size(&self.constants.reversed, counts, space)
     }
 
     /// The entries of all symbols after that

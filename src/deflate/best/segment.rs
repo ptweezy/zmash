@@ -1,6 +1,8 @@
 //! A segment of the input with its lanes side by side
 use super::find::{self, Long, NEXT};
+use super::path::VECTORS;
 use super::*;
+use core::cell::Cell;
 
 /// What each row has for every lane: number 1 is the byte, and numbers 3 to 16 are the symbols of the nearest matches with so many bytes. Number
 /// [`LONG`] is the symbol of the nearest match with more than that, and then comes the one of the longest match. The numbers in [`LENS`] have the
@@ -77,10 +79,14 @@ impl Segment {
                 loop {
                     // Behind the end of the input are no matches. The finder knows that only for some places.
                     let from: [u16; 8] = *chunk(offsets, at.min(self.len));
-                    // A float has the symbol in its exponent and in the bit behind it.
                     let to: &mut [u8; 8] = chunk_mut(&mut long.own[0], at);
                     for k in 0..8 {
-                        to[k] = ((((2 * from[k] as i32 + 1) as f32).to_bits() >> 22) as u16).saturating_sub(256) as u8;
+                        to[k] = if VECTORS {
+                            // A float has the symbol in its exponent and in the bit behind it.
+                            ((((2 * from[k] as i32 + 1) as f32).to_bits() >> 22) as u16).saturating_sub(256) as u8
+                        } else {
+                            offset_symbol(from[k] as u32) as u8
+                        };
                     }
                     at = hidden(at + 8);
                     if at >= end {
@@ -89,11 +95,12 @@ impl Segment {
                 }
             }
             // If somebody mixes the first and the second half of the lanes like cards, five times, then what belongs to the same place in each lane
-            // is side by side. Nobody needs the costs before the first pass, so there is room in them.
+            // is side by side. Nobody needs the costs before the first pass, so there is room in them. Byte by byte, that would take much longer than
+            // to get each row from all lanes.
             let mut now: &mut [u8; find::LONG] = there(long.own.get_mut(which));
             let mut next: &mut [u8; find::LONG] = chunk_mut(self.cost.as_flattened_mut(), 0);
             let mut left = hidden(5u32);
-            loop {
+            while VECTORS {
                 let mut at = 0;
                 loop {
                     let [a, b]: [[u8; 16]; 2] = [*chunk(now, at), *chunk(now, at + LANES / 2 * size)];
@@ -115,7 +122,15 @@ impl Segment {
             }
             for i in 0..size {
                 no_unrolling();
-                *there(self.rows[size - i].get_mut(entry)) = *chunk(now, LANES * i);
+                let row = there(self.rows[size - i].get_mut(entry));
+                if VECTORS {
+                    *row = *chunk(now, LANES * i);
+                    continue;
+                }
+                for (lane, to) in row.iter_mut().enumerate() {
+                    no_unrolling();
+                    *to = *part(now, lane * size + i);
+                }
             }
         }
         // Before the first pass, each byte costs so much, but all of them no more than a match.
@@ -125,31 +140,39 @@ impl Segment {
         }
     }
 
-    /// Puts the first rows of each lane behind the end of the lane before it, with what they cost in the last pass. Behind the last lane is the next
-    /// segment. For all others, costs are relative to the row right behind the lane, so its best steps stay the same unless the other rows
-    /// there change. Returns whether they do for some of the lanes in this mask.
-    #[inline(never)]
-    pub(super) fn behind(&mut self, next: Option<&Segment>, lanes: &Row) -> bool {
-        let Segment { cost, part: rows, longest, .. } = self;
-        let far = (*rows).min(ROWS);
-        // The row right behind a lane, which costs 0 there
-        let first: Row = *chunk(cost.as_flattened(), (REACH - 1 + far) * LANES + 1);
-        let mut change = [0; LANES];
-        // The longest match ends in the first one of these rows. There are at least 16.
-        for row in (REACH - 3 - (*longest | 13) as usize..REACH).rev() {
+    /// Puts the first rows of each lane behind the end of the lane before it, with what they cost in the last pass, compared to the row right behind
+    /// it. Behind the last lane is the first one of the next segment, or nothing. At the end of the input, it doesn't matter what is there, because
+    /// no match goes on.
+    #[inline(always)]
+    pub(super) fn behind(&mut self, next: Option<&Segment>, on: &Row) -> bool {
+        let far = self.part.min(ROWS) * LANES;
+        let mut change = [0; 16];
+        let cost = Cell::from_mut(self.cost.as_flattened_mut()).as_slice_of_cells();
+        // First comes the second half of the lanes, because short ones also need what is behind the next one.
+        let mut lane = 15;
+        loop {
             no_unrolling();
-            // One lane farther
-            let now: Row = *chunk(cost.as_flattened(), (row + far) * LANES + 1);
-            let old = &mut cost[row];
-            for i in 0..LANES {
-                let new = now[i].wrapping_sub(first[i]);
-                change[i] |= (new ^ old[i]) & lanes[i];
-                old[i] = new;
+            // Half a row, one lane farther
+            let half = |row: usize| chunk::<16, _>(cost, row * LANES + far + 1 + lane % 16).each_ref().map(Cell::get);
+            let first = half(REACH - 1);
+            // The longest match ends in the first one of these rows. There are at least 16.
+            for row in (REACH - 3 - (self.longest | 13) as usize..REACH).rev() {
+                no_unrolling();
+                cost[row * LANES + LANES - 1].set(next.map_or(0, |next| next.cost.as_flattened()[row * LANES + far]));
+                let now = half(row);
+                for (i, to) in cost[row * LANES + lane % 16..][..16].iter().enumerate() {
+                    let new = now[i].wrapping_sub(first[i]);
+                    change[i] |= (new ^ to.get()) & on[lane % 16 + i];
+                    to.set(new);
+                }
             }
-            old[LANES - 1] = next.map_or(0, |next| chunk::<1, _>(next.cost.as_flattened(), (row + far) * LANES)[0]);
+            if lane == 0 {
+                break;
+            }
+            lane = hidden(0);
         }
         // Nothing is behind the last lane, or another segment, and then there is only one turn, so nobody asks.
-        change[..LANES - 1] != [0; LANES - 1]
+        change != [0; 16]
     }
 
     /// The position of a lane's row

@@ -83,8 +83,16 @@ simd! {
         let load = |row: &Row| cpu.row(row, parts - 1);
         let save = |row: &mut Row, x| cpu.set_row(row, parts - 1, x);
         let slots = mem::table(&SLOTS);
+        // Vectors without a lane that is on are left out, but with `hope`, all rows get something.
+        let (mut first, mut by) = (0, 1);
+        if parts > 1 && !hope {
+            let [low, high] = [0, 1].map(|part| any(cpu, cpu.row(lanes, part)));
+            if low != high {
+                (first, by) = (high as usize, 2);
+            }
+        }
         // For long matches, this begins with the rows that the longest ones can reach.
-        let mut at = hidden(if any_long { 0 } else { REACH - 4 } * parts);
+        let mut at = hidden(if any_long { 0 } else { REACH - 4 } * parts) + first;
         while at < ((*count).min(ROWS) + REACH - 4) * parts {
             no_unrolling();
             let (part, end) = (at % parts, S::N * (at + 1) + 4 * LANES);
@@ -205,7 +213,7 @@ simd! {
                 let more = [0, 1, 2].map(|i| cpu.sub(down, load(&costs[i]))).into_iter().fold(ones, |all, more| cpu.larger(all, more));
                 save(&mut view_mut::<1>(least, end)[0], cpu.sub(down, more));
             }
-            at = hidden(at + 1);
+            at = hidden(at + by);
         }
     }
 }
@@ -214,12 +222,13 @@ simd! {
 const HALF: usize = 16;
 type Half = [u8; HALF];
 /// Whether it has them. Else, what a loop does for all lanes costs too much for those that don't need it.
-const VECTORS: bool = cfg!(any(
+pub(super) const VECTORS: bool = cfg!(any(
     target_feature = "sse2",
     target_feature = "neon",
     target_feature = "altivec",
     target_feature = "lsx",
-    target_feature = "v"
+    target_feature = "v",
+    target_feature = "simd128"
 ));
 
 /// More than any literal costs, and still less than 256 with the price of an offset

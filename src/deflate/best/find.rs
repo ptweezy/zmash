@@ -107,17 +107,18 @@ impl Finder {
         self.origin.wrapping_add(at)
     }
 
-    /// Goes on with the input up to `to`, or not at all if it has seen more. For matches, it has to know what's 32 KB in front of `base`.
+    /// Goes on with the input up to `to`. For matches, it has to know what's 32 KB in front of `base`.
     #[inline(always)]
     pub(super) fn see(&mut self, input: &[u8], base: usize, to: usize) {
-        // Sliding takes as long as some KB of the input. So that much memory is used in streams of small pieces.
-        if self.place(to) + BEHIND > ROOM.min(2 * KEEP + to - base) {
-            self.slide(self.place(base) - KEEP);
+        // Sliding takes as long as some KB of the input, so streams of small pieces only do that about every 32 KB. A region needs most of the room.
+        let by = self.place(base) - KEEP;
+        if by > KEEP - BEHIND || self.place(to) > ROOM - BEHIND {
+            self.slide(by);
         }
         loop {
             no_unrolling();
             let seen = self.at.wrapping_sub(self.origin);
-            let next = to.min(seen + PART).max(seen);
+            let next = to.min(seen + PART);
             self.find(part(input, seen..next));
             if next >= to {
                 break;
