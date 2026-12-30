@@ -4,8 +4,9 @@
 //! full, or when the caller wants everything to come out, all of that is compressed as one [`Segment`], with the same code as
 //! an input that is there as a whole. No block and no match goes on in the next segment. So nothing that is only half done
 //! has to be kept, and a segment is as fast as any other input. If a stream comes in a single call, and isn't larger than a segment, it
-//! doesn't wait anywhere: it is compressed where the caller has it. From level 4 on, a stream begins with a smaller buffer, which is enough
-//! for short ones. At level 0, a segment is a single stored block. That is so short that there is room for its output in the same buffer.
+//! doesn't wait anywhere: it is compressed where the caller has it. (At levels 1 to 3, only short ones are, see [`STAY`].) From level 4 on, a
+//! stream begins with a smaller buffer, which is enough for short ones. At level 0, a segment is a single stored block. That is so short that
+//! there is room for its output in the same buffer.
 use super::block::{HISTORY, PADDING, STORED_MAX};
 use super::*;
 use crate::mem::keep;
@@ -82,9 +83,10 @@ pub enum Flush {
 ///
 /// It gets its memory when it first needs it, and keeps it for the next streams: what a [`Compressor`] has, and up to 0.25 MB more for input
 /// that waits and for output that there may be no room for. If there always is as much room as [`compress_bound`](Self::compress_bound) says,
-/// a stream of up to 96 KB that comes in a single call doesn't need that from level 1 on, and 14 KB are enough for a stream of up to 12,000
-/// bytes from level 4 on, and for any at level 0 if each call has a flush. When it is gone, the same waits for the next one as with a
-/// [`Compressor`], and what it had of these 0.25 MB. So up to level 8, a new one for each stream is nearly as fast as one for all of them.
+/// a stream that comes in a single call doesn't need that from level 1 on if it has up to 8,000 bytes, and from level 4 on, up to 96 KB. 14 KB are
+/// enough for a stream of up to 12,000 bytes from level 4 on, and for any at level 0 if each call has a flush. When it is gone, the same waits for
+/// the next one as with a [`Compressor`], and what it had of these 0.25 MB. So up to level 8, a new one for each stream is nearly as fast as one
+/// for all of them.
 #[repr(C)] // What is used most comes first, which makes the code for x86-64 shorter.
 pub struct StreamCompressor {
     place: Place,
@@ -125,6 +127,10 @@ const GAP: usize = 1024;
 const _: () = assert!(STORED_MAX + GAP + room(STORED_MAX) <= WAITING - USED);
 /// Enough for 100 messages of 100 bytes. With this, all buffers of a stream together have 250,000 bytes.
 const SHORT: usize = 12_008;
+/// The most that levels 1 to 3 compress where the caller has it. Their finders copy up to 64 KB of the end of that, which takes time, and then
+/// these are in use in addition to what the streams that wait have in [`Long`]. A copy of so many bytes takes up two pages, and the first one
+/// always is in use.
+const STAY: usize = 8000;
 
 /// Where the output of a stream is
 pub(super) struct Place {
@@ -340,7 +346,8 @@ impl StreamCompressor {
         // before. (With `&` instead of `&&`, this takes less code.)
         let closed = stored | (flush as u8 >= Flush::Full as u8);
         // If nothing is in front of them, either, they can stay where they are.
-        let alone = closed & !waits & (waiting.end == 0);
+        let stay = stored | (waiting.short != 0) | (len <= STAY);
+        let alone = closed & !waits & (waiting.end == 0) & stay;
         let (mut from, mut padded) = (0, now);
         // Our own memory for output, if the caller doesn't have enough room, and where that begins
         let (mut own, mut start): (&mut [u8], usize) = (&mut [], 0);

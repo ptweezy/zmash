@@ -122,11 +122,12 @@ typedef enum {
 /* Returns NULL if the level doesn't exist or memory runs out. A new one is
  * small, like a new zmash_compressor. It gets as much memory as that one, and up
  * to 0.25 MB more for input that waits and for output that there may be no room for.
- * If there always is as much room as zmash_stream_compress_bound() says, a stream of
- * up to 96 KB that comes in a single call doesn't need that from level 1 on, and
- * 14 KB are enough for a stream of up to 12,000 bytes from level 4 on, and for any
- * at level 0 if each call has a flush. After zmash_stream_compressor_free(), the
- * same waits for the next one as with that one, and what it had of these 0.25 MB. */
+ * If there always is as much room as zmash_stream_compress_bound() says, a stream
+ * that comes in a single call doesn't need that from level 1 on if it has up to
+ * 8,000 bytes, and from level 4 on, up to 96 KB. 14 KB are enough for a stream of up
+ * to 12,000 bytes from level 4 on, and for any at level 0 if each call has a flush.
+ * After zmash_stream_compressor_free(), the same waits for the next one as with that
+ * one, and what it had of these 0.25 MB. */
 ZMASH_API zmash_stream_compressor *zmash_stream_compressor_new(int level, zmash_format format);
 ZMASH_API void zmash_stream_compressor_free(zmash_stream_compressor *c);
 

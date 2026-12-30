@@ -935,7 +935,8 @@ fn waiting_memory() {
 
 /// A stream only asks for memory for input that has to wait, and for output that there may be no room for. From level 4 on, the first buffer
 /// is a small one, and it is enough for short streams if there is room for their output. Level 0 asks for that one if it doesn't need the other
-/// one, but nothing waits there.
+/// one, but nothing waits there. At levels 1 to 3, a stream that comes in a single call only stays where the caller has it if it is short. Its
+/// end gets copied there, and that would be in use in addition to the large buffer of other streams.
 #[test]
 fn memory_of_streams() {
     const PARTS: [&str; 4] = ["", "short", "long", "both"];
@@ -952,7 +953,7 @@ fn memory_of_streams() {
         }
         let mut c = StreamCompressor::new(level, Format::Gzip).unwrap();
         let mut run = |size: usize, room: bool, flush| {
-            let input = &[b'a'; 20_000][..size];
+            let input = &[b'a'; stream::SEGMENT][..size];
             let mut out = vec![0; if room { c.compress_bound(input.len()) } else { 0 }];
             let p = c.compress(input, &mut out, flush).unwrap();
             assert_eq!((p.read, p.status == Status::NeedsOutput), (input.len(), !room));
@@ -962,10 +963,14 @@ fn memory_of_streams() {
             let parts = c.parts();
             parts.short.is_some() as usize + 2 * parts.long.is_some() as usize
         };
-        // Complete streams stay where the caller has them.
+        // Complete streams stay where the caller has them, if they have no more than a segment.
+        let most = if cfg!(miri) { 20_000 } else { stream::SEGMENT };
         if first == Flush::Sync || level != 0 {
-            for (size, flush) in [(1000, Flush::Finish), (1000, Flush::Full), (20_000, Flush::Finish)] {
-                assert_eq!(run(size, true, flush), (level == 0) as usize, "level {level}");
+            for (size, flush) in
+                [(1000, Flush::Finish), (1000, Flush::Full), (8000, Flush::Finish), (most, Flush::Finish)]
+            {
+                let expected = if size == most && matches!(level, 1..=3) { 2 } else { (level == 0) as usize };
+                assert_eq!(PARTS[run(size, true, flush)], PARTS[expected], "level {level}, {size} bytes");
             }
         }
         let now = [
@@ -987,9 +992,9 @@ fn memory_of_streams() {
         assert!(c.parts().short.is_some() && c.parts().long.is_none(), "{flush:?}");
     }
     // If the large one is only there for output, that is near its start.
-    for level in [0, 1, 4, 9] {
+    for (level, size) in [(0, 20_000), (1, 8000), (4, 20_000), (9, 20_000)] {
         let mut c = StreamCompressor::new(level, Format::Gzip).unwrap();
-        let output = c.next_chunk(&mut &[b'a'; 20_000][..], Flush::Finish).unwrap().unwrap().as_ptr().addr();
+        let output = c.next_chunk(&mut &[b'a'; 20_000][..size], Flush::Finish).unwrap().unwrap().as_ptr().addr();
         let before = output - (&raw const **c.parts().long.as_ref().unwrap()).addr();
         assert!(before <= 1024, "level {level}: {before} bytes in front of it");
     }
