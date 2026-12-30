@@ -258,7 +258,7 @@ impl StreamDecompressor {
     #[cfg_attr(target_arch = "x86_64", inline(never))]
     fn fill(&mut self, piece: &mut &[u8]) -> Option<Result<(), DecompressError>> {
         let Self { memory: Decompressor { engine, buffers }, place, bridge_end, window_end, read, .. } = self;
-        let is_large = piece.len() > TAIL || *window_end > SMALL - SPARE;
+        let is_large = (piece.len() > TAIL) | (*window_end > SMALL - SPARE);
         let (bridge, window) = buffers.get(is_large)?;
         // The larger window moves when it is full, and also if there probably isn't enough room for the output of this piece. Otherwise, the
         // lanes would have two short rounds for it. Matches can go back to what stays.
@@ -283,12 +283,9 @@ impl StreamDecompressor {
             let is_first = is_small && out.at == 0 && piece.len() > TAIL;
             // The bridge gets all of a small piece, or else as much as it takes to get past what is left there.
             let fits = !is_first && left + piece.len() + PAD <= bridge.len();
-            let n = match place.stage {
-                _ if fits => piece.len(),
-                _ if is_first => TAIL,
-                Stage::Block => HEADER,
-                _ => 16,
-            };
+            let n = if place.stage == Stage::Block { HEADER } else { 16 };
+            let n = if is_first { TAIL } else { n };
+            let n = if fits { piece.len() } else { n };
             keep(bridge, bridge_end, left);
             place.pos &= 7;
             let is_direct = left == 0 && !fits && !is_first;
