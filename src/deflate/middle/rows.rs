@@ -83,6 +83,8 @@ zeroable! {
         pub(super) hash: Hash,
         /// So many numbers are from one row of `found` to the next one: small regions have them next to each other.
         stride: usize,
+        /// So many are from the row of the last table to that of the first one.
+        most: usize,
         /// [`MANY`] or [`FEW`]
         sizes: u32,
     }
@@ -143,29 +145,33 @@ simd! {
     /// So a length needs to know that with one byte less for one more position. That's why all of this is done for 16 positions more. What
     /// comes behind them only changes their own numbers, and at the end of a region, no match goes that far.
     pub(super) fn fill_in(cpu, rows: &mut Rows, input: &[u8], from: usize, start: usize) {
-        let Rows { bytes, parts, found, unsure, places: list, stride, sizes, .. } = rows;
+        let Rows { bytes, parts, found, unsure, places: list, stride, most, sizes, .. } = rows;
         let Part { near, symbols } = &mut parts[(start / PART).min(PARTS - 1)];
         let at = start % REGION;
-        let mut row = WINDOW_SIZE + at;
-        for k in (0..LONGEST - 2).rev() {
+        // What a table has found for the part, so many numbers behind the row of the last table
+        let table = |row: usize| -> &[u16; PART + 64] {
+            found[(WINDOW_SIZE + at).wrapping_add(row).min(size_of::<Found>() / 2 - PART - 64)..].first_chunk().unwrap()
+        };
+        let mut row = *most;
+        // The first length and the last one only come from their tables.
+        for (k, row) in [(0, row), (LONGEST - 3, 0)] {
             no_unrolling();
-            if *sizes >> 2 * k + 4 & 3 != 0 && row <= size_of::<Found>() / 2 - PART - 64 {
-                near[k][..PART + 64].copy_from_slice(&found[row..][..PART + 64]);
-                row += *stride;
-            }
+            near[k][..PART + 64].copy_from_slice(table(row));
         }
         let bytes: &[u8; PART + 64] = bytes[FRONT + at..].first_chunk().unwrap();
         // Not farther than the input
         let count = input.len().wrapping_sub(from + start).min(PART + 16);
-        // The first length and the last one only come from their tables.
         for k in 1..LONGEST - 3 {
             no_unrolling();
             // The table of this length, or of the next one that has one
             let next = k + (*sizes >> 2 * k + 4).trailing_zeros() as usize / 2;
+            row = row.wrapping_sub(if *sizes >> 2 * k + 2 & 3 != 0 { *stride } else { 0 });
+            let table = table(row);
             for i in every(16, count) {
                 no_unrolling();
                 let of = |k: usize, i: usize| -> [u16; 16] { *near[k % 16][i..].first_chunk().unwrap() };
-                let (here, behind, more) = (of(k - 1, i), of(k - 1, i + 1), of(next, i));
+                let (here, behind) = (of(k - 1, i), of(k - 1, i + 1));
+                let more: [u16; 16] = *table[i..].first_chunk().unwrap();
                 let new: [u16; 16] = core::array::from_fn(|i| if here[i] == behind[i] { here[i] } else { more[i] });
                 *near[k][i..].first_chunk_mut().unwrap() = new;
                 if hidden(next) != k {
@@ -238,8 +244,8 @@ impl Rows {
         hash[..FRONT + size + 8].fill(0);
         let (sizes, rows) = if bits < 5 { (FEW, const { tables(FEW) }) } else { (MANY, const { tables(MANY) }) };
         let stride = (size.div_ceil(GAP) + 1) * GAP;
-        (self.sizes, self.stride) = (sizes, stride);
-        let (mut row, mut place) = (WINDOW_SIZE - FRONT + stride * (rows - 1), 0);
+        (self.sizes, self.stride, self.most) = (sizes, stride, stride * (rows - 1));
+        let (mut row, mut place) = (WINDOW_SIZE - FRONT + self.most, 0);
         for k in 0..TABLES {
             no_unrolling();
             let more = sizes >> 2 * k & 3;
