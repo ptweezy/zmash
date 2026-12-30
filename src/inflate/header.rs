@@ -80,8 +80,13 @@ impl<'a> Code<'a> {
     /// Codes of up to n bits, as 16-bit numbers, are below this.
     #[inline(never)]
     fn end(&self, n: usize) -> u32 {
-        let counts = self.places[0].iter().zip(&self.places[2]).map(|(&start, &end)| (end - start) as u32);
-        counts.take(hidden(n) + 1).skip(1).fold(0, |sum, count| sum * 2 + count) << (16 - n)
+        let (mut end, mut i) = (0, 0);
+        while i < n {
+            no_unrolling();
+            i += 1;
+            end = end * 2 + self.count(i % 16);
+        }
+        end << (16 - n)
     }
     /// The entry of the code that starts at the lowest bit of `b`, whatever its length is, and its extra bits. `e` is what a table says,
     /// which can be [`LONG`]. If the code is invalid, this is [`UNKNOWN`], with the bits of the longest codes.
