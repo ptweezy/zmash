@@ -1020,17 +1020,24 @@ fn nothing_behind_the_output() {
 }
 
 /// When a stream is gone, its buffer can go to one of any other level. That one clears what an earlier one has left there, and then all of it is
-/// in use. So that has to be about as short as the stream was, at level 0, too, where it also is its output.
+/// in use. So that has to be about as short as the stream was, at level 0, too, where it also is its output if the caller has no room for that.
 #[test]
 fn left_behind() {
-    for level in [0, 1, 4] {
+    for (level, room, most) in
+        [(0, 0, 7000), (0, 2000, 3001), (1, 0, 3001), (1, 2000, 3001), (4, 0, 3001), (4, 2000, 3001)]
+    {
         let mut c = StreamCompressor::new(level, Format::Raw).unwrap();
         Reused::get(&mut c.parts().long).unwrap();
         c.parts().all().for_each(|part| part.clear());
         for flush in [Flush::None, Flush::Sync, Flush::Finish] {
             let mut input = &[b'a'; 1000][..];
-            while c.next_chunk(&mut input, flush).unwrap().is_some() {}
-            assert!(c.left_behind() < 7000, "level {level}: {} bytes", c.left_behind());
+            if room == 0 {
+                while c.next_chunk(&mut input, flush).unwrap().is_some() {}
+            } else {
+                let mut out = vec![0; c.compress_bound(room)];
+                assert_ne!(c.compress(input, &mut out, flush).unwrap().status, Status::NeedsOutput);
+            }
+            assert!(c.left_behind() <= most, "level {level}, room {room}: {} bytes", c.left_behind());
         }
     }
 }

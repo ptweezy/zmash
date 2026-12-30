@@ -352,11 +352,13 @@ impl StreamCompressor {
         } else {
             // This also finds the memory for the output, and that may be all.
             let new = if alone { &[] } else { now };
+            let inside = !direct & !waits;
             // What is compressed needs zeros behind it, but at level 0, that is where the output goes, and also if there is nothing else in this
-            // buffer: Linux's usual allocator may clear the first 100 KB that it gives a program, so these are in use in any case.
-            let near = stored | alone;
-            let behind = if near { GAP + need } else { waits as usize };
-            let buffer = waiting.append(parts, new, !direct & !waits, behind)?;
+            // buffer: Linux's usual allocator may clear the first 100 KB that it gives a program, so these are in use in any case. If no output
+            // goes there, `append` mustn't hear of it: the next stream would clear all of that, and then it would be in use.
+            let near = inside & (stored | alone);
+            let behind = if near { GAP + need } else { (stored | waits) as usize };
+            let buffer = waiting.append(parts, new, inside, behind)?;
             if waits {
                 place.flushed = Some(Flush::None);
                 return Some(0);
@@ -380,8 +382,9 @@ impl StreamCompressor {
         if closed {
             waiting.forget();
         }
-        (place.at, place.to) = if direct { (n, n) } else { (start, start + n) };
-        Some(if direct { n } else { 0 })
+        let given = if direct { n } else { 0 };
+        (place.at, place.to) = (start + given, start + n);
+        Some(given)
     }
 }
 
