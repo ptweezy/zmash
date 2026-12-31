@@ -81,7 +81,7 @@ zeroable! {
         /// The number of the next string
         count: u16,
         /// The hash has so many bits less than 32.
-        shift: u32,
+        pub(super) shift: u32,
         /// The lists. The first one has the nearest strings with the same hash of 3 bytes instead, one place earlier than where they end.
         near: [u16; (TOP - 1) * ROOM + PLACES + 32],
     }
@@ -97,13 +97,11 @@ zeroable! {
 }
 
 impl Finder {
-    /// Before an input of which it has `seen` so many bytes. If it's 0, this one has nothing to do with the one before. If it's `small`, 4096 places
-    /// of the table are enough. With all of them, a few strings would already need each page of it.
+    /// Before an input of which it has `seen` so many bytes. If it's 0, this one has nothing to do with the one before.
     #[inline(always)]
-    pub(super) fn start(&mut self, seen: usize, small: bool) {
+    pub(super) fn start(&mut self, seen: usize) {
         if seen == 0 {
-            (self.at, self.first) = (KEEP, NEW as i64);
-            self.shift = if small { 20 } else { 16 };
+            (self.at, self.first, self.shift) = (KEEP, NEW as i64, 32);
         }
         self.origin = self.at.wrapping_sub(seen);
     }
@@ -122,6 +120,11 @@ impl Finder {
         if by > KEEP - BEHIND || self.place(to) > ROOM - BEHIND {
             self.slide(by);
         }
+        // The table has one to four places for each string, but at least 4096. With all of them, a few strings would already need each page of it.
+        let shift = (self.place(to).saturating_sub(KEEP + 1) as u32 | 4095).min(65535).leading_zeros() & !1;
+        if shift < self.shift {
+            self.grow(shift);
+        }
         loop {
             no_unrolling();
             let seen = self.at.wrapping_sub(self.origin);
@@ -130,6 +133,18 @@ impl Finder {
             if next >= to {
                 break;
             }
+        }
+    }
+
+    /// Makes the table larger, and enters all strings again.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn grow(&mut self, shift: u32) {
+        self.shift = shift;
+        let number = self.count.wrapping_sub(NEW as u16);
+        for at in (self.first + 2).max(0) as usize..NEW {
+            no_unrolling();
+            self.table[hash(load32(&self.text, FRONT - 2 + at), shift)] = number.wrapping_add(at as u16);
         }
     }
 

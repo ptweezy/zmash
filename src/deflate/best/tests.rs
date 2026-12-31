@@ -48,13 +48,12 @@ fn finds_the_nearest_matches() {
     let same = |input: &[u8], i: usize, offset: usize, end: usize| {
         (i..end.min(i + MAX_MATCH)).take_while(|&k| input[k] == input[k - offset]).count()
     };
-    // The size of the table only matters for the time.
-    let both = |(seed, input): (u64, Vec<u8>)| [(seed, input.clone(), true), (seed, input, false)];
-    for (seed, input, small) in cases().step_by(if cfg!(miri) { 1 } else { 3 }).flat_map(both) {
+    for (seed, input) in cases().step_by(if cfg!(miri) { 1 } else { 2 }) {
         let mut r = Random::new(seed);
         let mut junk = Random::new(seed + 1000);
         finder.spoil(&mut |bytes| bytes.fill_with(|| junk.next() as u8));
-        finder.start(0, small);
+        finder.start(0);
+        finder.grow(16 + r.below(5) as u32);
         let real: Vec<Vec<u16>> = (3..=TOP).map(|l| nearest(&input, l)).collect();
         // The input comes in parts. Each region begins a bit in front of the end of the last one, where strings weren't complete.
         let (mut from, mut done) = (0, 0);
@@ -65,6 +64,11 @@ fn finds_the_nearest_matches() {
                 finder.slide(by);
             }
             for piece in input[done..end].chunks(1 + r.below(find::PART)) {
+                // The size of the table only matters for the time.
+                if r.below(3) == 0 {
+                    let least = finder.shift;
+                    finder.grow(16 + r.below(least as usize - 15) as u32);
+                }
                 finder.find(piece);
             }
             done = end;
@@ -76,7 +80,7 @@ fn finds_the_nearest_matches() {
             }
             // A part of a stream begins with up to a window of what came before it.
             let start = from.saturating_sub(WINDOW_SIZE + r.below(100));
-            finder.start(end - start, false);
+            finder.start(end - start);
             for first in (from..end).step_by(find::CHUNK) {
                 long.find(finder.nearest(first - start), &input[start..end], first - start, find::CHUNK);
                 for i in first..first + find::CHUNK {
@@ -95,7 +99,7 @@ fn finds_the_nearest_matches() {
                     assert!(far + 3 <= same(&input, i, offset, end), "case {seed}: the longest one at {i}");
                 }
             }
-            finder.start(end, false);
+            finder.start(end);
             from = if end == input.len() { end } else { end - r.below(end - from).min(600) };
         }
     }
@@ -135,7 +139,7 @@ fn walks_end_soon() {
     let inputs = [input(8000, 163), input(16_384, 108), input(24_000, 57), pairs(2), pairs(5), pairs(11)];
     let mut finder: Heap<Finder> = Heap::new().unwrap();
     for (i, input) in inputs.into_iter().enumerate() {
-        finder.start(0, false);
+        finder.start(0);
         STEPS.set(0);
         for from in (0..input.len()).step_by(find::PART) {
             finder.see(&input, from, input.len().min(from + find::PART));

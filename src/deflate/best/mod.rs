@@ -177,8 +177,8 @@ impl Best {
     #[inline(never)]
     pub(crate) fn compress(&mut self, less: bool, stream: &mut Stream) -> Result<(), NoSpace> {
         let Best { finder, passes, .. } = self;
-        let super::Segment { input, from, known, last, .. } = stream.segment;
-        finder.start(from, last && input.len() <= 4096);
+        let super::Segment { input, from, known, .. } = stream.segment;
+        finder.start(from);
         // No tokens are left from other inputs.
         (passes.way.at, passes.way.token, passes.way.first) = (from, 0, 0);
         let source = Source { cpu: Cpu::get(), less, finder, input, base: 0, end: 0, lanes: 0, rows: 0, few: 0 };
