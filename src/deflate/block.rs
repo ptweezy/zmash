@@ -191,8 +191,6 @@ pub(crate) const MANY: usize = 3000;
 pub(crate) const STORED_MAX: usize = 65535;
 /// The largest piece at levels 1 to 3. Even a match that is as long as this fits into the list behind the last block.
 pub(crate) const BLOCK_MAX: usize = 1 << 21;
-/// Instead of the room that is needed, if all blocks have to be written
-const ALL: usize = 1 << 30;
 /// The largest block of several pieces, and how large it may get in the output, in 256ths of a bit: 512 KB. Then more blocks
 /// hardly cost anything, and larger numbers wouldn't fit everywhere, such as in the mantissa of a float.
 const JOINED_MAX: usize = 1 << 23;
@@ -359,7 +357,7 @@ impl<'a, 'o> Stream<'a, 'o> {
         let mut maker = Maker::new(self.segment.padded, [at, end], matches);
         loop {
             if by_chance(4) {
-                self.write(ALL, 0);
+                self.write(true);
             }
             let known = self.segment.known;
             let [done, long] = self.take(&mut maker);
@@ -375,7 +373,7 @@ impl<'a, 'o> Stream<'a, 'o> {
             if (long != self.long) & (self.segment.input.len() - end > HAND_OVER) {
                 if !long {
                     // For this one, the segment ends here. What is going to be stored is left to the next one.
-                    self.write(ALL, 0);
+                    self.write(true);
                     (self.segment.input, self.segment.last) = (part(self.segment.input, ..self.at()), false);
                 }
                 self.long = long;
@@ -385,7 +383,7 @@ impl<'a, 'o> Stream<'a, 'o> {
             self.waiting += 1;
             if done {
                 if end == self.segment.input.len() {
-                    self.write(ALL, 0);
+                    self.write(true);
                 }
                 break;
             }
@@ -454,35 +452,24 @@ impl<'a, 'o> Stream<'a, 'o> {
         if self.segment.known && !self.learns {
             return [true; 2];
         }
-        // If the list is full, blocks get written, and the piece goes on behind what is left. Only one that is too large for the whole list
-        // gets cut. At levels 4 to 8, 32K words stay free: what waits also says whether the data has changed, and so which strings get
-        // looked up. That is tuned for blocks of up to 32K words.
-        let (mut made, mut direct) = (0, 0);
-        loop {
-            let room = made + most_words(maker.end - maker.at);
-            let free = self.learns as usize * (32 << 10);
-            let words = self.next().word as usize + room;
-            if self.waiting == PIECES - 1 || !self.list.has_room(words + free) {
-                self.write(room.max(free), made);
-            }
-            let word = self.next().word as usize;
-            let (next, more) = prof!(list, maker.fill(self.list, word + made));
-            (made, direct) = (next - word, direct + more);
-            if maker.is_done() || self.waiting == 0 {
-                break;
-            }
+        // If the list may get full, blocks get written first. A piece that still has too many tokens gets cut there, and the rest is the next
+        // one. At levels 4 to 8, half of the list stays free: what waits also says whether the data has changed, and so which strings get looked
+        // up. That is tuned for blocks of up to 32K words.
+        let words = self.next().word as usize + most_words(maker.end - maker.at);
+        if self.waiting == PIECES - 1 || !self.list.has_room(words << self.learns as u32) {
+            self.write(false);
         }
         let Work { counter, recent, blocks, .. } = &mut *self.work;
         let rest = blocks.pieces.get_mut(self.waiting..);
         let Some([piece, after]) = rest.and_then(|pieces| pieces.first_chunk_mut()) else { return [true; 2] };
         let word = piece.word as usize;
-        let next = word + made;
-        count!(tokens, made);
+        let (next, direct) = prof!(list, maker.fill(self.list, word));
+        count!(tokens, next - word);
         count!(matches, maker.matches.count);
         count!(starts, 1);
         let (words, input) = (part(&self.list.words, word..next), self.segment.input);
         let is_all = self.waiting == 0 && maker.at == input.len();
-        let (bytes, tokens) = (maker.at - piece.at, made + direct);
+        let (bytes, tokens) = (maker.at - piece.at, next - word + direct);
         // A sample is enough for the codes of a large block, but not where even good codes hardly save anything.
         let sampled = (tokens >= MANY) & (self.price == SAMPLED) & !is_all;
         let mut weight = if sampled { WEIGHT } else { 1 };
@@ -527,14 +514,13 @@ impl<'a, 'o> Stream<'a, 'o> {
         b.gain
     }
 
-    /// Writes blocks, so that there is `room` for so many words. Before that, neighbors get joined as long as this makes the output smaller,
-    /// those first that gain the most. The last block may go on in the next piece, so it stays if that leaves enough. The next piece may
-    /// have some of its words already.
+    /// Writes `all` pieces as blocks, or as many as it takes until half of the list is free. Before that, neighbors get joined as long as
+    /// this makes the output smaller, those first that gain the most. The last block may go on in the next piece, so it stays if it can.
     #[inline(never)]
-    fn write(&mut self, room: usize, made: usize) {
+    fn write(&mut self, all: bool) {
         loop {
             let [first, next] = self.first();
-            let words = (next.word - first.word) as usize;
+            let words = next.word - first.word;
             // The piece that is joined with the one before it, or else the first one, which becomes a block. When all are joined, that
             // remains so for those behind it.
             let (mut done, mut most) = (0, 0);
@@ -552,7 +538,7 @@ impl<'a, 'o> Stream<'a, 'o> {
                 (a.rows, a.size) = (a.rows | b.rows, a.size + b.size - most);
                 (a.gain, next.gain) = (UNKNOWN, UNKNOWN);
             } else {
-                if (self.waiting == 0) | (self.waiting == 1 && room != ALL && self.list.has_room(words + room)) {
+                if (self.waiting == 0) | (self.waiting == 1 && !all && words <= CAPACITY as u32 / 2) {
                     break;
                 }
                 self.write_block();
@@ -565,10 +551,9 @@ impl<'a, 'o> Stream<'a, 'o> {
         // The tokens that are left move to the front. Without a piece, there are none: then the first two begin at the same word, or the
         // first one is at the front already.
         let [Piece { word: first, .. }, Piece { word: next, .. }] = self.first();
-        let end = *next as usize + made;
-        (*first, *next) = (0, *next - *first);
-        let words = *next as usize + made;
-        keep(self.list.words.as_flattened_mut(), &mut (4 * end), 4 * words);
+        let (mut end, words) = (4 * *next as usize, *next - *first);
+        (*first, *next) = (0, words);
+        keep(self.list.words.as_flattened_mut(), &mut end, 4 * words as usize);
     }
 
     /// Writes the first piece as a block.
