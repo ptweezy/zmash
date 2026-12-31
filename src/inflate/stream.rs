@@ -110,7 +110,8 @@ pub(super) const SMALL: usize = 4096;
 const HEADER: usize = 300;
 
 /// Copies the first `n` bytes. If there are only a few, another number each time, `memcpy` often guesses wrong what to do for them.
-/// So this does the same for all numbers up to 16.
+/// So this does the same for all numbers up to 16. (Other crates compile `decompress` themselves, and with it this.)
+#[inline]
 fn copy(from: &[u8], to: &mut [u8], n: usize) {
     const MASKS: [[u8; 16]; 2] = [[0xff; 16], [0; 16]];
     if let (Some(new), Some(old)) = (from.first_chunk(), to.first_chunk_mut())
