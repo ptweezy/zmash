@@ -48,10 +48,13 @@
 //!   these are 0. With [`HAS_X`], both are harmless if they are taken as an offset: from [`DUMMY_OFFSET`] to twice as much. Without it, nobody
 //!   takes the second one as an offset, and there is something else in its other bits (see [`Large::offset_x`]).
 use super::header::{Code, Codes, OFFSETS, REPEATS};
+use super::joint::{self, Joint};
 use super::narrow::OFFSET_MAX;
 use super::step_bits::{Cell, Columns, StepBits, literal_column, offset_column};
 use crate::common::*;
-use crate::mem::{Constant, Once, Plain, seen_as};
+#[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+use crate::mem::seen_as;
+use crate::mem::{Constant, Once};
 use core::hint::select_unpredictable;
 
 /// 32-bit CPUs without SIMD mostly have small caches, too, and each bit makes the table twice as large.
@@ -229,7 +232,7 @@ zeroable! {
         /// Everything that the lanes need is there.
         pub(super) is_ready: bool,
         /// See [`Large::joint`].
-        joint: [[u32; size_of::<super::joint::Bytes>() / 4]; (super::joint::WORKS && !HAS_X) as usize],
+        joint: [Joint; (joint::WORKS && !HAS_X) as usize],
     }
 }
 /// All tables of a large block
@@ -440,11 +443,11 @@ impl Small {
         fill(offset, codes.offset());
         let (shortest, longest, symbol_bits, mut lanes_fit) = shape(codes.litlen());
         let mut bits = 0;
-        codes.has_joint = is_joint && lanes_fit && large.is_some() && super::joint::pays_off(codes);
+        codes.has_joint = is_joint && lanes_fit && large.is_some() && joint::pays_off(codes);
         if codes.has_joint
             && let Some(more) = large
         {
-            super::joint::build(more, codes, super::joint::index_bits());
+            joint::build(more.joint(), codes, joint::index_bits());
             lanes_fit = false;
         } else if let Some(more) = large {
             (more.is_ready, more.symbol_bits) = (false, symbol_bits);
@@ -493,11 +496,11 @@ impl Tables<'_> {
 
 impl Large {
     /// The memory for joint.rs, which has bytes of any kind in it. That for the lanes is large enough, but on x86-64, an unsafe loop relies on what
-    /// is there. So the tests get more of it.
+    /// is there. So the tests with `--cfg=zmash_joint` get more of it.
     #[inline(always)]
-    pub(super) fn joint<T: Plain>(&mut self) -> (&mut [u32; 1 << LITLEN_BITS], &mut T) {
+    pub(super) fn joint(&mut self) -> joint::Table<'_> {
         #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
-        return (&mut self.litlen, seen_as(self.joint.first_mut().unwrap()));
+        return (&mut self.litlen, self.joint.first_mut().unwrap());
         #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
         (&mut self.litlen, seen_as(&mut self.step_bits))
     }

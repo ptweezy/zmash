@@ -7,14 +7,16 @@ use super::DecompressError::{self, NoSpace};
 use super::header::Codes;
 use super::input::{Input, PAD, load, position};
 use super::single::{Output, careful};
-use super::tables::{LITLEN_BITS, LONG as UNKNOWN, Large, NO_OFFSET, Rows, Small, View, double};
+use super::tables::{LITLEN_BITS, LONG as UNKNOWN, NO_OFFSET, Rows, Small, View, double};
 use crate::common::*;
 use crate::cpu::hidden;
+use crate::mem::seen_as;
 use core::hint::{black_box, select_unpredictable};
 
-/// Whether this is there at all. All of Apple's CPUs have lanes, and those for x86-64 without AVX2 are rare, so there it is only for tests.
+/// Whether the library uses this. All of Apple's CPUs have lanes, and those for x86-64 without AVX2 are rare. (`--cfg=zmash_joint` is for tests, see
+/// tests/README.md.)
 pub(super) const WORKS: bool =
-    !NARROW && (cfg!(any(zmash_joint, test)) || !cfg!(any(target_arch = "x86_64", target_vendor = "apple")));
+    !NARROW && (cfg!(zmash_joint) || !cfg!(any(target_arch = "x86_64", target_vendor = "apple")));
 /// The most index bits
 const MOST_BITS: usize = LITLEN_BITS;
 const OFFSET_BITS: usize = 9;
@@ -50,19 +52,22 @@ const LONGS: usize = OFFSETS + (4 << OFFSET_BITS);
 const MOST_IN_STEP: u16 = 272;
 /// So many can there be: 286 codes with 4 bits less than the longest ones.
 const MOST_LONGS: usize = 286 << 3;
-/// What there is beside the entries. The loop takes this memory for bytes, together with what is behind it: an index of the output's last 32 KB has
-/// to be right for the literals, too.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(super) struct Joint {
-    literals: [u8; OFFSETS],
-    offsets: [u32; 1 << OFFSET_BITS],
-    longs: [u32; MOST_LONGS],
-    /// Index bits
-    bits: u32,
-    /// The first of the codes that are longer, as a number of 15 bits, and how many such numbers these take
-    first_long: u32,
-    num_longs: u32,
+zeroable! {
+    /// What there is beside the entries
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub(super) struct Joint {
+        literals: [u8; OFFSETS],
+        offsets: [u32; 1 << OFFSET_BITS],
+        longs: [u32; MOST_LONGS],
+        /// Index bits
+        bits: u32,
+        /// The first of the codes that are longer, as a number of 15 bits, and how many such numbers these take
+        first_long: u32,
+        num_longs: u32,
+        /// Nobody uses this. But an index of the output's last 32 KB has to be right for the literals, too.
+        rest: [u32; (size_of::<Bytes>() - LONGS) / 4 - MOST_LONGS - 3],
+    }
 }
 plain_struct! { Joint {
     literals: [u8; OFFSETS],
@@ -71,9 +76,12 @@ plain_struct! { Joint {
     bits: u32,
     first_long: u32,
     num_longs: u32,
+    rest: [u32; (size_of::<Bytes>() - LONGS) / 4 - MOST_LONGS - 3],
 } }
-/// The same as bytes
-pub(super) type Bytes = [u8; HISTORY + 16];
+/// What the loop takes a [`Joint`] for
+type Bytes = [u8; HISTORY + 16];
+/// The table: its entries, and what else there is
+pub(super) type Table<'a> = (&'a mut [u32; 1 << LITLEN_BITS], &'a mut Joint);
 
 /// How many index bits are best for this CPU: with more of them, there are fewer steps. But in the first cache of a Cortex-A72 or A53, a larger
 /// table takes too much of the room that the last 32 KB of the output need.
@@ -101,8 +109,7 @@ pub(super) fn pays_off(codes: &Codes) -> bool {
 
 /// Builds the table with so many index bits.
 #[inline(never)]
-pub(super) fn build(large: &mut Large, codes: &Codes, bits: u32) {
-    let (entries, joint) = large.joint::<Joint>();
+pub(super) fn build((entries, joint): Table, codes: &Codes, bits: u32) {
     joint.bits = bits;
     let bits = bits as usize;
     let Joint { literals, offsets, longs, first_long, num_longs, .. } = joint;
@@ -250,11 +257,16 @@ pub(super) fn build(large: &mut Large, codes: &Codes, bits: u32) {
     *num_longs = long as u32;
 }
 
-/// Decodes the symbols of a block whose table is in `large`. This does the same as [`super::single::decode`].
-pub(super) fn decode(t: &Small, large: &mut Large, s: &mut Input, out: &mut Output) -> Result<(), DecompressError> {
+/// Decodes the symbols of a block. This does the same as [`super::single::decode`].
+pub(super) fn decode(
+    t: &Small,
+    (entries, joint): Table,
+    s: &mut Input,
+    out: &mut Output,
+) -> Result<(), DecompressError> {
     let view = View { litlen: &[], small: t };
     loop {
-        (s.pos, out.at) = run(large, &t.codes.constants.rows, s, out);
+        (s.pos, out.at) = run((entries, joint), &t.codes.constants.rows, s, out);
         if out.at > out.max + s.past {
             return Err(NoSpace);
         }
@@ -268,7 +280,7 @@ pub(super) fn decode(t: &Small, large: &mut Large, s: &mut Input, out: &mut Outp
 /// Decodes up to the end of the block, of the input or of the room, or up to a symbol that is left to [`careful`]. Returns where that is in the
 /// input and in the output.
 #[inline(never)]
-fn run(t: &mut Large, rows: &Rows, s: &Input, out: &mut Output) -> (u64, usize) {
+fn run((entries, joint): Table, rows: &Rows, s: &Input, out: &mut Output) -> (u64, usize) {
     // No symbol starts behind this.
     let limit = (out.max + s.past).min(out.data.len());
     let Output { data: out, at, .. } = out;
@@ -286,9 +298,8 @@ fn run(t: &mut Large, rows: &Rows, s: &Input, out: &mut Output) -> (u64, usize) 
     // Up to here, there is room for a round, and for any match.
     let last_match = limit - MATCH_ROOM;
     let end_from = (limit + 1).saturating_sub(HISTORY + MATCH_ROOM).min(out.len() + 1 - (HISTORY + MATCH_ROOM));
-    let &mut Joint { bits, first_long, num_longs, .. } = t.joint().1;
-    let (entries, literals) = t.joint::<Bytes>();
-    let literals = &*literals;
+    let &mut Joint { bits, first_long, num_longs, .. } = joint;
+    let literals: &Bytes = seen_as(joint);
     let Some(entries) = entries.get(..1 << (bits & 15)) else { return nothing };
     let mask = entries.len() - 1;
     let look = |b: u64| entries[b as usize & mask];
@@ -550,26 +561,30 @@ mod tests {
     }
 
     /// The tables of a block with random codes, some of them with codewords that nothing stands for
-    struct Tables(Box<Small>, Box<Large>);
+    struct Tables {
+        small: Box<Small>,
+        entries: Box<[u32; 1 << LITLEN_BITS]>,
+        joint: Box<Joint>,
+    }
     impl Tables {
         fn new() -> Tables {
-            Tables(zeroed().unwrap(), zeroed().unwrap())
+            Tables { small: zeroed().unwrap(), entries: zeroed().unwrap(), joint: zeroed().unwrap() }
         }
         /// Builds them for codes of so many bits, where the last block has left junk. The end of the block has one of the longest codes.
         fn build(&mut self, r: &mut Random, mut litlen: Vec<usize>, offset: Vec<usize>) {
-            let Tables(small, large) = self;
+            let Tables { small, entries, joint } = self;
             let last = (0..286).max_by_key(|&i| litlen[i]).unwrap();
             litlen.swap(EOB, last);
             let next: Vec<u8> = (0..100).map(|_| r.next() as u8).collect();
             let (mut r1, bits) = (Random::new(r.next()), 11 + r.below(2) as u32);
             let mut junk = junk(&mut r1, &next);
-            spoil(&mut **large, &mut junk);
-            large.step_bits.spoil(&mut junk);
+            spoil(&mut **entries, &mut junk);
+            spoil(&mut **joint, &mut junk);
             spoil(&mut small.litlen, &mut junk);
             spoil(&mut small.offset, &mut junk);
             small.codes.set(286, 316, |sym| if sym < 286 { litlen[sym] } else { offset[sym - 286] });
             small.build(None); // for the offsets, and for today's loop
-            build(large, &small.codes, bits);
+            build((entries, joint), &small.codes, bits);
         }
         fn random(&mut self, r: &mut Random) {
             let most = [4, 40, 285][r.below(3)];
@@ -591,7 +606,7 @@ mod tests {
             self.build(r, litlen, offset);
         }
         fn careful(&self) -> View<'_> {
-            View { litlen: &[], small: &self.0 }
+            View { litlen: &[], small: &self.small }
         }
     }
 
@@ -601,12 +616,10 @@ mod tests {
         let (mut r, mut t) = (Random::new(1), Tables::new());
         for _ in 0..if cfg!(miri) { 5 } else { 300 } {
             t.random(&mut r);
-            let &mut Joint { bits, first_long, num_longs, offsets, longs, .. } = t.1.joint().1;
-            let literals = *t.1.joint::<Bytes>().1;
-            let entries = *t.1.joint::<Bytes>().0;
+            let Joint { literals, offsets, longs, bits, first_long, num_longs, .. } = *t.joint;
             for i in (0..1u64 << bits).step_by(if cfg!(miri) { 101 } else { 1 }) {
                 let b = i | r.next() << bits;
-                let mut e = entries[i as usize];
+                let mut e = t.entries[i as usize];
                 let Symbol { entry, len, offset, bits: all } = t.careful().symbol(b);
                 let is_known = entry & UNKNOWN == 0;
                 let code = if len == 0 || !is_known { all } else { entry >> 9 & 15 };
@@ -687,8 +700,8 @@ mod tests {
                             result => break result.map(|_| ()),
                         }
                     },
-                    1 => single::decode(&t.0, None, &mut s, &mut out),
-                    _ => decode(&t.0, &mut t.1, &mut s, &mut out),
+                    1 => single::decode(&t.small, None, &mut s, &mut out),
+                    _ => decode(&t.small, (&mut t.entries, &mut t.joint), &mut s, &mut out),
                 };
                 let (at, pos) = (out.at, s.pos);
                 (result, pos, at, found)

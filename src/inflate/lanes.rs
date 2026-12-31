@@ -596,7 +596,7 @@ impl Parallel {
                     && t.codes.has_joint
                     && let Some(large) = large.as_deref_mut()
                 {
-                    joint::decode(t, large, s, out)
+                    joint::decode(t, large.joint(), s, out)
                 } else {
                     single::decode(t, large.as_deref(), s, out)
                 }
