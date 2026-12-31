@@ -93,7 +93,7 @@ pub(super) fn index_bits() -> u32 {
     12
 }
 
-/// Whether this pays off for a block. If a quarter of all symbols are matches of more than 34 bytes, most of the work is copying, which the other
+/// Whether this pays off for a block. If nearly half of all symbols are matches of more than 34 bytes, most of the work is copying, which the other
 /// loop does with fewer steps in between.
 pub(super) fn pays_off(codes: &Codes) -> bool {
     let mut long_matches = 0;
@@ -104,7 +104,7 @@ pub(super) fn pays_off(codes: &Codes) -> bool {
             long_matches += 1 << (MAX_CODELEN - n);
         }
     }
-    long_matches <= 1 << (MAX_CODELEN - 2)
+    long_matches <= 7 << (MAX_CODELEN - 4)
 }
 
 /// Builds the table with so many index bits.
@@ -493,6 +493,24 @@ fn run((entries, joint): Table, rows: &Rows, s: &Input, out: &mut Output) -> (u6
 #[inline(always)]
 fn copy(rows: &Rows, window: &mut [u8; HISTORY + MATCH_ROOM], to: usize, offset: usize, len: usize) {
     let from = to.wrapping_sub(offset) % HISTORY;
+    if offset >= 32 {
+        macro_rules! copy {
+            ($($i:literal)*) => {$(
+                let part: [u8; 32] = *chunk(window, from + $i);
+                put(window, to + $i, part);
+            )*};
+        }
+        copy!(0 32);
+        if len > 64 {
+            copy!(64 96);
+            if len > 128 {
+                copy!(128 160 192 224);
+                let last: [u8; 16] = *chunk(window, from + 256);
+                put(window, to + 256, last);
+            }
+        }
+        return;
+    }
     let part: [u8; 16] = *chunk(window, from);
     #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
     let (part, next) = (super::copy::repeat_16(crate::cpu::Neon::get(), rows, part, offset), rows[offset.min(16)][15]);
@@ -511,20 +529,11 @@ fn copy(rows: &Rows, window: &mut [u8; HISTORY + MATCH_ROOM], to: usize, offset:
     };
     put(window, to, part);
     // From here on, the bytes come from the last place with the same ones that is at least 16 in front.
-    let shift = 1 + (next & 15) as usize;
-    macro_rules! copy {
-        ($($i:literal)*) => {$(
-            let there: &[u8; HISTORY + MATCH_ROOM - 16] = chunk(window, shift);
-            let part: [u8; 16] = *chunk(there, from + $i - 16);
-            put(window, to + $i, part);
-        )*};
-    }
-    copy!(16 32 48);
-    if len > 64 {
-        copy!(64 80 96 112);
-        if len > 128 {
-            copy!(128 144 160 176 192 208 224 240 256);
-        }
+    let from = from + 1 + (next & 15) as usize;
+    for i in 0..(len.saturating_sub(1) / 16).min(16) {
+        no_unrolling();
+        let part: [u8; 16] = *chunk(window, from + 16 * i);
+        put(window, to + 16 * (i + 1), part);
     }
 }
 
