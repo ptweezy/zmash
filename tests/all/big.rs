@@ -44,7 +44,9 @@ impl Unit {
         Filler::new(r, &c).fill(r, &mut s, 20_000, 40_000);
         // Each stored block has 5 bytes of header, and the rest of what is missing goes into them.
         let blocks = loop {
-            if s.out.len() + 258 > UNIT {
+            // The checksum of a block comes after all of it, together with up to 32 KB in front of it. The same memory is there again for the next
+            // unit, so nothing may have been written to it again until then.
+            if s.out.len() + 258 > UNIT - PAGE {
                 // It seldom takes so many matches. The next attempt gets by with fewer.
                 return Unit::of_blocks(r, header);
             }
@@ -139,7 +141,7 @@ impl Repeated {
 
         let (file, n_file) = temporary_file(&unit.output);
         let middle = from..from + n * unit.output.len();
-        // SAFETY: a decompressor only reads what it has written less than 64 KB before.
+        // SAFETY: a decompressor only reads the last 32 KB that it has written, and what the checksum doesn't have yet: see `of_blocks`.
         let mut output = unsafe { Guarded::with_file(size, Some(&file), n_file, middle.clone()) };
         let output = output.bytes();
         if in_pieces {
