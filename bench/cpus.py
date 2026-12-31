@@ -929,7 +929,7 @@ def main():
     fill(ROOT / "docs/targets.md", {"weakest": weakest(data), "hungriest": hungriest(), "limits": limits_and_unsafe()})
     # crates.io shows the README, too, and there, the address of a picture for dark mode has to be complete.
     there = "docs/", "https://raw.githubusercontent.com/ptweezy/zmash/main/docs/"
-    fill(ROOT / "README.md", {"average": average + picture("average", AVERAGE, *there), "levels": picture("levels", lines_words, *there), "sizes": picture("sizes", SIZE_WORDS, *there)})
+    fill(ROOT / "README.md", {"average": average + picture("average", AVERAGE, *there), "levels": picture("levels", lines_words, *there), "memory": picture("memory", MEMORY_WORDS, *there), "sizes": picture("sizes", SIZE_WORDS, *there)})
 
 
 if __name__ == "__main__":

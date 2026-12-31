@@ -27,6 +27,10 @@ These stay as they are:
 
 ## Direct Comparisons at Every Level
 
+"libdeflate + PRs" is libdeflate with all open pull requests that make it faster.
+
+### Speed and Output Size
+
 Speed and output size of every level with files of 1 MB, and the speed of decompression from 64 bytes to 1 MB. Higher is faster, and the scale for the speed is logarithmic. For compression, further to the right is smaller.
 
 <!-- cpus.py average -->
@@ -41,11 +45,23 @@ Compression on four of these CPUs:
 <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ptweezy/zmash/main/docs/levels-dark.svg"><img alt="Speed and ratio of every level of zmash and other libraries, with a chart for each CPU" src="docs/levels.svg"></picture>
 <!-- end -->
 
+### Memory Use
+
+Memory in use on x86-64, for compression at every level and for decompression. Lower is better. [The goal](#goals) is half as much as the most frugal library with output as small:
+
+<!-- cpus.py memory -->
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ptweezy/zmash/main/docs/memory-dark.svg"><img alt="Memory in use of every level and of decompression, for zmash and other libraries" src="docs/memory.svg"></picture>
+<!-- end -->
+
+### Library Size
+
+The code and data of each whole library, on x86-64 and 64-bit ARM. Smaller is better.
+
 <!-- cpus.py sizes -->
 <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ptweezy/zmash/main/docs/sizes-dark.svg"><img alt="Binary size of zmash and other libraries" src="docs/sizes.svg"></picture>
 <!-- end -->
 
-"libdeflate + PRs" is libdeflate with all open pull requests that make it faster.
+### More Results
 
 See [the results](RESULTS.md#direct-comparisons-at-every-level) for eleven more CPUs, decompression, small inputs and checksums, and what is still slower than in other libraries. [The design](docs/design.md) explains how it works.
 
