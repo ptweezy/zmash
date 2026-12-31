@@ -59,6 +59,7 @@ macro_rules! features {
 mod copy;
 mod header;
 mod input;
+mod joint;
 mod lanes;
 #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
 mod lanes_plain;

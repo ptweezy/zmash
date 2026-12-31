@@ -433,6 +433,10 @@ pub(super) struct Parallel {
     debt: u32,
 }
 
+pub(super) fn no_lanes() -> bool {
+    !Loop::WORKS || Loop::cpu().is_none()
+}
+
 /// Whether this CPU has any
 #[cfg(test)]
 pub(super) fn are_there() -> bool {
@@ -559,12 +563,12 @@ impl Parallel {
                 let size = if is_rest { left } else { expected.max(self.size.wrapping_add(s.pos)) };
                 let is_long = size >= BLOCK_MIN;
                 let large_min = LARGE_MIN << (PLAIN_32 || ARM_SERVER && Loop::cpu().is_none()) as u32;
-                let more = if size >= large_min { Reused::find(large) } else { None };
+                let more = if size >= large_min && (!no_lanes() || !super::joint::WORKS || out.data.len() >= super::joint::START) { Reused::find(large) } else { None };
                 if is_new || more.is_some() && t.are_small() {
                     prof!(tables, t.build(more));
                     is_new = false;
                 }
-                if is_enough {
+                if is_enough && !(super::joint::WORKS && no_lanes()) {
                     if !is_long {
                         // See first whether it is as short as expected.
                         out.max = max.min(out.at + PART);
@@ -584,7 +588,18 @@ impl Parallel {
                     }
                 }
             }
-            let result = prof!(single, single::decode(t, large.as_deref(), s, out));
+            let result = prof!(
+                single,
+                if super::joint::WORKS
+                    && t.codes.has_joint
+                    && let Some(large) = large.as_deref()
+                    && let Some(result) = super::joint::decode(t, &large.joint, s, out)
+                {
+                    result
+                } else {
+                    single::decode(t, large.as_deref(), s, out)
+                }
+            );
             let is_all = out.max == max;
             out.max = max;
             if is_all || result != Err(NoSpace) {

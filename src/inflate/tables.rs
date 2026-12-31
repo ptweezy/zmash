@@ -162,7 +162,7 @@ impl Constants {
         self.others[63] = UNKNOWN + uses(MAX_CODELEN as u32 - 8);
     }
     #[inline(always)]
-    fn other(&self, symbol: u16) -> u32 {
+    pub(super) fn other(&self, symbol: u16) -> u32 {
         self.others[symbol as usize % 64]
     }
     /// The entry of any symbol, without what [`uses`] adds
@@ -228,6 +228,7 @@ zeroable! {
         shortest: usize,
         /// Everything that the lanes need is there.
         pub(super) is_ready: bool,
+        pub(super) joint: super::joint::Joint,
     }
 }
 /// All tables of a large block
@@ -278,7 +279,7 @@ pub(super) fn fill(table: &mut [u32], code: Code) {
 
 /// Makes a table twice as large: for one more bit in the index, which doesn't change the entries so far.
 #[inline(never)]
-fn double(table: &mut [u32], size: usize) {
+pub(super) fn double(table: &mut [u32], size: usize) {
     if (PLAIN_32 || cfg!(target_arch = "x86_64")) && size >= 16 {
         // Without SIMD, a copy of 64 bytes would be a call, and on x86-64, one call for all takes less time than the loop, and less code.
         if let Some((low, high)) = table.split_at_mut_checked(size)
@@ -434,7 +435,12 @@ impl Small {
         fill(offset, codes.offset());
         let (shortest, longest, symbol_bits, mut lanes_fit) = shape(codes.litlen());
         let mut bits = 0;
-        if let Some(more) = large {
+        codes.has_joint = false;
+        if super::joint::WORKS && super::lanes::no_lanes() && let Some(more) = large {
+            more.joint.build(codes);
+            codes.has_joint = true;
+            lanes_fit = false;
+        } else if let Some(more) = large {
             (more.is_ready, more.symbol_bits) = (false, symbol_bits);
             if HAS_X {
                 more.shortest = shortest;
@@ -457,15 +463,22 @@ impl Small {
         (codes.bits, codes.lanes_fit, codes.is_static) = (bits as u32, lanes_fit, false);
     }
 
+    pub(super) fn build_small(&mut self) {
+        if self.codes.bits == 0 {
+            fill(&mut self.litlen[..], self.codes.litlen());
+            self.codes.bits = SMALL_BITS as u32;
+        }
+    }
+
     /// Whether there could be better ones for a large block
     pub(super) fn are_small(&self) -> bool {
-        self.codes.bits != 0
+        self.codes.bits != 0 && !self.codes.has_joint
     }
 
     /// The tables that have been built last, with the same `large` as then
     pub(super) fn view<'a>(&'a self, large: Option<&'a Large>) -> View<'a> {
         let litlen = match large {
-            Some(more) if !self.are_small() => &more.litlen[..],
+            Some(more) if self.codes.bits == 0 => &more.litlen[..],
             _ => &self.litlen[..1 << (self.codes.bits as usize).min(SMALL_BITS)],
         };
         View { litlen, small: self }
