@@ -1,4 +1,4 @@
-//! Decodes a block with one look-up for each match, for CPUs that take one symbol after the other.
+//! Decodes a block with one look-up for each match, for CPUs that take one symbol after the other, and for WebAssembly.
 //!
 //! An entry has one or two literals, or a match with its length and its offset. What it stands for is always a copy of 16 bytes: from the output
 //! so far, or for literals, from a table that has them side by side. So there is no branch that a CPU has to guess, except for what is rare:
