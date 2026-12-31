@@ -98,6 +98,8 @@ On Apple's CPUs, the compiler may use everything that an M1 has, so there is onl
 `cargo test --release --config "build.rustflags=['-Ctarget-cpu=generic']"` also tests those for other ARM CPUs. With
 `RUSTFLAGS` instead, the compiler settings in `.cargo/config.toml` would be missing. In the same way,
 `--config "build.rustflags=['--cfg=zmash_narrow']"` tests the decoder for CPUs with 32-bit registers, on any computer.
+`--cfg=zmash_joint` and `CPU_FEATURES=0` do that with the one for 64-bit CPUs without lanes (`src/inflate/joint.rs`), on x86-64. ARM CPUs
+without lanes always use it, and its unit tests run on all 64-bit CPUs.
 
 `cargo test --release fingerprints -- --nocapture` prints numbers that have to be the same on every computer with
 the same kind of match finders: those for AVX2, for x86-64 without AVX2, for NEON, or for all other CPUs. The levels from 4 on make
