@@ -10,13 +10,13 @@ use super::single::{Output, careful};
 use super::tables::{HAS_X, LITLEN_BITS, LONG as UNKNOWN, Large, NO_OFFSET, Rows, Small, View, double};
 use crate::common::*;
 use crate::cpu::hidden;
-use core::hint::select_unpredictable;
+use core::hint::{black_box, select_unpredictable};
 
 /// Whether this is there at all: not on Apple's CPUs, which all have lanes, and on x86-64 only in tests, because those without AVX2 are rare
 pub(super) const WORKS: bool = !NARROW && !cfg!(target_vendor = "apple") && (HAS_X || cfg!(any(zmash_joint, test)));
 /// The most index bits
 const MOST_BITS: usize = LITLEN_BITS;
-const OFFSET_BITS: usize = 10;
+const OFFSET_BITS: usize = 9;
 /// No match goes back further.
 const HISTORY: usize = WINDOW_SIZE;
 /// How many bytes can be written for a step, and for a round of the loop
@@ -24,6 +24,8 @@ const COPY: usize = 32;
 const ROUND: usize = 4 * COPY;
 /// With so much room, a match of any length can be copied, 16 bytes at a time.
 const MATCH_ROOM: usize = MAX_MATCH.next_multiple_of(16);
+/// So near the end of the room, there is only one step at a time.
+const NEAR_END: usize = if ROUND > MATCH_ROOM { ROUND } else { MATCH_ROOM };
 /// The size of the smallest output that this is for: the loop for its start can write so far.
 pub(super) const START: usize = (9 << 12) + 16;
 
@@ -252,12 +254,13 @@ fn run(t: &mut Large, rows: &Rows, s: &Input, out: &mut Output) -> (u64, usize) 
     let Some(first) = load(data, next) else { return nothing };
     // Up to here, a round doesn't go past the end of the input, and before the other one, it only has the output's last 32 KB in front of it.
     let Some(last) = data.len().checked_sub(PAD + 14) else { return nothing };
-    if out.len() < START || limit < ROUND {
+    if out.len() < START || limit < NEAR_END {
         return nothing; // It never is.
     }
-    let last_at = (limit - ROUND).min(HISTORY - 1);
-    let last_match = limit.saturating_sub(MATCH_ROOM);
-    let end_from = (limit + 1).saturating_sub(HISTORY + ROUND).min(out.len() + 1 - (HISTORY + ROUND));
+    let last_at = (limit - NEAR_END).min(HISTORY - 1);
+    // Up to here, there is room for a round, and for any match.
+    let last_match = limit - NEAR_END;
+    let end_from = (limit + 1).saturating_sub(HISTORY + NEAR_END).min(out.len() + 1 - (HISTORY + NEAR_END));
     let &mut Joint { bits, first_long, num_longs, .. } = t.joint().1;
     let (entries, literals) = t.joint::<Bytes>();
     let literals = &*literals;
@@ -436,7 +439,9 @@ fn run(t: &mut Large, rows: &Rows, s: &Input, out: &mut Output) -> (u64, usize) 
         let len = (e >> 16 & 255) as usize + MIN_MATCH + ((buf >> m) as usize & ((1 << more) - 1));
         let b = buf >> (m + more);
         let o = u32::from_ne_bytes(*chunk(literals, OFFSETS + 4 * (b as usize % (1 << OFFSET_BITS))));
-        let offset = place!(b, o) as usize + 1;
+        // This puts the offset on the stack and gets it back. If long matches follow each other too fast, a Cortex-A72 doesn't keep what it writes
+        // in its cache, and later matches have to get it from the memory: with XML, that takes a quarter more time.
+        let offset = black_box(place!(b, o)) as usize + 1;
         // The last 32 KB, or what is there of them
         let to = at.min(HISTORY);
         let window = out.get_mut(at - to..).and_then(|out| out.first_chunk_mut());
