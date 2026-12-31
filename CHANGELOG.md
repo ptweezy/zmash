@@ -4,6 +4,9 @@ What is new in each version, for people who use the library.
 
 ## Unreleased
 
+- Level 10 is new. For large inputs, it is 4 to 8 times as fast as before, and for small ones about 3 times. Its output is up to 1% smaller for most files. It has at most 10.4 MB of memory in use, and no longer up to 49 MB.
+- On CPUs without AVX2 or NEON, level 9 is 1.5 to 3.8 times as fast, and its output is about 0.5% smaller.
+
 ## 0.0.3 (2026-12-27)
 
 - Level 9 is about 10% faster with large inputs. It finds matches with tables for eight lengths of strings, and has at most 5.1 MB of memory in use.

@@ -182,11 +182,9 @@ job riscv ubuntu-26.04 qemu-user zig alpine:riscv64 gcc-riscv64-linux-gnu libc6-
 # One of the first real ones for Linux: it has nothing but the basic instructions.
 riscv64gc-unknown-linux-musl
     | all | zig cc -target riscv64-linux-musl -mcpu=baseline_rv64 -dynamic | qemu-riscv64 -cpu sifive-u54 -L target/emulators/alpine/riscv64
-# With vectors and bit manipulation: first only in the CPU, then the latter also in the code. It isn't compiled with +v, because the
-# best level hangs then: Way::find() doesn't get the least costs there, which the unit test cheapest_ways shows. riscv64a23 always
-# has vectors, and is fine.
+# With vectors and bit manipulation: first only in the CPU, and then also in the code
 cpu rv64,v=true,zba=true,zbb=true,zbs=true
-cpu rv64,v=true,zba=true,zbb=true,zbs=true | | -Ctarget-feature=+zba,+zbb,+zbs
+cpu rv64,v=true,zba=true,zbb=true,zbs=true | | -Ctarget-feature=+v,+zba,+zbb,+zbs
 # Ubuntu's C library needs the newest kind of these CPUs.
 riscv64gc-unknown-linux-gnu riscv64a23-unknown-linux-gnu
     | all | riscv64-linux-gnu-gcc | qemu-riscv64 -cpu rva23s64 -L /usr/riscv64-linux-gnu

@@ -74,8 +74,6 @@ The limits in bytes are 78,343 for `x86_64-unknown-linux-gnu`, 61,052 for `aarch
 
 An input whose output can't be read back, or that makes the library crash, hang, or give a different result because of what it has worked on before, is always a win, whatever the referee says about speed. Add a test that fails on `main`. [The tests](../tests/README.md) and [the fuzzers](../fuzz) show what gets tried already. Kinds of data that nobody has thought of are more useful than more time for the same fuzzers.
 
-One case is open: compiled for `riscv64gc` with `-Ctarget-feature=+v`, levels 9 and 10 never finish. A fix is a win, and so is a small example that shows where the mistake is.
-
 ## Sequencing data
 
 Faster DNA research is why this library exists. `bench/dna.py ~/bench-data` downloads 12 MB: FASTQ from two kinds of sequencers, and BAM. `ci/referee.py -c own -f ~/bench-data/dna/*` measures a change with them, or with files of your own. [The results](../RESULTS.md#sequencing-data) have the numbers of all three. The hardest is FASTQ from a NovaSeq, with only four different quality values, as newer sequencers write it:

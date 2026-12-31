@@ -143,10 +143,10 @@ impl From<NoSpace> for CompressError {
 ///
 /// It gets its memory when it first needs it, and keeps it for the next buffers. That is up to 1 MB at levels 1 to 3, and 1.4 MB at
 /// levels 4 to 8. If no input has more than 512 bytes (128 at level 1), it's 0.2 MB. Level 9 asks the system for 12 MB at once, but only
-/// uses 0.2 MB of them and 40 to 100 bytes for each one of the input, up to 5.1 MB. Level 10 asks for 56 MB, and uses 0.5 MB and 20 to 100
-/// bytes for each one of the input. All but these 12 or 56 MB wait for the next compressor when this one is gone, until
-/// [`free_unused_memory`] gives them back. So up to level 8, a new one for each buffer is as fast as one for all of them. At level 10, it
-/// takes about 0.05 ms more.
+/// uses 0.2 MB of them and 40 to 100 bytes for each one of the input, up to 5.1 MB. Level 10 asks for 12 MB, too, or for 33 MB with glibc,
+/// and uses 0.5 MB and about 65 bytes for each one of the input, up to 10.4 MB. All but these 12 or 33 MB wait for the next compressor when
+/// this one is gone, until [`free_unused_memory`] gives them back. So up to level 8, a new one for each buffer is as fast as one for all of
+/// them. At level 10, it takes about 0.06 ms more.
 #[repr(C)] // What comes first needs less code.
 pub struct Compressor {
     /// Where the stream begins for the finder that sees it now
