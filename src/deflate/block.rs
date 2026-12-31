@@ -408,7 +408,7 @@ impl<'a, 'o> Stream<'a, 'o> {
 
     /// Writes everything up to `end` as a block of its own, with the codes that [`size`](Self::size) has made last. It takes so many bits
     /// with them, and with the static ones. In front of its tokens, there are [`HEAD`] other words. No token is for a length and an offset
-    /// together. Afterwards, there can be anything in all of these words. Only what [`add`](Self::add) gets is joined with other pieces, and the
+    /// together. After that, there can be anything in all of these words. Only what [`add`](Self::add) gets is joined with other pieces, and the
     /// two don't mix.
     pub(crate) fn block(&mut self, end: usize, tokens: &mut [[u8; 4]], sizes: [u64; 2]) -> Result<(), NoSpace> {
         debug_assert!(are_right(&tokens[HEAD..], &self.segment.input[..end], self.at()), "a match that isn't one");
