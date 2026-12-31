@@ -3,6 +3,7 @@ use super::find::{self, Long, NONE, TOP};
 use super::*;
 use crate::deflate::tests::{Random, random_case};
 use crate::mem::{Junk, spoil};
+use std::vec;
 use std::vec::Vec;
 
 impl Best {
@@ -97,5 +98,49 @@ fn finds_the_nearest_matches() {
             finder.start(end, false);
             from = if end == input.len() { end } else { end - r.below(end - from).min(600) };
         }
+    }
+}
+
+std::thread_local!(
+    /// So many links has the finder looked at.
+    pub(super) static STEPS: core::cell::Cell<usize> = const { core::cell::Cell::new(0) }
+);
+
+/// In a long run of zeros, the links of a few zeros lead through each byte of it. A match that goes on with another byte isn't there, but strings
+/// with a few zeros behind such a byte have links that go there directly. The finder has to try both.
+#[test]
+fn walks_end_soon() {
+    // Behind each run, there are shorter ones with each of these bytes in front of them and behind them.
+    let input = |run: usize, bytes: usize| {
+        let (mut input, mut byte) = (Vec::new(), 0);
+        for _ in 0..if cfg!(miri) { 1 } else { 500_000 / (run + 150 * bytes) } {
+            input.resize(input.len() + if cfg!(miri) { 300 } else { run }, 0);
+            for _ in 0..if cfg!(miri) { 3 } else { bytes } {
+                byte = byte % 255 + 1;
+                for zeros in 2..17 {
+                    input.push(byte);
+                    input.resize(input.len() + zeros, 0);
+                }
+                input.push(byte);
+            }
+        }
+        input
+    };
+    // Every pair of two bytes with so many zeros between them, but each of them only once in a window
+    let pairs = |zeros: usize| {
+        let pair =
+            |i: usize| [vec![1 + (i % 90) as u8], vec![0; zeros], vec![100 + (i % 90 + i / 90) as u8 % 90]].concat();
+        (0..if cfg!(miri) { 30 } else { 20_000 }).flat_map(pair).collect()
+    };
+    let inputs = [input(8000, 163), input(16_384, 108), input(24_000, 57), pairs(2), pairs(5), pairs(11)];
+    let mut finder: Heap<Finder> = Heap::new().unwrap();
+    for (i, input) in inputs.into_iter().enumerate() {
+        finder.start(0, false);
+        STEPS.set(0);
+        for from in (0..input.len()).step_by(find::PART) {
+            finder.see(&input, from, input.len().min(from + find::PART));
+        }
+        let steps = STEPS.get() / input.len();
+        assert!(steps < 100, "input {i}: {steps} steps for each byte");
     }
 }

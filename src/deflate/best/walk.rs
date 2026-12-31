@@ -43,25 +43,39 @@ impl Segment {
     /// The length of a step with more than 16 bytes, and its symbol minus 256
     #[inline(always)]
     fn resolve(&self, bits: &Bits, at: usize, step: usize) -> (usize, usize) {
-        let mut len = there(self.rows.get(at / LANES))[LENS[(step > LONG) as usize]][at % LANES] as u32;
-        let least = choose(step == LONG + 1, 14, (len - shorter(len as usize) as u32).max(len - 3));
-        // Costs are numbers modulo 256, but those of two rows next to each other are never far apart. So the best price is relative to the last one.
-        let (mut old, mut best) = (0u8, (1 << 30, 0, 0));
+        let mut len = there(self.rows.get(at / LANES))[LENS[(step > LONG) as usize]][at % LANES] as usize;
+        let least = choose(step == LONG + 1, 14, (len - shorter(len)).max(len.wrapping_sub(3)));
+        // Costs are numbers modulo 256, but those of two rows next to each other are never far apart. So these are relative to the first one.
+        let mut place = at + (REACH - 4 - len) * LANES;
+        let (mut old, mut cost, mut best) = (0u8, 0, (i32::MAX, 0, 0));
         loop {
             no_unrolling();
-            let cost = *there(self.cost.as_flattened().get(at + (REACH - 4 - len as usize) * LANES));
-            best.0 += old.wrapping_sub(cost) as i8 as i32 * UNIT as i32;
-            old = cost;
             // The highest bits of a float are the symbol of a length.
-            let slot = ((len + (len > 254) as u32) as i32 as f32).to_bits() / (1 << 21) % 32;
-            let price = bits[LENGTHS + slot as usize] as i32;
+            let slot = ((len + (len > 254) as usize) as i32 as f32).to_bits() / (1 << 21) % 32;
+            // The best one of all lengths with this symbol. The longest match has its own.
+            let end = choose(len > 254, len, (len - shorter(len)).max(least));
+            let mut cheapest = (i32::MAX, 0);
+            loop {
+                no_unrolling();
+                let new = *there(self.cost.as_flattened().get(place));
+                cost += new.wrapping_sub(old) as i8 as i32;
+                old = new;
+                if cost < cheapest.0 {
+                    cheapest = (cost, len);
+                }
+                place += LANES;
+                len = len.wrapping_sub(1);
+                if (len as isize) < end as isize {
+                    break;
+                }
+            }
+            let price = cheapest.0 * UNIT as i32 + bits[LENGTHS + slot as usize] as i32;
             if price < best.0 {
-                best = (price, len, slot);
+                best = (price, cheapest.1, slot);
             }
-            if len <= least {
-                return (best.1 as usize + 3, best.2 as usize + 1);
+            if end <= least {
+                return (best.1 + 3, best.2 as usize + 1);
             }
-            len -= 1;
         }
     }
 

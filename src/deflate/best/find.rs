@@ -5,7 +5,8 @@
 //!
 //! Strings of 3 bytes come from a hash table. All others come from those with one byte less: each string has two of them inside it, and its match is
 //! at least as far away as both of theirs. If these two are the same, which is mostly the case, that's it. If not, it's the farther one if that goes
-//! on for one more byte, in front of it or behind it. Otherwise, the links lead to the next one.
+//! on for one more byte, in front of it or behind it. Otherwise, the links lead to the next one. In a long run of zeros, that can take thousands of
+//! steps, so the links of the other string get their turn, too.
 //!
 //! Where two strings next to each other have different matches, the farther one belongs to a string that had two different ones inside it, too. So
 //! for each length, only strings that were looked at for the one before can lead to others that have to be looked at.
@@ -47,6 +48,8 @@ pub(super) const MORE: usize = 600;
 const FRONT: usize = 32;
 /// At most so many matches are compared to find the longest one.
 const STEPS: usize = 256;
+/// After so many links of one string, those of the other one may be faster.
+const ROUNDS: usize = 64;
 /// The offset of the longest match as long as there is none: farther than any input can reach
 const NOTHING: usize = 1 << (usize::BITS - 1);
 /// So many positions are looked at for long matches.
@@ -188,9 +191,14 @@ impl Finder {
         let mut links: &List = chunk(lists, 0);
         let mut bytes: &[u8; PLACES + 1] = chunk(text, FRONT - 2);
         let mut low = first + 2;
+        // Whether these are the last strings of this length
+        let mut last = true;
         loop {
             let next: &List = chunk(lists, ROOM + 1);
+            let mut rounds = 0usize;
             while from != to {
+                #[cfg(test)]
+                super::tests::STEPS.set(super::tests::STEPS.get() + to.wrapping_sub(from) as usize);
                 let mut rest = behind;
                 while from != to {
                     no_unrolling();
@@ -211,8 +219,27 @@ impl Finder {
                     rest = rest.wrapping_add(differs as u16);
                 }
                 (from, to) = (behind, rest);
+                rounds += 1;
+                if rounds >= ROUNDS && rounds.is_power_of_two() && k > 0 {
+                    // The match also goes on from one of the string on the other side, and there may be fewer of these. From here on, each side gets
+                    // as many rounds as both have had so far.
+                    core::hint::cold_path();
+                    (links, bytes) = if core::ptr::eq(links.as_ptr(), lists.as_ptr()) {
+                        (chunk(lists, 1), chunk(text, FRONT - 2 - k))
+                    } else {
+                        (chunk(lists, 0), chunk(text, FRONT - 1))
+                    };
+                    let mut i = from;
+                    while i != to {
+                        no_unrolling();
+                        let at = strings[i as usize] as usize;
+                        next[at].set(links[at].get());
+                        i = i.wrapping_add(1);
+                    }
+                }
             }
-            if !core::ptr::eq(links.as_ptr(), lists.as_ptr()) {
+            if !last {
+                last = true;
                 (links, bytes, from, to) = (chunk(lists, 0), chunk(text, FRONT - 1), middle, behind);
                 continue;
             }
@@ -244,6 +271,7 @@ impl Finder {
                 }
             }
             (links, bytes, from, to) = (chunk(lists, 1), chunk(text, FRONT - 2 - k), front.wrapping_add(1), middle);
+            last = false;
         }
         // What's in front of the input doesn't matter, so for a small one, this doesn't touch all of the window.
         let start = (first + FRONT as i64).clamp(count as i64, (count + FRONT + NEW) as i64) as usize;
