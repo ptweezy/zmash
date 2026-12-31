@@ -46,6 +46,7 @@ zeroable! {
         pub(super) is_static: bool,
         /// There is a `Large`, and decoding in several places at once may work.
         pub(super) lanes_fit: bool,
+        pub(super) has_joint: bool,
         /// Where the three parts start, and where the last one ends, twice
         places: [[u16; 16]; 5],
         /// From `START[n]` on, those with n bits: literals, other litlen symbols, offset symbols

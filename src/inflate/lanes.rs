@@ -21,6 +21,7 @@ use super::DecompressError::{self, NoSpace};
 use super::SMALL_LANES;
 use super::header::Codes;
 use super::input::Input;
+use super::joint;
 #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
 use super::lanes_plain::{Cpu, Loop, Window, take_steps};
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
@@ -433,6 +434,10 @@ pub(super) struct Parallel {
     debt: u32,
 }
 
+pub(super) fn no_lanes() -> bool {
+    !Loop::WORKS || Loop::cpu().is_none()
+}
+
 /// Whether this CPU has any
 #[cfg(test)]
 pub(super) fn are_there() -> bool {
@@ -561,10 +566,11 @@ impl Parallel {
                 let large_min = LARGE_MIN << (PLAIN_32 || ARM_SERVER && Loop::cpu().is_none()) as u32;
                 let more = if size >= large_min { Reused::find(large) } else { None };
                 if is_new || more.is_some() && t.are_small() {
-                    prof!(tables, t.build(more));
+                    let is_joint = joint::WORKS && more.is_some() && out.data.len() >= joint::START && no_lanes();
+                    prof!(tables, t.build_for(more, is_joint));
                     is_new = false;
                 }
-                if is_enough {
+                if is_enough && (t.are_small() || !joint::WORKS || !no_lanes()) {
                     if !is_long {
                         // See first whether it is as short as expected.
                         out.max = max.min(out.at + PART);
@@ -584,7 +590,17 @@ impl Parallel {
                     }
                 }
             }
-            let result = prof!(single, single::decode(t, large.as_deref(), s, out));
+            let result = prof!(
+                single,
+                if joint::WORKS
+                    && t.codes.has_joint
+                    && let Some(large) = large.as_deref_mut()
+                {
+                    joint::decode(t, large.joint(), s, out)
+                } else {
+                    single::decode(t, large.as_deref(), s, out)
+                }
+            );
             let is_all = out.max == max;
             out.max = max;
             if is_all || result != Err(NoSpace) {

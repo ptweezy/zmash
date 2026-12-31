@@ -48,9 +48,12 @@
 //!   these are 0. With [`HAS_X`], both are harmless if they are taken as an offset: from [`DUMMY_OFFSET`] to twice as much. Without it, nobody
 //!   takes the second one as an offset, and there is something else in its other bits (see [`Large::offset_x`]).
 use super::header::{Code, Codes, OFFSETS, REPEATS};
+use super::joint::{self, Joint};
 use super::narrow::OFFSET_MAX;
 use super::step_bits::{Cell, Columns, StepBits, literal_column, offset_column};
 use crate::common::*;
+#[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+use crate::mem::seen_as;
 use crate::mem::{Constant, Once};
 use core::hint::select_unpredictable;
 
@@ -162,7 +165,7 @@ impl Constants {
         self.others[63] = UNKNOWN + uses(MAX_CODELEN as u32 - 8);
     }
     #[inline(always)]
-    fn other(&self, symbol: u16) -> u32 {
+    pub(super) fn other(&self, symbol: u16) -> u32 {
         self.others[symbol as usize % 64]
     }
     /// The entry of any symbol, without what [`uses`] adds
@@ -228,6 +231,8 @@ zeroable! {
         shortest: usize,
         /// Everything that the lanes need is there.
         pub(super) is_ready: bool,
+        /// See [`Large::joint`].
+        joint: [Joint; (joint::WORKS && !HAS_X) as usize],
     }
 }
 /// All tables of a large block
@@ -278,7 +283,7 @@ pub(super) fn fill(table: &mut [u32], code: Code) {
 
 /// Makes a table twice as large: for one more bit in the index, which doesn't change the entries so far.
 #[inline(never)]
-fn double(table: &mut [u32], size: usize) {
+pub(super) fn double(table: &mut [u32], size: usize) {
     if (PLAIN_32 || cfg!(target_arch = "x86_64")) && size >= 16 {
         // Without SIMD, a copy of 64 bytes would be a call, and on x86-64, one call for all takes less time than the loop, and less code.
         if let Some((low, high)) = table.split_at_mut_checked(size)
@@ -389,13 +394,13 @@ pub(super) const EXTRA_IN_LOOP: bool = !ARM_SERVER && !cfg!(target_family = "was
 pub(super) const SMALL_BITS: usize = 11;
 
 /// Lanes don't pay off if 19 of 20 symbols are literals with codes of less than so many bits: on x86-64, two of them fit in an entry.
-/// (On Neoverse N2, they make any block with less than 5% of matches up to a third slower.)
-const SHORT: usize = if ARM_SERVER {
-    MAX_CODELEN + 1
-} else if cfg!(target_arch = "x86_64") {
+/// (On Neoverse N2, they make any block with less than 5% of matches up to a third slower. So does the loop in joint.rs on CPUs without lanes.)
+const SHORT: usize = if cfg!(target_arch = "x86_64") {
     LITLEN_BITS / 2 + 1
-} else {
+} else if cfg!(target_vendor = "apple") {
     1
+} else {
+    MAX_CODELEN + 1
 };
 
 /// How many bits the shortest and the longest litlen code have, how many a compressor expected to use for all literals among 2^16
@@ -430,11 +435,21 @@ impl Small {
 
     /// Builds the tables from the codes. For the lanes, that still leaves [`build_for_lanes`].
     pub(super) fn build(&mut self, large: Option<&mut Large>) {
+        self.build_for(large, false);
+    }
+    /// The same, or if `is_joint`, instead of that the table for joint.rs, if that pays off for this block
+    pub(super) fn build_for(&mut self, large: Option<&mut Large>, is_joint: bool) {
         let Small { litlen, offset, codes, .. } = self;
         fill(offset, codes.offset());
         let (shortest, longest, symbol_bits, mut lanes_fit) = shape(codes.litlen());
         let mut bits = 0;
-        if let Some(more) = large {
+        codes.has_joint = is_joint && lanes_fit && large.is_some() && joint::pays_off(codes);
+        if codes.has_joint
+            && let Some(more) = large
+        {
+            joint::build(more.joint(), codes, joint::index_bits());
+            lanes_fit = false;
+        } else if let Some(more) = large {
             (more.is_ready, more.symbol_bits) = (false, symbol_bits);
             if HAS_X {
                 more.shortest = shortest;
@@ -465,7 +480,7 @@ impl Small {
     /// The tables that have been built last, with the same `large` as then
     pub(super) fn view<'a>(&'a self, large: Option<&'a Large>) -> View<'a> {
         let litlen = match large {
-            Some(more) if !self.are_small() => &more.litlen[..],
+            Some(more) if self.codes.bits == 0 => &more.litlen[..],
             _ => &self.litlen[..1 << (self.codes.bits as usize).min(SMALL_BITS)],
         };
         View { litlen, small: self }
@@ -480,6 +495,16 @@ impl Tables<'_> {
 }
 
 impl Large {
+    /// The memory for joint.rs, which has bytes of any kind in it. That for the lanes is large enough, but on x86-64, an unsafe loop relies on what
+    /// is there. So the tests with `--cfg=zmash_joint` get more of it.
+    #[inline(always)]
+    pub(super) fn joint(&mut self) -> joint::Table<'_> {
+        #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+        return (&mut self.litlen, self.joint.first_mut().unwrap());
+        #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+        (&mut self.litlen, seen_as(&mut self.step_bits))
+    }
+
     /// Builds the litlen table for the lanes, with two symbols per entry where they fit, and with the extra bits of the
     /// lengths in the index.
     ///

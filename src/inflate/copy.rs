@@ -106,3 +106,10 @@ lanes_fn! {
         near_match(rows, out, to, offset, len);
     }
 }
+#[cfg(target_arch = "aarch64")]
+lanes_fn! {
+    /// See [`repeat`].
+    pub(super) fn repeat_16(rows: &Rows, bytes: [u8; 16], offset: usize) -> [u8; 16] {
+        repeat(rows, bytes, offset)
+    }
+}
