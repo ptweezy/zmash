@@ -109,9 +109,12 @@ pub(super) fn build(large: &mut Large, codes: &Codes, bits: u32) {
     let table = &mut entries[..1 << (bits & 15)];
     let mask = table.len() - 1;
     let c = &codes.constants;
-    // What is behind the last one gets copied, too.
-    for (i, byte) in literals[SINGLES..].iter_mut().enumerate() {
-        *byte = i as u8;
+    // Each byte once, and what is behind the last one gets copied, too.
+    let mut bytes = 0x0706_0504_0302_0100u64;
+    for part in literals[SINGLES..].as_chunks_mut().0 {
+        no_unrolling();
+        *part = bytes.to_le_bytes();
+        bytes = bytes.wrapping_add(0x0808_0808_0808_0808);
     }
 
     // The entries of the offsets, and the same again in the order of the lengths of their codes: the code, from bit 16 on the smallest offset, up
