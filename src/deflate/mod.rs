@@ -587,7 +587,7 @@ impl Compressor {
         let level = if cfg!(test) { self.level % ALONE } else { self.level };
         (stream.long, stream.least) = (*long, if hidden(level) == 1 { *least } else { 22 }); // Otherwise, this would be there twice, too.
         if level <= 2 && new > 1 << 15 {
-            stream.price = block::SAMPLED[(new >= stream::SEGMENT) as usize];
+            stream.price = block::SAMPLED;
         }
         if !stream.long {
             // The finder for long matches keeps short segments, too. It may give them to the encoder in several pieces.

@@ -8,6 +8,8 @@ use crate::common::*;
 /// Tokens and literals get counted in groups of this size, of which a sample has whole ones. All of them count in the same table: with
 /// several, a token doesn't have to wait for the same one before it, but adding them up takes as long.
 const TOGETHER: usize = 3;
+/// Each symbol in a sample counts as so many. That's a bit too much, so what hardly shrinks seems to get larger.
+pub(crate) const WEIGHT: u32 = 6;
 /// Prices come from the symbols of about so many bytes.
 const MEMORY: usize = 1 << 16;
 
@@ -38,12 +40,11 @@ impl Counter {
         self.entries.iter().all(|&n| n == 0)
     }
 
-    /// Counts all symbols of a piece, or those of a sample, each as `weight`. Returns a bit for each row of matches in the table that may
-    /// be needed.
+    /// Counts all symbols of a piece, or those of a sample, each as [`WEIGHT`]. That or 1 is the `weight`. Returns a bit for each row of
+    /// matches in the table that may be needed.
     ///
-    /// With a weight of 4, a sample has one group out of 11 or 13 tokens, and of so many literals that aren't tokens: which of the two
-    /// changes after each 512 of them. With 6, these are 17 and 19. All are prime numbers, so in data with records, all their bytes are in it
-    /// about equally often.
+    /// A sample has one group out of 17 or 19 tokens, and of so many literals that aren't tokens: which of the two changes after each 512 of
+    /// them. Both are prime numbers, so in data with records, all their bytes are in it about equally often.
     pub(crate) fn count(&mut self, words: &[[u8; 4]], input: &[u8], weight: u32, symbols: &mut Counts) -> u32 {
         let sample = weight > 1;
         let step = TOGETHER * weight as usize - sample as usize;

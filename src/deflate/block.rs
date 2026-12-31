@@ -183,10 +183,8 @@ zeroable! {
 }
 
 /// [`Stream::price`] for large segments at levels 1 and 2, where a part of the tokens and literals in a piece is enough if there are so
-/// [`MANY`]. By chance, two samples of the same data look a bit different, so it's higher than without them. The second one is for
-/// segments of at least 96 KB, as in long streams. They often fill the list, so that blocks end earlier than they should. More blocks
-/// elsewhere make up for the size of that, but they need larger samples.
-pub(crate) const SAMPLED: [u32; 2] = [2700, 2350];
+/// [`MANY`]. By chance, two samples of the same data look a bit different, so it's higher than without them.
+pub(crate) const SAMPLED: u32 = 2700;
 pub(crate) const MANY: usize = 3000;
 
 /// The largest stored block
@@ -485,10 +483,9 @@ impl<'a, 'o> Stream<'a, 'o> {
         let (words, input) = (part(&self.list.words, word..next), self.segment.input);
         let is_all = self.waiting == 0 && maker.at == input.len();
         let (bytes, tokens) = (maker.at - piece.at, made + direct);
-        // A sample is enough for the codes of a large block, but not where even good codes hardly save anything. The more tokens there are,
-        // the smaller is the part of them that has to be in it.
-        let sampled = (tokens >= MANY) & (self.price >= SAMPLED[1]) & !is_all;
-        let mut weight = if sampled { 4 + 2 * ((tokens >= 8000) | (self.price > SAMPLED[1])) as u32 } else { 1 };
+        // A sample is enough for the codes of a large block, but not where even good codes hardly save anything.
+        let sampled = (tokens >= MANY) & (self.price == SAMPLED) & !is_all;
+        let mut weight = if sampled { WEIGHT } else { 1 };
         loop {
             piece.rows = prof!(count, counter.count(words, input, weight, &mut piece.counts));
             if is_all {
@@ -502,8 +499,7 @@ impl<'a, 'o> Stream<'a, 'o> {
             if end & 0x4000 != 0 && piece.size as usize > bytes * 900 + (1 << 18) {
                 self.table = 2;
             }
-            // Extra bits aren't in this size, and codes from a sample can be worse than they look. So it has to be 350 bits less.
-            if weight == 1 || (piece.size as usize + (350 << 8)) / 2048 < bytes {
+            if weight == 1 || piece.size as usize / 2048 < bytes {
                 break;
             }
             weight = 1;

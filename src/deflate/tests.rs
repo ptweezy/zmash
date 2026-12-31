@@ -582,18 +582,13 @@ fn blocks_that_hardly_shrink_are_stored() {
 /// gets larger than stored bytes.
 #[test]
 fn samples_that_mislead() {
-    for price in block::SAMPLED {
-        samples_that_mislead_with(price);
-    }
-}
-fn samples_that_mislead_with(price: u32) {
     let mut r = Random(8);
     let mut scratch = Parts::new();
     let mut compress = |input: &[u8], all: &[[usize; 3]], ends: &mut dyn Iterator<Item = usize>, name: &str| {
         let mut out = vec![0; compress_bound(Format::Raw, input.len())];
         let mut writer = BitWriter::new(&mut out);
         let mut stream = Stream::new(input, &mut writer, &mut scratch);
-        stream.price = price;
+        stream.price = block::SAMPLED;
         for end in ends.chain([input.len()]) {
             // All matches are in the last piece.
             let all = if end == input.len() { all } else { &[] };
@@ -603,21 +598,19 @@ fn samples_that_mislead_with(price: u32) {
         check(&out[..n], input, name);
         n
     };
-    // Which of so many tokens or literals are in a sample. With the higher price, it always is the smaller one.
-    let larger = price == block::SAMPLED[1];
+    // Which of so many tokens or literals are in a sample
     let counted = |n: usize| {
         let (mut counted, mut next) = (vec![false; n + 3], 0);
         while next < n {
             counted[next..next + 3].fill(true);
-            next += if larger && n + 6 < 8000 { 11 } else { 17 } + (next >> 8 & 2);
+            next += 17 + (next >> 8 & 2);
         }
         counted
     };
     // The first piece, which is counted as a whole, has the same bytes as the samples of the others. The codewords of the rest are so long
     // that it has to be stored after all, which nobody knows before the block has been written.
-    for values in [1, 30] {
-        let pieces =
-            if cfg!(miri) { vec![MANY] } else { (MANY - 10..MANY + 6).chain(7990..8003).chain(16380..16390).collect() };
+    for values in [1, 60] {
+        let pieces = if cfg!(miri) { vec![MANY] } else { (MANY - 10..MANY + 6).chain(16380..16390).collect() };
         for piece in pieces {
             let is_counted = counted(piece);
             for size in [2 * piece, 3 * piece + 1] {
@@ -627,10 +620,9 @@ fn samples_that_mislead_with(price: u32) {
                 let name = format!("{size} bytes, pieces of {piece}, {values} values");
                 block::MISLED.set(0);
                 let n = compress(&input, &[], &mut (piece..size).step_by(piece), &name);
-                // Smaller pieces are always counted as a whole. The start of each part of the list counts, too, so there are 6 more words
-                // than literals. One value leaves enough short codewords, and so does the first piece if there is only one more.
-                let misleads = values == 30 && size > 2 * piece && piece + 6 >= MANY;
-                assert_eq!(block::MISLED.get() > 0, misleads, "{name}: {n}");
+                // Smaller pieces are always counted as a whole, and so is the last one.
+                // One value leaves enough short codewords, and in pieces that are just large enough for a sample, 60 of them look too bad.
+                assert_eq!(block::MISLED.get() > 0, values == 60 && piece > 5 * MANY, "{name}: {n}");
                 // What was larger than expected is stored now.
                 assert!(block::MISLED.get() == 0 || n > size, "{name}: {n}");
             }
@@ -1262,7 +1254,7 @@ fn history() {
             std::println!("level {level}, segments of {size}: {} bytes, not {whole}", packed.len());
             // It depends on where the segments end whether the long match gets a block of its own, or one together with the rest. At levels 1
             // and 2, a block has to save more.
-            let block = if level % ALONE <= 2 { block::SAMPLED[0] as usize / 8 } else { 60 };
+            let block = if level % ALONE <= 2 { block::SAMPLED as usize / 8 } else { 60 };
             bad |= packed.len() > whole + block + ends.len() * 30;
         }
         assert!(!bad, "level {level}");
