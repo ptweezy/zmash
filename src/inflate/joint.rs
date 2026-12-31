@@ -22,11 +22,10 @@ const OFFSET_BITS: usize = 9;
 const HISTORY: usize = WINDOW_SIZE;
 /// How many bytes can be written for a step, and for a round of the loop
 const COPY: usize = 32;
-const ROUND: usize = 4 * COPY;
-/// With so much room, a match of any length can be copied, 16 bytes at a time.
+const ROUND: usize = 2 * COPY;
+/// With so much room, a match of any length can be copied, 16 bytes at a time. Nearer to the end, there is only one step at a time, because a round
+/// needs less.
 const MATCH_ROOM: usize = MAX_MATCH.next_multiple_of(16);
-/// So near the end of the room, there is only one step at a time.
-const NEAR_END: usize = if ROUND > MATCH_ROOM { ROUND } else { MATCH_ROOM };
 /// The size of the smallest output that this is for: the loop for its start can write so far.
 pub(super) const START: usize = (9 << 12) + 16;
 
@@ -280,13 +279,13 @@ fn run(t: &mut Large, rows: &Rows, s: &Input, out: &mut Output) -> (u64, usize) 
     let Some(first) = load(data, next) else { return nothing };
     // Up to here, a round doesn't go past the end of the input, and before the other one, it only has the output's last 32 KB in front of it.
     let Some(last) = data.len().checked_sub(PAD + 14) else { return nothing };
-    if out.len() < START || limit < NEAR_END {
+    if out.len() < START || limit < MATCH_ROOM {
         return nothing; // It never is.
     }
-    let last_at = (limit - NEAR_END).min(HISTORY - 1);
+    let last_at = (limit - MATCH_ROOM).min(HISTORY - 1);
     // Up to here, there is room for a round, and for any match.
-    let last_match = limit - NEAR_END;
-    let end_from = (limit + 1).saturating_sub(HISTORY + NEAR_END).min(out.len() + 1 - (HISTORY + NEAR_END));
+    let last_match = limit - MATCH_ROOM;
+    let end_from = (limit + 1).saturating_sub(HISTORY + MATCH_ROOM).min(out.len() + 1 - (HISTORY + MATCH_ROOM));
     let &mut Joint { bits, first_long, num_longs, .. } = t.joint().1;
     let (entries, literals) = t.joint::<Bytes>();
     let literals = &*literals;
@@ -364,9 +363,6 @@ fn run(t: &mut Large, rows: &Rows, s: &Input, out: &mut Output) -> (u64, usize) 
                         };
                     }
                     step!();
-                    refill!(input, used);
-                    step!();
-                    step!();
                     refill!(last input, used);
                     step!();
                     next += used;
@@ -409,15 +405,10 @@ fn run(t: &mut Large, rows: &Rows, s: &Input, out: &mut Output) -> (u64, usize) 
                     }};
                 }
                 let n = step!(history);
-                let history: &mut [u8; HISTORY + ROUND - 32] = chunk_mut(history, n);
-                refill!(input, used);
-                let n = step!(history);
-                let history: &mut [u8; HISTORY + ROUND - 64] = chunk_mut(history, n);
-                let n = step!(history);
-                let history: &mut [u8; HISTORY + ROUND - 96] = chunk_mut(history, n);
+                let history: &mut [u8; HISTORY + COPY] = chunk_mut(history, n);
                 refill!(last input, used);
                 let n = step!(history);
-                let history: &mut [u8; HISTORY + ROUND - 128] = chunk_mut(history, n);
+                let history: &mut [u8; HISTORY] = chunk_mut(history, n);
                 from = history.as_ptr().addr() - base;
                 next += used;
             }
