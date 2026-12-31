@@ -566,7 +566,7 @@ impl Parallel {
                 let large_min = LARGE_MIN << (PLAIN_32 || ARM_SERVER && Loop::cpu().is_none()) as u32;
                 let more = if size >= large_min { Reused::find(large) } else { None };
                 if is_new || more.is_some() && t.are_small() {
-                    let is_joint = joint::WORKS && no_lanes() && out.data.len() >= joint::START;
+                    let is_joint = joint::WORKS && more.is_some() && out.data.len() >= joint::START && no_lanes();
                     prof!(tables, t.build_for(more, is_joint));
                     is_new = false;
                 }
