@@ -50,15 +50,15 @@ Where zmash is weakest today. Everything here is a number that a script can chec
 <!-- cpus.py hungriest -->
 | KB in use | Now | Least of the others | Which one | A clear success: half of the difference |
 |---|---:|---:|---:|---:|
-| Decompression, 64 KB | **279** | 7 | libslz | 143 |
-| Decompression, 4 KB | **143** | 7 | libslz | 75 |
+| Decompression, 64 KB | **283** | 7 | libslz | 145 |
+| Decompression, 4 KB | **147** | 7 | libslz | 77 |
 | Decompression, 1 MB | **115** | 7 | libslz | 61 |
 | Decompression, 1 MB in pieces of 64 KB | **347** | 51 | zlib | 199 |
 | Level 1, 1 KB | **191** | 41 | ISA-L -1 | 116 |
 | Decompression, 1 KB | **31** | 7 | libslz | 19 |
 | Level 1, 4 KB | **219** | 53 | ISA-L -1 | 136 |
 | Level 0, 100 messages of 100 bytes | **27** | 7 | libslz -1 | 17 |
-| Level 1, 100 messages of 100 bytes | **347** | 123 | zlib -6 | 235 |
+| Level 1, 100 messages of 100 bytes | **343** | 123 | zlib -6 | 233 |
 | Level 9, 100 messages of 100 bytes | **331** | 123 | zlib -6 | 227 |
 <!-- end -->
 
