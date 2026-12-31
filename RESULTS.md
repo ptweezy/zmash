@@ -18,10 +18,10 @@ This page compares zmash with the fastest other libraries that compress and deco
 <!-- cpus.py goals -->
 | The library to beat | is zmash itself | is another one |
 |---|---:|---:|
-| Speed of compression | 679 of 679 cases | 0 |
-| Speed of decompression | 80 of 90 cases | 10 |
+| Speed of compression | 675 of 675 cases | 0 |
+| Speed of decompression | 83 of 90 cases | 7 |
 | Speed of compression, sequencing data | 157 of 162 cases | 5 |
-| Speed of decompression, sequencing data | 13 of 54 cases | 41 |
+| Speed of decompression, sequencing data | 31 of 54 cases | 23 |
 | Memory | 29 of 73 cases | 44 |
 <!-- end -->
 
@@ -32,115 +32,113 @@ The tables below list all tests, the smallest lead first. "Now" is how many time
 
 | | What | Where it is worst | Now | Goal | Best other library there | Next weakest |
 |---:|---|---|---:|---:|---|---|
-| 1 | Compression, `samba` alone: others are faster, with larger output | Cortex-A76 | **0.081×** | 2.00× | libdeflate + PRs -10, ratio 8.31 | Cortex-A72 0.082×, Neoverse V3 0.35× |
-| 2 | Compression, `osdb` alone: others are faster, with larger output | Cortex-A72 | **0.089×** | 2.00× | libdeflate + PRs -10, ratio 2.77 | Cortex-A76 0.09×, Neoverse V3 0.42× |
-| 3 | Compression, `xml` alone: others are faster, with larger output | Cortex-A72 | **0.10×** | 2.00× | zlib-ng -9, ratio 27.80 | Cortex-A76 0.13×, Neoverse V3 0.16× |
-| 4 | Compression, `dickens` alone: others are faster, with larger output | Cortex-A76 | **0.11×** | 2.00× | libdeflate + PRs -10, ratio 2.74 | Cortex-A72 0.12×, Core i7-8700B 0.58× |
-| 5 | Compression, `ooffice` alone: others are faster, with larger output | Cortex-A76 | **0.11×** | 2.00× | libdeflate + PRs -12, ratio 1.95 | Cortex-A72 0.11×, Core i7-8700B 0.39× |
-| 6 | Compression, `webster` alone: others are faster, with larger output | Cortex-A72 | **0.12×** | 2.00× | libdeflate + PRs -10, ratio 3.50 | Cortex-A76 0.12×, Neoverse N2 0.59× |
-| 7 | Compression, `reymont` alone: others are faster, with larger output | Cortex-A76 | **0.12×** | 2.00× | libdeflate + PRs -10, ratio 3.94 | Cortex-A72 0.13×, Neoverse N2 0.65× |
-| 8 | Compression, `mozilla` alone: others are faster, with larger output | Cortex-A72 | **0.13×** | 2.00× | libdeflate + PRs -11, ratio 3.60 | Cortex-A76 0.14×, Neoverse N2 0.56× |
-| 9 | Compression, `nci` alone: others are faster, with larger output | Cortex-A72 | **0.19×** | 2.00× | libdeflate + PRs -11, ratio 11.63 | Cortex-A76 0.22×, Neoverse N2 0.49× |
-| 10 | Compression, HiSeq FASTQ, blocks of 64 KB: others are faster, with larger output | Cortex-A72 | **0.20×** | 2.00× | libdeflate + PRs -11, ratio 5.21 | Cortex-A76 0.21× |
-| 11 | Compression, NovaSeq FASTQ, blocks of 64 KB: others are faster, with larger output | Cortex-A72 | **0.24×** | 2.00× | libdeflate + PRs -11, ratio 5.52 | Cortex-A76 0.26×, Apple M1 0.76× |
-| 12 | Compression, `x-ray` alone: others are faster, with larger output | Cortex-A72 | **0.42×** | 2.00× | libdeflate + PRs -10, ratio 1.41 | Cortex-A76 0.54×, Xeon 8573C 0.73× |
-| 13 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 2 | Cortex-A72 | **0.53×** | 2.00× | libdeflate + PRs -1 | Cortex-A76 0.65×, Apple M1 1.00× |
-| 14 | Compression, `mr` alone: others are faster, with larger output | Cortex-A72 | **0.54×** | 2.00× | libslz -1, ratio 1.33 | Neoverse N2 0.66×, Neoverse V3 0.66× |
-| 15 | Compression, 256 bytes: others are faster, with larger output | EPYC 9V45 | **0.56×** | 2.00× | ISA-L -0, ratio 1.04 | Cortex-A72 0.57×, Neoverse V3 0.57× |
-| 16 | Compression, `sao` alone: others are faster, with larger output | Cortex-A72 | **0.58×** | 2.00× | libdeflate + PRs -10, ratio 1.37 | Cortex-A76 0.75×, Neoverse V3 0.83× |
-| 17 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 1 | Cortex-A72 | **0.65×** | 2.00× | libdeflate + PRs -1 | Cortex-A76 0.81×, Core i5-12400T 1.06× |
+| 1 | Compression, `xml` alone: others are faster, with larger output | Cortex-A72 | **0.12×** | 2.00× | zlib-ng -9, ratio 27.80 | Cortex-A76 0.13×, Neoverse V3 0.16× |
+| 2 | Compression, `samba` alone: others are faster, with larger output | Cortex-A72 | **0.30×** | 2.00× | libdeflate + PRs -10, ratio 8.31 | Cortex-A76 0.34×, Neoverse V3 0.35× |
+| 3 | Compression, `osdb` alone: others are faster, with larger output | Cortex-A72 | **0.32×** | 2.00× | libdeflate + PRs -10, ratio 2.77 | Cortex-A76 0.36×, Neoverse V3 0.42× |
+| 4 | Compression, `ooffice` alone: others are faster, with larger output | Cortex-A72 | **0.33×** | 2.00× | libdeflate + PRs -12, ratio 1.95 | Cortex-A76 0.36×, Core i7-8700B 0.39× |
+| 5 | Compression, NovaSeq FASTQ, blocks of 64 KB: others are faster, with larger output | Cortex-A72 | **0.41×** | 2.00× | libdeflate + PRs -1, ratio 4.49 | Cortex-A76 0.50×, Apple M1 0.76× |
+| 6 | Compression, `mozilla` alone: others are faster, with larger output | Cortex-A72 | **0.44×** | 2.00× | libdeflate + PRs -11, ratio 3.60 | Cortex-A76 0.52×, Neoverse N2 0.56× |
+| 7 | Compression, `webster` alone: others are faster, with larger output | Cortex-A72 | **0.44×** | 2.00× | libdeflate + PRs -10, ratio 3.50 | Cortex-A76 0.49×, Neoverse N2 0.59× |
+| 8 | Compression, `dickens` alone: others are faster, with larger output | Cortex-A76 | **0.45×** | 2.00× | libdeflate + PRs -10, ratio 2.74 | Cortex-A72 0.46×, Core i7-8700B 0.58× |
+| 9 | Compression, `nci` alone: others are faster, with larger output | Cortex-A72 | **0.47×** | 2.00× | libdeflate + PRs -1, ratio 7.93 | Neoverse N2 0.49×, Cortex-A76 0.51× |
+| 10 | Compression, `x-ray` alone: others are faster, with larger output | Cortex-A72 | **0.47×** | 2.00× | libdeflate + PRs -10, ratio 1.41 | Cortex-A76 0.53×, Xeon 8573C 0.73× |
+| 11 | Compression, `reymont` alone: others are faster, with larger output | Cortex-A72 | **0.50×** | 2.00× | libdeflate + PRs -10, ratio 3.94 | Cortex-A76 0.51×, Neoverse N2 0.65× |
+| 12 | Compression, `mr` alone: others are faster, with larger output | Cortex-A72 | **0.54×** | 2.00× | libslz -1, ratio 1.33 | Neoverse N2 0.66×, Neoverse V3 0.66× |
+| 13 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 2 | Cortex-A72 | **0.54×** | 2.00× | libdeflate + PRs -1 | Cortex-A76 0.67×, Apple M1 1.00× |
+| 14 | Compression, 256 bytes: others are faster, with larger output | EPYC 9V45 | **0.56×** | 2.00× | ISA-L -0, ratio 1.04 | Neoverse V3 0.57×, Xeon 8370C 0.58× |
+| 15 | Compression, `sao` alone: others are faster, with larger output | Cortex-A72 | **0.66×** | 2.00× | libdeflate + PRs -10, ratio 1.37 | Cortex-A76 0.76×, Neoverse V3 0.83× |
+| 16 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 1 | Cortex-A72 | **0.67×** | 2.00× | libdeflate + PRs -1 | Cortex-A76 0.83×, Core i5-12400T 1.06× |
+| 17 | Compression, HiSeq FASTQ, blocks of 64 KB: others are faster, with larger output | Cortex-A72 | **0.70×** | 2.00× | ISA-L -0, ratio 3.50 | Cortex-A76 0.84× |
 | 18 | Checksums, CRC-32, 64 bytes | Core i7-8700B | **0.71×** | 2.00× | libdeflate + PRs | EPYC 7763 0.96×, Neoverse N2 0.99× |
 | 19 | Compression, files of 1 MB: others are faster, with larger output | Cortex-A72 | **0.71×** | 2.00× | libslz -1, ratio 1.89 | Cortex-A76 0.90×, Neoverse N2 0.91× |
-| 20 | Decompression, BAM, one piece from zlib -6 | Cortex-A76 | **0.75×** | 2.00× | libdeflate + PRs | Cortex-A72 0.87×, Ryzen 7 9800X3D 0.96× |
-| 21 | Checksums, CRC-32, 1 KB | Core i7-8700B | **0.77×** | 2.00× | ISA-L | Apple M1 0.93×, Apple M4 0.99× |
-| 22 | Decompression, BAM, blocks of 64 KB from zlib -6 | Cortex-A76 | **0.79×** | 2.00× | libdeflate + PRs | Cortex-A72 0.86×, Ryzen 7 9800X3D 0.90× |
-| 23 | Compression, 4 KB: others are faster, with larger output | Cortex-A72 | **0.81×** | 2.00× | libslz -1, ratio 1.52 | - |
-| 24 | Decompression, BAM, blocks of 64 KB from libdeflate -6 | Cortex-A76 | **0.82×** | 2.00× | libdeflate + PRs | Cortex-A72 0.89×, Ryzen 7 9800X3D 0.90× |
-| 25 | Decompression, NovaSeq FASTQ, one piece from zlib -6 | Cortex-A76 | **0.82×** | 2.00× | libdeflate + PRs | Apple M1 0.94×, Cortex-A72 0.95× |
-| 26 | Checksums, CRC-32, 1 to 64 bytes | Core i7-8700B | **0.84×** | 2.00× | zlib | Core i5-12400T 1.07×, EPYC 7763 1.14× |
-| 27 | Decompression, HiSeq FASTQ, one piece from zlib -6 | Cortex-A76 | **0.84×** | 2.00× | libdeflate + PRs | Apple M1 0.93×, Cortex-A72 0.96× |
-| 28 | Decompression, NovaSeq FASTQ, blocks of 64 KB from zlib -6 | Cortex-A76 | **0.85×** | 2.00× | libdeflate + PRs | Apple M1 0.92×, Cortex-A72 0.93× |
-| 29 | Checksums, CRC-32, 1 to 1024 bytes | Core i7-8700B | **0.85×** | 2.00× | libdeflate + PRs | Cortex-A72 1.06×, Cortex-A76 1.09× |
-| 30 | Compression, BAM, blocks of 64 KB: others are faster, with larger output | Cortex-A72 | **0.86×** | 2.00× | libdeflate + PRs -1, ratio 3.53 | Cortex-A76 0.95× |
-| 31 | Decompression, NovaSeq FASTQ, blocks of 64 KB from libdeflate -6 | Cortex-A76 | **0.86×** | 2.00× | libdeflate + PRs | Apple M1 0.88×, Ryzen 7 9800X3D 0.89× |
-| 32 | Decompression, files of 1 MB | Cortex-A76 | **0.88×** | 2.00× | libdeflate + PRs | Core i7-8700B 0.98×, Cortex-A72 0.99× |
-| 33 | Decompression, HiSeq FASTQ, blocks of 64 KB from zlib -6 | Cortex-A76 | **0.89×** | 2.00× | libdeflate + PRs | Apple M1 0.97×, Cortex-A72 0.97× |
-| 34 | Checksums, CRC-32, 1 MB | Xeon 8573C | **0.92×** | 2.00× | zlib-ng | Xeon 8370C 0.98×, Apple M1 0.99× |
-| 35 | Checksums, Adler-32, 1 KB | Ryzen 7 9800X3D | **0.92×** | 2.00× | zlib-ng | Cortex-A72 0.96×, EPYC 7763 0.96× |
-| 36 | Decompression, 64 KB | Cortex-A76 | **0.92×** | 2.00× | libdeflate + PRs | Core i7-8700B 0.96×, Neoverse V3 0.98× |
-| 37 | Checksums, Adler-32, 64 bytes | EPYC 9V45 | **0.92×** | 2.00× | zlib-ng | Cortex-A76 0.92×, Apple M4 1.00× |
-| 38 | Decompression, HiSeq FASTQ, blocks of 64 KB from libdeflate -6 | Cortex-A76 | **0.94×** | 2.00× | libdeflate + PRs | Apple M1 0.95×, Ryzen 7 9800X3D 0.97× |
-| 39 | Decompression in pieces, Pieces of 64 KB | Cortex-A76 | **0.95×** | 2.00× | zlib-ng | Cortex-A72 1.06×, Neoverse N2 1.09× |
-| 40 | Compression, 1 KB: others are faster, with larger output | Xeon 6975P-C | **0.96×** | 2.00× | libdeflate + PRs -1, ratio 1.84 | Xeon 8370C 0.97× |
-| 41 | Decompression, 4 KB | Core i7-8700B | **0.97×** | 2.00× | libdeflate + PRs | EPYC 9V74 1.04×, EPYC 7763 1.05× |
+| 20 | Checksums, CRC-32, 1 KB | Core i7-8700B | **0.77×** | 2.00× | ISA-L | Apple M1 0.93×, Apple M4 0.99× |
+| 21 | Checksums, CRC-32, 1 to 64 bytes | Core i7-8700B | **0.84×** | 2.00× | zlib | Core i5-12400T 1.07×, EPYC 7763 1.14× |
+| 22 | Checksums, CRC-32, 1 to 1024 bytes | Core i7-8700B | **0.85×** | 2.00× | libdeflate + PRs | Cortex-A72 1.06×, Cortex-A76 1.11× |
+| 23 | Compression, 4 KB: others are faster, with larger output | Cortex-A72 | **0.86×** | 2.00× | libslz -1, ratio 1.52 | - |
+| 24 | Compression, BAM, blocks of 64 KB: others are faster, with larger output | Cortex-A72 | **0.88×** | 2.00× | libdeflate + PRs -1, ratio 3.53 | - |
+| 25 | Decompression, NovaSeq FASTQ, blocks of 64 KB from libdeflate -6 | Apple M1 | **0.88×** | 2.00× | libdeflate + PRs | Ryzen 7 9800X3D 0.89×, Core i5-12400T 0.91× |
+| 26 | Decompression, BAM, blocks of 64 KB from libdeflate -6 | Ryzen 7 9800X3D | **0.90×** | 2.00× | libdeflate + PRs | Core i5-12400T 0.93×, Apple M1 0.93× |
+| 27 | Decompression, BAM, blocks of 64 KB from zlib -6 | Ryzen 7 9800X3D | **0.90×** | 2.00× | libdeflate + PRs | Apple M1 0.92×, Core i5-12400T 0.93× |
+| 28 | Checksums, CRC-32, 1 MB | Xeon 8573C | **0.92×** | 2.00× | zlib-ng | Xeon 8370C 0.98×, Apple M1 0.99× |
+| 29 | Checksums, Adler-32, 1 KB | Ryzen 7 9800X3D | **0.92×** | 2.00× | zlib-ng | EPYC 7763 0.96×, Cortex-A72 0.96× |
+| 30 | Checksums, Adler-32, 64 bytes | EPYC 9V45 | **0.92×** | 2.00× | zlib-ng | Cortex-A76 0.99×, Apple M4 1.00× |
+| 31 | Decompression, NovaSeq FASTQ, blocks of 64 KB from zlib -6 | Apple M1 | **0.92×** | 2.00× | zlib-ng | Ryzen 7 9800X3D 0.95×, Core i5-12400T 0.96× |
+| 32 | Decompression, HiSeq FASTQ, one piece from zlib -6 | Apple M1 | **0.93×** | 2.00× | libdeflate + PRs | Apple M4 0.97×, Ryzen 7 9800X3D 1.04× |
+| 33 | Decompression, NovaSeq FASTQ, one piece from zlib -6 | Apple M1 | **0.94×** | 2.00× | libdeflate + PRs | Apple M4 0.97×, Ryzen 7 9800X3D 0.98× |
+| 34 | Decompression, HiSeq FASTQ, blocks of 64 KB from libdeflate -6 | Apple M1 | **0.95×** | 2.00× | libdeflate + PRs | Ryzen 7 9800X3D 0.97×, Core i5-12400T 0.98× |
+| 35 | Compression, 1 KB: others are faster, with larger output | Xeon 6975P-C | **0.96×** | 2.00× | libdeflate + PRs -1, ratio 1.84 | Xeon 8370C 0.97× |
+| 36 | Decompression, BAM, one piece from zlib -6 | Ryzen 7 9800X3D | **0.96×** | 2.00× | libdeflate + PRs | Core i5-12400T 0.99×, Apple M1 1.00× |
+| 37 | Decompression, 64 KB | Core i7-8700B | **0.96×** | 2.00× | libdeflate + PRs | Neoverse V3 0.98×, EPYC 7763 0.98× |
+| 38 | Decompression, 4 KB | Core i7-8700B | **0.97×** | 2.00× | libdeflate + PRs | EPYC 9V74 1.04×, EPYC 7763 1.05× |
+| 39 | Decompression, HiSeq FASTQ, blocks of 64 KB from zlib -6 | Apple M1 | **0.97×** | 2.00× | libdeflate + PRs | Ryzen 7 9800X3D 1.02×, Core i5-12400T 1.04× |
 
 ### Ties: within 3% of the best other library
 
 | | What | Where it is worst | Now | Goal | Best other library there | Next weakest |
 |---:|---|---|---:|---:|---|---|
-| 42 | Decompression in pieces, Pieces of 1 KB | EPYC 9V45 | **0.97×** | 2.00× | zlib-ng | Ryzen 7 9800X3D 1.02×, EPYC 9V74 1.02× |
-| 43 | Checksums, Adler-32, 1 MB | Cortex-A72 | **1.00×** | 2.00× | zlib | EPYC 7763 1.02×, Ryzen 7 9800X3D 1.03× |
+| 40 | Decompression in pieces, Pieces of 1 KB | EPYC 9V45 | **0.97×** | 2.00× | zlib-ng | Ryzen 7 9800X3D 1.02×, EPYC 9V74 1.02× |
+| 41 | Decompression, files of 1 MB | Core i7-8700B | **0.98×** | 2.00× | libdeflate + PRs | EPYC 7763 0.99×, Neoverse V3 1.03× |
+| 42 | Checksums, Adler-32, 1 MB | Cortex-A72 | **1.01×** | 2.02× | zlib | EPYC 7763 1.02×, Ryzen 7 9800X3D 1.03× |
 
 ### Wins: zmash itself is the library to beat
 
-<details><summary>54 of them</summary>
+<details><summary>53 of them</summary>
 
 | | What | Where it is worst | Now | Goal | Best other library there | Next weakest |
 |---:|---|---|---:|---:|---|---|
-| 44 | Decompression in pieces, Pieces of 4 KB | Neoverse N2 | **1.04×** | 2.08× | zlib-ng | Neoverse V3 1.05×, EPYC 7763 1.09× |
-| 45 | Compression, BAM, blocks of 64 KB, level 1 | Core i5-12400T | **1.05×** | 2.10× | libdeflate + PRs -1 | Ryzen 7 9800X3D 1.10×, Cortex-A72 1.85× |
-| 46 | Checksums, Adler-32, 1 to 1024 bytes | Core i5-12400T | **1.05×** | 2.11× | libdeflate + PRs | Cortex-A72 1.10×, Neoverse N2 1.33× |
-| 47 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 3 | Cortex-A72 | **1.14×** | 2.28× | zlib-ng -3 | Cortex-A76 1.49×, Apple M1 1.98× |
-| 48 | Decompression, 1 KB | Core i7-8700B | **1.14×** | 2.28× | libdeflate + PRs | EPYC 9V45 1.20×, EPYC 9V74 1.20× |
-| 49 | Checksums, Adler-32, 1 to 64 bytes | Ryzen 7 9800X3D | **1.17×** | 2.34× | libdeflate + PRs | Cortex-A72 1.43×, Cortex-A76 1.87× |
-| 50 | Compression, level 9, files of 1 MB | Cortex-A72 | **1.27×** | 2.54× | libdeflate + PRs -11 | Cortex-A76 1.71×, Neoverse N2 2.24× |
-| 51 | Compression, 4 KB, level 9 | Cortex-A72 | **1.27×** | 2.54× | libdeflate + PRs -11 | Neoverse V3 1.57×, Cortex-A76 1.58× |
-| 52 | Decompression, 256 bytes | Core i7-8700B | **1.35×** | 2.70× | libdeflate + PRs | Xeon 8370C 1.48×, EPYC 9V74 1.48× |
-| 53 | Compression, 4 KB, level 1 | Cortex-A72 | **1.37×** | 2.73× | libdeflate + PRs -1 | Cortex-A76 1.65×, Neoverse V3 1.67× |
-| 54 | Compression, BAM, blocks of 64 KB, level 4 | Cortex-A72 | **1.39×** | 2.79× | libdeflate + PRs -8 | Cortex-A76 1.57×, Apple M1 2.34× |
-| 55 | Compression, HiSeq FASTQ, blocks of 64 KB, level 1 | Cortex-A72 | **1.45×** | 2.90× | zlib-ng -2 | Cortex-A76 1.75×, Ryzen 7 9800X3D 2.30× |
-| 56 | Compression, HiSeq FASTQ, blocks of 64 KB, level 2 | Cortex-A72 | **1.48×** | 2.96× | zlib-ng -3 | Cortex-A76 1.91×, Apple M1 2.45× |
-| 57 | Decompression, 64 bytes | Core i7-8700B | **1.65×** | 3.30× | libdeflate + PRs | Cortex-A72 1.87×, EPYC 9V45 1.87× |
+| 43 | Decompression in pieces, Pieces of 4 KB | Neoverse N2 | **1.04×** | 2.08× | zlib-ng | Neoverse V3 1.05×, EPYC 7763 1.09× |
+| 44 | Compression, BAM, blocks of 64 KB, level 1 | Core i5-12400T | **1.05×** | 2.10× | libdeflate + PRs -1 | Ryzen 7 9800X3D 1.10×, Cortex-A72 1.91× |
+| 45 | Checksums, Adler-32, 1 to 1024 bytes | Core i5-12400T | **1.05×** | 2.11× | libdeflate + PRs | Cortex-A72 1.11×, Neoverse N2 1.33× |
+| 46 | Decompression in pieces, Pieces of 64 KB | Neoverse N2 | **1.09×** | 2.17× | zlib-ng | Core i7-8700B 1.12×, EPYC 7763 1.13× |
+| 47 | Decompression, 1 KB | Core i7-8700B | **1.14×** | 2.28× | libdeflate + PRs | EPYC 9V45 1.20×, EPYC 9V74 1.20× |
+| 48 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 3 | Cortex-A72 | **1.16×** | 2.31× | zlib-ng -3 | Cortex-A76 1.51×, Apple M1 1.98× |
+| 49 | Checksums, Adler-32, 1 to 64 bytes | Ryzen 7 9800X3D | **1.17×** | 2.34× | libdeflate + PRs | Cortex-A72 1.45×, Cortex-A76 1.89× |
+| 50 | Decompression, 256 bytes | Core i7-8700B | **1.35×** | 2.70× | libdeflate + PRs | Xeon 8370C 1.48×, EPYC 9V74 1.48× |
+| 51 | Compression, level 9, files of 1 MB | Cortex-A72 | **1.44×** | 2.88× | libdeflate + PRs -11 | Cortex-A76 1.74×, Neoverse N2 2.24× |
+| 52 | Compression, BAM, blocks of 64 KB, level 4 | Cortex-A72 | **1.45×** | 2.91× | libdeflate + PRs -8 | Cortex-A76 1.61×, Apple M1 2.34× |
+| 53 | Compression, 4 KB, level 1 | Cortex-A72 | **1.46×** | 2.92× | libdeflate + PRs -1 | Neoverse V3 1.67×, Core i7-8700B 1.69× |
+| 54 | Compression, HiSeq FASTQ, blocks of 64 KB, level 1 | Cortex-A72 | **1.49×** | 2.98× | zlib-ng -2 | Cortex-A76 1.81×, Ryzen 7 9800X3D 2.30× |
+| 55 | Compression, HiSeq FASTQ, blocks of 64 KB, level 2 | Cortex-A72 | **1.52×** | 3.04× | zlib-ng -3 | Cortex-A76 1.97×, Apple M1 2.45× |
+| 56 | Compression, 4 KB, level 9 | Cortex-A72 | **1.52×** | 3.04× | libdeflate + PRs -11 | Neoverse V3 1.57×, Neoverse N2 1.75× |
+| 57 | Decompression, 64 bytes | Core i7-8700B | **1.65×** | 3.30× | libdeflate + PRs | EPYC 9V45 1.87×, Xeon 8573C 1.89× |
 | 58 | Compression, level 1, files of 1 MB | Xeon 8573C | **1.90×** | 3.81× | ISA-L -3 | Xeon 6975P-C 1.91×, EPYC 9V45 2.31× |
-| 59 | Compression, BAM, blocks of 64 KB, level 2 | Cortex-A72 | **1.90×** | 3.81× | zlib-ng -3 | Core i5-12400T 2.44×, Cortex-A76 2.49× |
-| 60 | Compression, HiSeq FASTQ, blocks of 64 KB, level 3 | Cortex-A72 | **1.91×** | 3.82× | libdeflate + PRs -5 | Cortex-A76 2.14×, Apple M1 3.03× |
-| 61 | Compression, BAM, blocks of 64 KB, level 3 | Cortex-A72 | **2.05×** | 4.11× | libdeflate + PRs -5 | Cortex-A76 2.36×, Apple M1 3.15× |
-| 62 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 7 | Cortex-A72 | **2.05×** | 4.11× | libdeflate + PRs -8 | Cortex-A76 2.32×, Apple M1 4.28× |
-| 63 | Compression, 1 KB, level 1 | Cortex-A72 | **2.06×** | 4.11× | libdeflate + PRs -1 | Neoverse V3 2.27×, Neoverse N2 2.33× |
-| 64 | Compression, 256 bytes, level 1 | Cortex-A72 | **2.15×** | 4.29× | libdeflate + PRs -1 | Neoverse V3 2.23×, Neoverse N2 2.25× |
+| 59 | Compression, HiSeq FASTQ, blocks of 64 KB, level 3 | Cortex-A72 | **1.95×** | 3.91× | libdeflate + PRs -5 | Cortex-A76 2.18×, Apple M1 3.03× |
+| 60 | Compression, BAM, blocks of 64 KB, level 2 | Cortex-A72 | **1.97×** | 3.94× | zlib-ng -3 | Core i5-12400T 2.44×, Cortex-A76 2.55× |
+| 61 | Compression, BAM, blocks of 64 KB, level 3 | Cortex-A72 | **2.11×** | 4.22× | libdeflate + PRs -5 | Cortex-A76 2.43×, Apple M1 3.15× |
+| 62 | Compression, 1 KB, level 1 | Cortex-A72 | **2.12×** | 4.23× | libdeflate + PRs -1 | Neoverse V3 2.27×, Neoverse N2 2.33× |
+| 63 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 7 | Cortex-A72 | **2.18×** | 4.36× | libdeflate + PRs -8 | Cortex-A76 2.38×, Apple M1 4.28× |
+| 64 | Compression, 256 bytes, level 1 | Cortex-A72 | **2.21×** | 4.42× | libdeflate + PRs -1 | Neoverse V3 2.23×, Neoverse N2 2.25× |
 | 65 | Compression, 64 bytes, level 1 | Ryzen 7 9800X3D | **2.21×** | 4.42× | libdeflate + PRs -1 | EPYC 9V74 2.22×, EPYC 9V45 2.26× |
-| 66 | Compression, level 4, files of 1 MB | Cortex-A72 | **2.23×** | 4.46× | libdeflate + PRs -8 | Cortex-A76 2.45×, Neoverse N2 2.62× |
-| 67 | Compression, level 3, files of 1 MB | Cortex-A72 | **2.31×** | 4.62× | libdeflate + PRs -5 | Neoverse V3 2.48×, Cortex-A76 2.71× |
-| 68 | Compression, HiSeq FASTQ, blocks of 64 KB, level 9 | Cortex-A72 | **2.38×** | 4.76× | libdeflate + PRs -11 | Cortex-A76 3.31×, Apple M4 3.69× |
-| 69 | Compression, level 2, files of 1 MB | Cortex-A72 | **2.47×** | 4.94× | zlib-ng -3 | Neoverse V3 2.81×, Cortex-A76 2.95× |
-| 70 | Compression, 4 KB, level 8 | Cortex-A72 | **2.54×** | 5.08× | libdeflate + PRs -10 | Neoverse V3 3.12×, Cortex-A76 3.14× |
-| 71 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 9 | Cortex-A72 | **2.94×** | 5.88× | libdeflate + PRs -11 | Cortex-A76 4.08×, Apple M4 4.26× |
-| 72 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 5 | Cortex-A72 | **3.07×** | 6.14× | libdeflate + PRs -9 | Cortex-A76 3.49×, Apple M1 6.26× |
-| 73 | Compression, BAM, blocks of 64 KB, level 9 | Cortex-A72 | **3.07×** | 6.14× | libdeflate + PRs -12 | Apple M4 4.24×, Cortex-A76 4.33× |
-| 74 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 6 | Cortex-A72 | **3.08×** | 6.15× | libdeflate + PRs -9 | Cortex-A76 3.49×, Apple M1 6.25× |
-| 75 | Compression, BAM, blocks of 64 KB, level 8 | Cortex-A72 | **3.16×** | 6.33× | libdeflate + PRs -10 | Cortex-A76 4.19×, Apple M4 5.03× |
-| 76 | Compression, level 8, files of 1 MB | Cortex-A72 | **3.42×** | 6.84× | libdeflate + PRs -10 | Neoverse N2 4.17×, Cortex-A76 4.50× |
-| 77 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 4 | Cortex-A72 | **3.69×** | 7.38× | libdeflate + PRs -8 | Cortex-A76 4.04×, Apple M1 6.94× |
-| 78 | Compression, BAM, blocks of 64 KB, level 7 | Cortex-A72 | **4.04×** | 8.08× | libdeflate + PRs -10 | Cortex-A76 5.26×, Apple M4 6.34× |
-| 79 | Compression, 4 KB, level 10 | Cortex-A72 | **4.26×** | 8.52× | ECT -9 | Cortex-A76 4.35× |
-| 80 | Compression, level 7, files of 1 MB | Cortex-A72 | **4.38×** | 8.75× | libdeflate + PRs -10 | Neoverse N2 5.23×, Cortex-A76 5.62× |
-| 81 | Compression, HiSeq FASTQ, blocks of 64 KB, level 8 | Cortex-A72 | **4.82×** | 9.64× | libdeflate + PRs -10 | Cortex-A76 6.23×, Apple M4 7.79× |
-| 82 | Compression, BAM, blocks of 64 KB, level 5 | Cortex-A72 | **5.27×** | 10.5× | libdeflate + PRs -10 | Cortex-A76 6.62×, Apple M4 7.92× |
-| 83 | Compression, BAM, blocks of 64 KB, level 6 | Cortex-A72 | **5.28×** | 10.6× | libdeflate + PRs -10 | Cortex-A76 6.65×, Apple M4 7.99× |
-| 84 | Compression, level 6, files of 1 MB | Cortex-A72 | **5.92×** | 11.8× | libdeflate + PRs -10 | Neoverse N2 6.76×, Cortex-A76 7.23× |
-| 85 | Compression, HiSeq FASTQ, blocks of 64 KB, level 7 | Cortex-A72 | **6.25×** | 12.5× | libdeflate + PRs -10 | Cortex-A76 8.00×, Apple M4 10.1× |
-| 86 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 8 | Cortex-A72 | **6.79×** | 13.6× | libdeflate + PRs -10 | Cortex-A76 8.73×, Apple M4 10.7× |
-| 87 | Compression, level 5, files of 1 MB | Cortex-A72 | **7.01×** | 14.0× | libdeflate + PRs -10 | Neoverse N2 7.82×, Neoverse V3 8.21× |
-| 88 | Compression, HiSeq FASTQ, blocks of 64 KB, level 5 | Cortex-A72 | **8.07×** | 16.1× | libdeflate + PRs -10 | Cortex-A76 10.1×, Apple M4 12.6× |
-| 89 | Compression, HiSeq FASTQ, blocks of 64 KB, level 6 | Cortex-A72 | **8.15×** | 16.3× | libdeflate + PRs -10 | Cortex-A76 10.1×, Apple M4 12.7× |
-| 90 | Compression, HiSeq FASTQ, blocks of 64 KB, level 4 | Cortex-A72 | **11.1×** | 22.1× | libdeflate + PRs -10 | Cortex-A76 13.3×, Apple M4 16.0× |
-| 91 | Compression, 64 bytes, level 10 | Cortex-A76 | **20.4×** | 40.9× | Zopfli -15 | Cortex-A72 29.5× |
-| 92 | Compression, 1 KB, level 9 | Cortex-A72 | **>100×** | >100× | ECT -9 | Cortex-A76 >100×, Neoverse N2 >100× |
-| 93 | Compression, 256 bytes, level 9 | Cortex-A72 | **>100×** | >100× | ECT -9 | Cortex-A76 >100×, Neoverse N2 >100× |
-| 94 | Compression, 64 bytes, level 9 | Cortex-A76 | **>100×** | >100× | Zopfli -15 | Neoverse V3 >100×, Neoverse N2 >100× |
-| 95 | Compression, 1 KB, level 8 | Neoverse N2 | **>100×** | >100× | ECT -9 | Cortex-A72 >100×, Cortex-A76 >100× |
-| 96 | Compression, 256 bytes, level 8 | Neoverse N2 | **>100×** | >100× | ECT -9 | Cortex-A76 >100×, Xeon 8573C >100× |
-| 97 | Compression, 64 bytes, level 8 | Neoverse N2 | **>100×** | >100× | Zopfli -15 | EPYC 9V45 >100×, EPYC 9V74 >100× |
+| 66 | Compression, level 4, files of 1 MB | Cortex-A72 | **2.28×** | 4.56× | libdeflate + PRs -8 | Cortex-A76 2.50×, Neoverse N2 2.62× |
+| 67 | Compression, level 3, files of 1 MB | Cortex-A72 | **2.30×** | 4.60× | libdeflate + PRs -5 | Neoverse V3 2.48×, Neoverse N2 2.72× |
+| 68 | Compression, level 2, files of 1 MB | Cortex-A72 | **2.48×** | 4.97× | zlib-ng -3 | Neoverse V3 2.81×, Cortex-A76 2.98× |
+| 69 | Compression, HiSeq FASTQ, blocks of 64 KB, level 9 | Cortex-A72 | **2.65×** | 5.31× | libdeflate + PRs -11 | Cortex-A76 3.46×, Apple M4 3.69× |
+| 70 | Compression, 4 KB, level 8 | Cortex-A72 | **2.81×** | 5.62× | libdeflate + PRs -10 | Neoverse V3 3.12×, Neoverse N2 3.21× |
+| 71 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 5 | Cortex-A72 | **3.25×** | 6.50× | libdeflate + PRs -9 | Cortex-A76 3.56×, Apple M1 6.26× |
+| 72 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 6 | Cortex-A72 | **3.26×** | 6.51× | libdeflate + PRs -9 | Cortex-A76 3.57×, Apple M1 6.25× |
+| 73 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 9 | Cortex-A72 | **3.28×** | 6.55× | libdeflate + PRs -11 | Cortex-A76 4.24×, Apple M4 4.26× |
+| 74 | Compression, BAM, blocks of 64 KB, level 9 | Cortex-A72 | **3.41×** | 6.82× | libdeflate + PRs -12 | Apple M4 4.24×, Cortex-A76 4.57× |
+| 75 | Compression, BAM, blocks of 64 KB, level 8 | Cortex-A72 | **3.44×** | 6.87× | libdeflate + PRs -10 | Cortex-A76 4.26×, Apple M4 5.03× |
+| 76 | Compression, level 8, files of 1 MB | Cortex-A72 | **3.58×** | 7.16× | libdeflate + PRs -10 | Neoverse N2 4.17×, Cortex-A76 4.57× |
+| 77 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 4 | Cortex-A72 | **3.86×** | 7.72× | libdeflate + PRs -8 | Cortex-A76 4.15×, Apple M1 6.94× |
+| 78 | Compression, BAM, blocks of 64 KB, level 7 | Cortex-A72 | **4.37×** | 8.73× | libdeflate + PRs -10 | Cortex-A76 5.37×, Apple M4 6.34× |
+| 79 | Compression, level 7, files of 1 MB | Cortex-A72 | **4.63×** | 9.26× | libdeflate + PRs -10 | Neoverse N2 5.23×, Cortex-A76 5.71× |
+| 80 | Compression, HiSeq FASTQ, blocks of 64 KB, level 8 | Cortex-A72 | **5.12×** | 10.2× | libdeflate + PRs -10 | Cortex-A76 6.34×, Apple M4 7.79× |
+| 81 | Compression, BAM, blocks of 64 KB, level 6 | Cortex-A72 | **5.60×** | 11.2× | libdeflate + PRs -10 | Cortex-A76 6.79×, Apple M4 7.99× |
+| 82 | Compression, BAM, blocks of 64 KB, level 5 | Cortex-A72 | **5.62×** | 11.2× | libdeflate + PRs -10 | Cortex-A76 6.78×, Apple M4 7.92× |
+| 83 | Compression, level 6, files of 1 MB | Cortex-A72 | **6.16×** | 12.3× | libdeflate + PRs -10 | Neoverse N2 6.76×, Neoverse V3 7.25× |
+| 84 | Compression, HiSeq FASTQ, blocks of 64 KB, level 7 | Cortex-A72 | **6.72×** | 13.4× | libdeflate + PRs -10 | Cortex-A76 8.21×, Apple M4 10.1× |
+| 85 | Compression, level 5, files of 1 MB | Cortex-A72 | **7.17×** | 14.3× | libdeflate + PRs -10 | Neoverse N2 7.82×, Neoverse V3 8.21× |
+| 86 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 8 | Cortex-A72 | **7.24×** | 14.5× | libdeflate + PRs -10 | Cortex-A76 8.94×, Apple M4 10.7× |
+| 87 | Compression, HiSeq FASTQ, blocks of 64 KB, level 5 | Cortex-A72 | **8.57×** | 17.1× | libdeflate + PRs -10 | Cortex-A76 10.3×, Apple M4 12.6× |
+| 88 | Compression, HiSeq FASTQ, blocks of 64 KB, level 6 | Cortex-A72 | **8.58×** | 17.2× | libdeflate + PRs -10 | Cortex-A76 10.3×, Apple M4 12.7× |
+| 89 | Compression, HiSeq FASTQ, blocks of 64 KB, level 4 | Cortex-A72 | **11.6×** | 23.1× | libdeflate + PRs -10 | Cortex-A76 13.7×, Apple M4 16.0× |
+| 90 | Compression, 1 KB, level 9 | Cortex-A72 | **>100×** | >100× | ECT -9 | Neoverse N2 >100×, Cortex-A76 >100× |
+| 91 | Compression, 256 bytes, level 9 | Neoverse N2 | **>100×** | >100× | ECT -9 | Xeon 8573C >100×, Cortex-A72 >100× |
+| 92 | Compression, 64 bytes, level 9 | Neoverse V3 | **>100×** | >100× | Zopfli -15 | Neoverse N2 >100×, EPYC 9V74 >100× |
+| 93 | Compression, 1 KB, level 8 | Neoverse N2 | **>100×** | >100× | ECT -9 | Cortex-A72 >100×, Cortex-A76 >100× |
+| 94 | Compression, 256 bytes, level 8 | Neoverse N2 | **>100×** | >100× | ECT -9 | Xeon 8573C >100×, Cortex-A76 >100× |
+| 95 | Compression, 64 bytes, level 8 | Neoverse N2 | **>100×** | >100× | Zopfli -15 | EPYC 9V45 >100×, EPYC 9V74 >100× |
 
 </details>
 <!-- end -->
@@ -230,55 +228,55 @@ The tables below list all tests, the smallest lead first. "Now" is how many time
 | Times as fast as the best other library | Apple M4 | Apple M1 | Neoverse V3 | Neoverse N2 | Cortex-A76 | Cortex-A72 |
 |---|---:|---:|---:|---:|---:|---:|
 | **Decompression** |  |  |  |  |  |  |
-| Files of 1 MB | 1.50× | 1.41× | 1.03× | 1.03× | **0.88×** | 0.99× |
-| 64 KB | 1.52× | 1.33× | 0.98× | 1.00× | **0.92×** | 1.01× |
-| 4 KB | 1.42× | 1.27× | 1.06× | 1.06× | 1.10× | 1.24× |
-| 1 KB | 1.44× | 1.35× | 1.28× | 1.29× | 1.28× | 1.25× |
-| 256 bytes | 1.82× | 1.68× | 1.60× | 1.60× | 1.56× | 1.50× |
-| 64 bytes | 2.40× | 2.15× | 2.06× | 2.07× | 2.05× | 1.87× |
+| Files of 1 MB | 1.50× | 1.41× | 1.03× | 1.03× | 1.27× | 1.45× |
+| 64 KB | 1.52× | 1.33× | 0.98× | 1.00× | 1.23× | 1.32× |
+| 4 KB | 1.42× | 1.27× | 1.06× | 1.06× | 1.13× | 1.26× |
+| 1 KB | 1.44× | 1.35× | 1.28× | 1.29× | 1.28× | 1.27× |
+| 256 bytes | 1.82× | 1.68× | 1.60× | 1.60× | 1.56× | 1.53× |
+| 64 bytes | 2.40× | 2.15× | 2.06× | 2.07× | 2.08× | 1.90× |
 | **Decompression in pieces** |  |  |  |  |  |  |
-| Pieces of 64 KB | 1.75× | 1.57× | 1.17× | 1.09× | **0.95×** | 1.06× |
-| Pieces of 4 KB | 1.79× | 1.58× | 1.05× | 1.04× | 1.13× | 1.19× |
-| Pieces of 1 KB | 1.40× | 1.22× | 1.17× | 1.15× | 1.25× | 1.23× |
+| Pieces of 64 KB | 1.75× | 1.57× | 1.17× | 1.09× | 1.36× | 1.57× |
+| Pieces of 4 KB | 1.79× | 1.58× | 1.05× | 1.04× | 1.58× | 1.73× |
+| Pieces of 1 KB | 1.40× | 1.22× | 1.17× | 1.15× | 1.71× | 1.71× |
 | **Compression, files of 1 MB** |  |  |  |  |  |  |
-| Level 1 | 4.81× | 4.59× | 3.21× | 3.08× | 2.96× | 2.40× |
-| Level 2 | 4.29× | 3.95× | 2.81× | 3.03× | 2.95× | 2.47× |
-| Level 3 | 4.00× | 3.74× | 2.48× | 2.72× | 2.71× | 2.31× |
-| Level 4 | 4.29× | 4.08× | 2.64× | 2.62× | 2.45× | 2.23× |
-| Level 5 | 11.0× | 11.0× | 8.21× | 7.82× | 8.34× | 7.01× |
-| Level 6 | 9.64× | 9.68× | 7.25× | 6.76× | 7.23× | 5.92× |
-| Level 7 | 7.61× | 7.67× | 5.83× | 5.23× | 5.62× | 4.38× |
-| Level 8 | 6.12× | 6.18× | 4.73× | 4.17× | 4.50× | 3.42× |
-| Level 9 | 2.97× | 3.00× | 2.27× | 2.24× | 1.71× | 1.27× |
+| Level 1 | 4.81× | 4.59× | 3.21× | 3.08× | 2.98× | 2.41× |
+| Level 2 | 4.29× | 3.95× | 2.81× | 3.03× | 2.98× | 2.48× |
+| Level 3 | 4.00× | 3.74× | 2.48× | 2.72× | 2.74× | 2.30× |
+| Level 4 | 4.29× | 4.08× | 2.64× | 2.62× | 2.50× | 2.28× |
+| Level 5 | 11.0× | 11.0× | 8.21× | 7.82× | 8.49× | 7.17× |
+| Level 6 | 9.64× | 9.68× | 7.25× | 6.76× | 7.36× | 6.16× |
+| Level 7 | 7.61× | 7.67× | 5.83× | 5.23× | 5.71× | 4.63× |
+| Level 8 | 6.12× | 6.18× | 4.73× | 4.17× | 4.57× | 3.58× |
+| Level 9 | 2.97× | 3.00× | 2.27× | 2.24× | 1.74× | 1.44× |
 | Level 10 | smallest | smallest | smallest | smallest | smallest | smallest |
 | **Compression, small inputs** |  |  |  |  |  |  |
-| 4 KB, level 1 | 2.67× | 2.42× | 1.67× | 1.71× | 1.65× | 1.37× |
-| 1 KB, level 1 | 3.35× | 3.25× | 2.27× | 2.33× | 2.50× | 2.06× |
-| 256 bytes, level 1 | 3.02× | 3.14× | 2.23× | 2.25× | 2.45× | 2.15× |
-| 64 bytes, level 1 | 2.73× | 2.68× | 2.43× | 2.42× | 2.61× | 2.60× |
-| 4 KB, level 8 | 4.23× | 4.54× | 3.12× | 3.21× | 3.14× | 2.54× |
+| 4 KB, level 1 | 2.67× | 2.42× | 1.67× | 1.71× | 1.93× | 1.46× |
+| 1 KB, level 1 | 3.35× | 3.25× | 2.27× | 2.33× | 2.58× | 2.12× |
+| 256 bytes, level 1 | 3.02× | 3.14× | 2.23× | 2.25× | 2.51× | 2.21× |
+| 64 bytes, level 1 | 2.73× | 2.68× | 2.43× | 2.42× | 2.67× | 2.68× |
+| 4 KB, level 8 | 4.23× | 4.54× | 3.12× | 3.21× | 3.36× | 2.81× |
 | 1 KB, level 8 | >100× | >100× | >100× | >100× | >100× | >100× |
 | 256 bytes, level 8 | >100× | >100× | >100× | >100× | >100× | >100× |
 | 64 bytes, level 8 | >100× | >100× | >100× | >100× | >100× | >100× |
-| 4 KB, level 9 | 2.03× | 2.14× | 1.57× | 1.75× | 1.58× | 1.27× |
+| 4 KB, level 9 | 2.03× | 2.14× | 1.57× | 1.75× | 1.82× | 1.52× |
 | 1 KB, level 9 | >100× | >100× | >100× | >100× | >100× | >100× |
 | 256 bytes, level 9 | >100× | >100× | >100× | >100× | >100× | >100× |
 | 64 bytes, level 9 | >100× | >100× | >100× | >100× | >100× | >100× |
-| 4 KB, level 10 | smallest | smallest | smallest | smallest | 4.35× | 4.26× |
+| 4 KB, level 10 | smallest | smallest | smallest | smallest | smallest | smallest |
 | 1 KB, level 10 | smallest | smallest | smallest | smallest | smallest | smallest |
 | 256 bytes, level 10 | smallest | smallest | smallest | smallest | smallest | smallest |
-| 64 bytes, level 10 | smallest | smallest | smallest | smallest | 20.4× | 29.5× |
+| 64 bytes, level 10 | smallest | smallest | smallest | smallest | smallest | smallest |
 | **Checksums** |  |  |  |  |  |  |
-| CRC-32, 1 MB | 1.00× | 0.99× | 1.26× | 1.44× | 1.47× | 1.08× |
-| CRC-32, 1 KB | 0.99× | **0.93×** | 1.31× | 1.23× | 1.06× | 1.20× |
-| CRC-32, 64 bytes | 1.14× | 1.16× | 1.33× | 0.99× | 1.07× | 1.15× |
-| CRC-32, 1 to 1024 bytes | 1.70× | 1.64× | 1.23× | 1.13× | 1.09× | 1.06× |
-| CRC-32, 1 to 64 bytes | 2.71× | 2.69× | 1.62× | 1.63× | 1.37× | 1.22× |
-| Adler-32, 1 MB | 1.37× | 1.37× | 1.35× | 1.24× | 1.27× | 1.00× |
-| Adler-32, 1 KB | 1.12× | 1.03× | 1.25× | 1.02× | 0.98× | **0.96×** |
-| Adler-32, 64 bytes | 1.00× | 1.12× | 1.16× | 1.04× | **0.92×** | 1.12× |
-| Adler-32, 1 to 1024 bytes | 1.45× | 1.52× | 1.43× | 1.33× | 1.39× | 1.10× |
-| Adler-32, 1 to 64 bytes | 2.23× | 2.19× | 2.13× | 1.90× | 1.87× | 1.43× |
+| CRC-32, 1 MB | 1.00× | 0.99× | 1.26× | 1.44× | 1.47× | 1.10× |
+| CRC-32, 1 KB | 0.99× | **0.93×** | 1.31× | 1.23× | 1.08× | 1.21× |
+| CRC-32, 64 bytes | 1.14× | 1.16× | 1.33× | 0.99× | 1.15× | 1.20× |
+| CRC-32, 1 to 1024 bytes | 1.70× | 1.64× | 1.23× | 1.13× | 1.11× | 1.06× |
+| CRC-32, 1 to 64 bytes | 2.71× | 2.69× | 1.62× | 1.63× | 1.40× | 1.26× |
+| Adler-32, 1 MB | 1.37× | 1.37× | 1.35× | 1.24× | 1.26× | 1.01× |
+| Adler-32, 1 KB | 1.12× | 1.03× | 1.25× | 1.02× | 0.99× | **0.96×** |
+| Adler-32, 64 bytes | 1.00× | 1.12× | 1.16× | 1.04× | 0.99× | 1.16× |
+| Adler-32, 1 to 1024 bytes | 1.45× | 1.52× | 1.43× | 1.33× | 1.41× | 1.11× |
+| Adler-32, 1 to 64 bytes | 2.23× | 2.19× | 2.13× | 1.90× | 1.89× | 1.45× |
 <!-- end -->
 
 </details>
@@ -314,16 +312,16 @@ Files of 1 MB, sorted by the size of the output:
 | ISA-L, level 1 | 2.450 | 890 | 754 | 569 | 473 | 662 | 650 | 495 | 487 | 396 | 385 | 272 | 256 | 244 | 131 | 77 |
 | libdeflate + PRs, level 1 | 2.490 | 913 | 775 | 577 | 504 | 684 | 646 | 478 | 514 | 431 | 859 | 619 | 619 | 550 | 295 | 124 |
 | ISA-L, level 2 | 2.503 | 847 | 718 | 540 | 459 | 632 | 612 | 464 | 465 | 391 | 348 | 250 | 254 | 241 | 129 | 71 |
-| **zmash, level 1** | 2.509 | **1,295** | **1,053** | **754** | **626** | **943** | **851** | **643** | **636** | **498** | **1,326** | **913** | **668** | **581** | **327** | **121** |
+| **zmash, level 1** | 2.509 | **1,295** | **1,053** | **754** | **626** | **943** | **851** | **643** | **636** | **498** | **1,326** | **913** | **668** | **581** | **329** | **122** |
 | ISA-L, level 3 | 2.537 | 543 | 457 | 306 | 208 | 323 | 446 | 338 | 233 | 139 | 243 | 163 | 173 | 146 | 79 | 38 |
 | zlib-ng, level 2 | 2.583 | 255 | 219 | 163 | 145 | 194 | 181 | 137 | 149 | 120 | 275 | 193 | 208 | 188 | 110 | 51 |
-| **zmash, level 2** | 2.611 | **1,119** | **917** | **659** | **546** | **814** | **744** | **557** | **557** | **434** | **1,134** | **786** | **586** | **512** | **288** | **107** |
+| **zmash, level 2** | 2.611 | **1,119** | **917** | **659** | **546** | **814** | **744** | **557** | **557** | **434** | **1,134** | **786** | **586** | **512** | **291** | **108** |
 | zlib-ng, level 3 | 2.643 | 230 | 200 | 160 | 138 | 175 | 164 | 125 | 128 | 102 | 239 | 177 | 176 | 155 | 90 | 44 |
 | libdeflate + PRs, level 2 | 2.677 | 265 | 222 | 173 | 147 | 186 | 183 | 137 | 150 | 105 | 264 | 199 | 208 | 169 | 97 | 42 |
 | libdeflate + PRs, level 3 | 2.707 | 237 | 196 | 153 | 130 | 168 | 162 | 122 | 134 | 94 | 237 | 179 | 184 | 150 | 88 | 38 |
 | libdeflate + PRs, level 4 | 2.728 | 219 | 181 | 139 | 119 | 158 | 153 | 115 | 126 | 90 | 224 | 166 | 169 | 140 | 83 | 36 |
 | zlib-ng, level 6 | 2.734 | 131 | 113 | 87 | 78 | 99 | 93 | 71 | 81 | 63 | 164 | 119 | 109 | 102 | 61 | 25 |
-| **zmash, level 3** | 2.743 | **810** | **666** | **462** | **383** | **580** | **529** | **397** | **393** | **312** | **818** | **573** | **412** | **360** | **204** | **78** |
+| **zmash, level 3** | 2.743 | **810** | **666** | **462** | **383** | **580** | **529** | **397** | **393** | **312** | **818** | **573** | **412** | **360** | **206** | **78** |
 | zlib, level 6 | 2.780 | 44 | 37 | 28 | 25 | 33 | 31 | 24 | 28 | 23 | 52 | 36 | 36 | 34 | 20 | 9.0 |
 | libdeflate + PRs, level 5 | 2.782 | 206 | 173 | 136 | 113 | 144 | 140 | 104 | 114 | 79 | 204 | 153 | 166 | 132 | 75 | 34 |
 | zlib, level 9 | 2.803 | 21 | 18 | 13 | 12 | 15 | 14 | 11 | 12 | 10 | 26 | 18 | 17 | 16 | 9.2 | 4.2 |
@@ -332,18 +330,18 @@ Files of 1 MB, sorted by the size of the output:
 | libdeflate + PRs, level 7 | 2.827 | 149 | 126 | 97 | 81 | 106 | 102 | 77 | 85 | 55 | 146 | 109 | 121 | 100 | 59 | 26 |
 | libdeflate + PRs, level 8 | 2.843 | 103 | 87 | 67 | 56 | 74 | 70 | 54 | 60 | 38 | 101 | 76 | 83 | 71 | 43 | 19 |
 | libdeflate + PRs, level 9 | 2.844 | 88 | 75 | 57 | 49 | 64 | 60 | 46 | 51 | 33 | 88 | 65 | 72 | 61 | 38 | 16 |
-| **zmash, level 4** | 2.844 | **486** | **402** | **296** | **236** | **338** | **313** | **235** | **237** | **184** | **435** | **308** | **219** | **185** | **106** | **41** |
-| **zmash, level 5** | 2.857 | **418** | **346** | **253** | **198** | **289** | **267** | **201** | **204** | **149** | **368** | **262** | **187** | **154** | **88** | **34** |
-| **zmash, level 6** | 2.875 | **376** | **312** | **226** | **174** | **254** | **235** | **178** | **183** | **132** | **322** | **230** | **165** | **133** | **76** | **29** |
-| **zmash, level 7** | 2.883 | **305** | **254** | **181** | **137** | **205** | **189** | **143** | **148** | **99** | **254** | **182** | **133** | **103** | **59** | **21** |
-| **zmash, level 8** | 2.889 | **245** | **204** | **146** | **109** | **164** | **152** | **116** | **119** | **81** | **204** | **147** | **108** | **82** | **47** | **17** |
+| **zmash, level 4** | 2.844 | **486** | **402** | **296** | **236** | **338** | **313** | **235** | **237** | **184** | **435** | **308** | **219** | **185** | **108** | **42** |
+| **zmash, level 5** | 2.857 | **418** | **346** | **253** | **198** | **289** | **267** | **201** | **204** | **149** | **368** | **262** | **187** | **154** | **89** | **35** |
+| **zmash, level 6** | 2.875 | **376** | **312** | **226** | **174** | **254** | **235** | **178** | **183** | **132** | **322** | **230** | **165** | **133** | **77** | **30** |
+| **zmash, level 7** | 2.883 | **305** | **254** | **181** | **137** | **205** | **189** | **143** | **148** | **99** | **254** | **182** | **133** | **103** | **60** | **22** |
+| **zmash, level 8** | 2.889 | **245** | **204** | **146** | **109** | **164** | **152** | **116** | **119** | **81** | **204** | **147** | **108** | **82** | **48** | **17** |
 | libdeflate + PRs, level 10 | 2.928 | 31 | 27 | 20 | 17 | 20 | 20 | 15 | 15 | 10 | 33 | 24 | 23 | 20 | 11 | 4.9 |
-| **zmash, level 9** | 2.931 | **77** | **63** | **44** | **35** | **46** | **43** | **32** | **34** | **23** | **75** | **53** | **39** | **32** | **13** | **4.4** |
+| **zmash, level 9** | 2.931 | **77** | **63** | **44** | **35** | **46** | **43** | **32** | **34** | **23** | **75** | **53** | **39** | **32** | **13** | **5.0** |
 | libdeflate + PRs, level 11 | 2.934 | 23 | 21 | 15 | 13 | 16 | 15 | 12 | 12 | 7.1 | 25 | 18 | 17 | 14 | 7.7 | 3.5 |
 | libdeflate + PRs, level 12 | 2.934 | 19 | 17 | 12 | 10 | 12 | 12 | 9.3 | 9.3 | 5.4 | 20 | 14 | 13 | 11 | 6.0 | 2.8 |
 | Zopfli, level 15 | 2.940 | 0.51 | 0.44 | 0.33 | 0.26 | 0.36 | 0.33 | 0.27 | 0.26 | 0.18 | 0.54 | 0.38 | 0.41 | 0.33 | 0.17 | 0.08 |
 | ECT, level 9 | 2.943 | 0.92 | 0.77 | 0.62 | 0.33 | 0.61 | 0.58 | 0.48 | 0.48 | 0.37 | 0.77 | 0.55 | 0.75 | 0.59 | 0.28 | 0.15 |
-| **zmash, level 10** | 2.952 | **23** | **19** | **14** | **11** | **16** | **13** | **10** | **11** | **5.8** | **22** | **15** | **11** | **9.6** | **1.0** | **0.45** |
+| **zmash, level 10** | 2.952 | **23** | **19** | **14** | **11** | **16** | **13** | **10** | **11** | **5.8** | **22** | **15** | **11** | **9.6** | **4.5** | **1.7** |
 <!-- end -->
 
 ### One file at a time
@@ -368,96 +366,94 @@ The numbers above add up the times of 12 files, so the files that take longest c
 
 | The worst case of each file | Apple M4 | Apple M1 | Neoverse V3 | Neoverse N2 | Cortex-A76 | Cortex-A72 |
 |---|---:|---:|---:|---:|---:|---:|
-| `dickens` | 0.97× | **0.88×** | **0.70×** | **0.60×** | **0.11×** | **0.12×** |
-| `mozilla` | **0.70×** | **0.69×** | **0.57×** | **0.56×** | **0.14×** | **0.13×** |
+| `dickens` | 0.97× | **0.88×** | **0.70×** | **0.60×** | **0.45×** | **0.46×** |
+| `mozilla` | **0.70×** | **0.69×** | **0.57×** | **0.56×** | **0.52×** | **0.44×** |
 | `mr` | **0.96×** | **0.95×** | **0.66×** | **0.66×** | **0.67×** | **0.54×** |
-| `nci` | **0.67×** | **0.63×** | **0.52×** | **0.49×** | **0.22×** | **0.19×** |
-| `ooffice` | **0.58×** | **0.55×** | **0.44×** | **0.42×** | **0.11×** | **0.11×** |
-| `osdb` | **0.59×** | **0.53×** | **0.42×** | **0.43×** | **0.09×** | **0.089×** |
-| `reymont` | **0.96×** | **0.87×** | **0.73×** | **0.65×** | **0.12×** | **0.13×** |
-| `samba` | **0.42×** | **0.41×** | **0.35×** | **0.36×** | **0.081×** | **0.082×** |
-| `sao` | 1.11× | 1.09× | **0.83×** | **0.86×** | **0.75×** | **0.58×** |
-| `webster` | **0.86×** | **0.78×** | **0.63×** | **0.59×** | **0.12×** | **0.12×** |
-| `x-ray` | 1.23× | 1.21× | **0.79×** | **0.79×** | **0.54×** | **0.42×** |
-| `xml` | **0.24×** | **0.22×** | **0.16×** | **0.17×** | **0.13×** | **0.10×** |
+| `nci` | **0.67×** | **0.63×** | **0.52×** | **0.49×** | **0.51×** | **0.47×** |
+| `ooffice` | **0.58×** | **0.55×** | **0.44×** | **0.42×** | **0.36×** | **0.33×** |
+| `osdb` | **0.59×** | **0.53×** | **0.42×** | **0.43×** | **0.36×** | **0.32×** |
+| `reymont` | **0.96×** | **0.87×** | **0.73×** | **0.65×** | **0.51×** | **0.50×** |
+| `samba` | **0.42×** | **0.41×** | **0.35×** | **0.36×** | **0.34×** | **0.30×** |
+| `sao` | 1.11× | 1.09× | **0.83×** | **0.86×** | **0.76×** | **0.66×** |
+| `webster` | **0.86×** | **0.78×** | **0.63×** | **0.59×** | **0.49×** | **0.44×** |
+| `x-ray` | 1.23× | 1.21× | **0.79×** | **0.79×** | **0.53×** | **0.47×** |
+| `xml` | **0.24×** | **0.22×** | **0.16×** | **0.17×** | **0.13×** | **0.12×** |
 
-<details><summary>All 74 settings that are faster somewhere, and zmash's level in brackets</summary>
+<details><summary>All 72 settings that are faster somewhere, and zmash's level in brackets</summary>
 
 | File | Faster setting | Ratio | Ryzen 7 9800X3D | EPYC 9V45 | EPYC 9V74 | EPYC 7763 | Core i5-12400T | Xeon 6975P-C | Xeon 8573C | Xeon 8370C | Core i7-8700B | Apple M4 | Apple M1 | Neoverse V3 | Neoverse N2 | Cortex-A76 | Cortex-A72 |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `dickens` | libdeflate + PRs -11 | 2.75 |  |  |  | 0.93× (10) |  | 0.97× (10) | 1.00× (10) |  | 0.67× (10) |  |  | 0.85× (10) | 0.74× (10) | 0.13× (10) | 0.15× (10) |
-| `dickens` | libdeflate + PRs -10 | 2.74 | 0.96× (10) | 0.88× (10) | 0.83× (10) | 0.76× (10) | 0.98× (10) | 0.80× (10) | 0.83× (10) | 0.90× (10) | 0.58× (10) | 0.97× (10) | 0.88× (10) | 0.70× (10) | 0.60× (10) | 0.11× (10) | 0.12× (10) |
-| `mozilla` | libdeflate + PRs -12 | 3.60 | 0.99× (10) | 0.91× (10) | 0.92× (10) | 0.91× (10) |  | 0.90× (10) | 0.89× (10) | 0.98× (10) | 0.95× (10) | 0.87× (10) | 0.89× (10) | 0.72× (10) | 0.73× (10) | 0.18× (10) | 0.18× (10) |
-| `mozilla` | libdeflate + PRs -11 | 3.60 | 0.80× (10) | 0.74× (10) | 0.73× (10) | 0.73× (10) | 0.84× (10) | 0.73× (10) | 0.71× (10) | 0.78× (10) | 0.75× (10) | 0.70× (10) | 0.69× (10) | 0.57× (10) | 0.56× (10) | 0.14× (10) | 0.13× (10) |
-| `mozilla` | libdeflate + PRs -6 | 3.46 |  |  |  |  |  |  |  |  |  |  |  | 0.97× (6) | 1.00× (6) | 0.98× (6) | 0.83× (6) |
-| `mozilla` | libdeflate + PRs -4 | 3.38 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.94× (5) |
-| `mozilla` | libdeflate + PRs -1 | 3.04 |  |  |  |  |  |  |  |  | 0.91× (2) |  |  | 0.83× (2) | 0.81× (2) | 0.84× (2) | 0.72× (2) |
+| `dickens` | libdeflate + PRs -11 | 2.75 |  |  |  | 0.93× (10) |  | 0.97× (10) | 1.00× (10) |  | 0.67× (10) |  |  | 0.85× (10) | 0.74× (10) | 0.56× (10) | 0.58× (10) |
+| `dickens` | libdeflate + PRs -10 | 2.74 | 0.96× (10) | 0.88× (10) | 0.83× (10) | 0.76× (10) | 0.98× (10) | 0.80× (10) | 0.83× (10) | 0.90× (10) | 0.58× (10) | 0.97× (10) | 0.88× (10) | 0.70× (10) | 0.60× (10) | 0.45× (10) | 0.46× (10) |
+| `mozilla` | libdeflate + PRs -12 | 3.60 | 0.99× (10) | 0.91× (10) | 0.92× (10) | 0.91× (10) |  | 0.90× (10) | 0.89× (10) | 0.98× (10) | 0.95× (10) | 0.87× (10) | 0.89× (10) | 0.72× (10) | 0.73× (10) | 0.68× (10) | 0.59× (10) |
+| `mozilla` | libdeflate + PRs -11 | 3.60 | 0.80× (10) | 0.74× (10) | 0.73× (10) | 0.73× (10) | 0.84× (10) | 0.73× (10) | 0.71× (10) | 0.78× (10) | 0.75× (10) | 0.70× (10) | 0.69× (10) | 0.57× (10) | 0.56× (10) | 0.52× (10) | 0.44× (10) |
+| `mozilla` | libdeflate + PRs -6 | 3.46 |  |  |  |  |  |  |  |  |  |  |  | 0.97× (6) | 1.00× (6) |  | 0.84× (6) |
+| `mozilla` | libdeflate + PRs -4 | 3.38 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.96× (4) |
+| `mozilla` | libdeflate + PRs -1 | 3.04 |  |  |  |  |  |  |  |  | 0.91× (2) |  |  | 0.83× (2) | 0.81× (2) | 0.84× (2) | 0.73× (2) |
 | `mozilla` | ISA-L -0 | 2.64 |  |  |  |  |  |  |  |  | 0.88× (1) |  |  |  |  |  |  |
 | `mozilla` | libslz -1 | 2.39 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.69× (1) |
-| `mr` | libdeflate + PRs -10 | 2.78 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.81× (9) |
-| `mr` | zlib-ng -3 | 2.64 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.90× (4) |
+| `mr` | libdeflate + PRs -10 | 2.78 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.91× (9) |
+| `mr` | zlib-ng -3 | 2.64 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.92× (4) |
 | `mr` | libdeflate + PRs -1 | 2.55 |  |  |  |  |  |  |  |  |  |  |  | 0.99× (2) | 0.96× (2) |  | 0.90× (2) |
 | `mr` | libslz -1 | 1.30 | 0.88× (1) | 0.84× (1) | 0.84× (1) | 0.76× (1) | 0.87× (1) | 0.89× (1) | 0.85× (1) | 0.78× (1) | 0.71× (1) | 0.96× (1) | 0.95× (1) | 0.66× (1) | 0.66× (1) | 0.67× (1) | 0.54× (1) |
-| `nci` | libdeflate + PRs -11 | 11.63 |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.22× (10) | 0.19× (10) |
-| `nci` | libdeflate + PRs -9 | 10.88 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.97× (7) |
-| `nci` | libdeflate + PRs -8 | 10.80 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.96× (5) |
-| `nci` | libdeflate + PRs -7 | 10.52 |  |  |  |  |  |  |  |  |  |  |  | 0.84× (4) | 0.89× (4) | 0.86× (4) | 0.81× (4) |
-| `nci` | libdeflate + PRs -6 | 10.32 | 0.98× (4) | 0.96× (4) | 0.95× (4) | 0.94× (4) | 1.00× (4) | 0.96× (4) | 0.93× (4) | 0.93× (4) |  | 0.92× (4) | 0.87× (4) | 0.67× (4) | 0.73× (4) | 0.71× (4) | 0.67× (4) |
+| `nci` | libdeflate + PRs -11 | 11.63 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.88× (10) |
+| `nci` | libdeflate + PRs -7 | 10.52 |  |  |  |  |  |  |  |  |  |  |  | 0.84× (4) | 0.89× (4) | 0.88× (4) | 0.84× (4) |
+| `nci` | libdeflate + PRs -6 | 10.32 | 0.98× (4) | 0.96× (4) | 0.95× (4) | 0.94× (4) | 1.00× (4) | 0.96× (4) | 0.93× (4) | 0.93× (4) |  | 0.92× (4) | 0.87× (4) | 0.67× (4) | 0.73× (4) | 0.72× (4) | 0.69× (4) |
 | `nci` | zlib-ng -6 | 10.12 |  |  |  |  |  |  |  |  | 0.98× (4) |  |  |  | 0.73× (4) |  |  |
-| `nci` | libdeflate + PRs -5 | 9.82 | 0.82× (4) | 0.80× (4) | 0.80× (4) | 0.80× (4) | 0.84× (4) | 0.81× (4) | 0.79× (4) | 0.79× (4) | 0.95× (4) | 0.77× (4) | 0.74× (4) | 0.57× (4) | 0.63× (4) | 0.63× (4) | 0.59× (4) |
-| `nci` | libdeflate + PRs -4 | 9.31 | 0.72× (4) | 0.71× (4) | 0.74× (4) | 0.76× (4) | 0.73× (4) | 0.71× (4) | 0.68× (4) | 0.69× (4) | 0.80× (4) | 0.67× (4) | 0.63× (4) | 0.54× (4) | 0.59× (4) | 0.56× (4) | 0.52× (4) |
+| `nci` | libdeflate + PRs -5 | 9.82 | 0.82× (4) | 0.80× (4) | 0.80× (4) | 0.80× (4) | 0.84× (4) | 0.81× (4) | 0.79× (4) | 0.79× (4) | 0.95× (4) | 0.77× (4) | 0.74× (4) | 0.57× (4) | 0.63× (4) | 0.64× (4) | 0.62× (4) |
+| `nci` | libdeflate + PRs -4 | 9.31 | 0.72× (4) | 0.71× (4) | 0.74× (4) | 0.76× (4) | 0.73× (4) | 0.71× (4) | 0.68× (4) | 0.69× (4) | 0.80× (4) | 0.67× (4) | 0.63× (4) | 0.54× (4) | 0.59× (4) | 0.57× (4) | 0.54× (4) |
 | `nci` | libdeflate + PRs -3 | 8.95 | 0.65× (4) | 0.65× (4) | 0.67× (4) | 0.70× (4) | 0.67× (4) | 0.66× (4) | 0.63× (4) | 0.64× (4) | 0.77× (4) |  |  |  |  |  |  |
-| `nci` | zlib-ng -2 | 8.10 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.93× (1) |
+| `nci` | zlib-ng -2 | 8.10 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.95× (1) |
 | `nci` | ISA-L -2 | 7.98 | 0.81× (1) | 0.76× (2) | 0.68× (2) | 0.67× (2) | 0.77× (2) | 0.74× (1) | 0.73× (1) | 0.71× (1) | 0.62× (1) |  |  |  |  |  |  |
-| `nci` | libdeflate + PRs -1 | 7.93 | 0.76× (1) | 0.71× (2) | 0.64× (2) | 0.63× (2) | 0.73× (2) | 0.69× (1) | 0.71× (1) | 0.63× (1) | 0.58× (1) | 0.74× (1) | 0.70× (1) | 0.52× (1) | 0.49× (1) | 0.51× (1) | 0.45× (1) |
+| `nci` | libdeflate + PRs -1 | 7.93 | 0.76× (1) | 0.71× (2) | 0.64× (2) | 0.63× (2) | 0.73× (2) | 0.69× (1) | 0.71× (1) | 0.63× (1) | 0.58× (1) | 0.74× (1) | 0.70× (1) | 0.52× (1) | 0.49× (1) | 0.51× (1) | 0.47× (1) |
 | `nci` | ISA-L -1 | 7.91 |  |  |  |  |  | 0.68× (1) | 0.68× (1) |  |  |  |  |  |  |  |  |
 | `nci` | ISA-L -0 | 6.70 |  |  |  |  |  |  |  |  | 0.55× (1) |  |  |  |  |  |  |
-| `ooffice` | libdeflate + PRs -12 | 1.95 | 0.65× (10) | 0.60× (10) | 0.56× (10) | 0.54× (10) | 0.63× (10) | 0.54× (10) | 0.55× (10) | 0.57× (10) | 0.39× (10) | 0.58× (10) | 0.55× (10) | 0.44× (10) | 0.42× (10) | 0.11× (10) | 0.11× (10) |
-| `ooffice` | libdeflate + PRs -11 | 1.95 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.84× (9) |
-| `ooffice` | libdeflate + PRs -10 | 1.95 |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.90× (9) | 0.68× (9) |
+| `ooffice` | libdeflate + PRs -12 | 1.95 | 0.65× (10) | 0.60× (10) | 0.56× (10) | 0.54× (10) | 0.63× (10) | 0.54× (10) | 0.55× (10) | 0.57× (10) | 0.39× (10) | 0.58× (10) | 0.55× (10) | 0.44× (10) | 0.42× (10) | 0.36× (10) | 0.33× (10) |
+| `ooffice` | libdeflate + PRs -11 | 1.95 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.97× (9) |
+| `ooffice` | libdeflate + PRs -10 | 1.95 |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.91× (9) | 0.78× (9) |
 | `ooffice` | ISA-L -2 | 1.76 |  |  |  |  |  |  |  |  | 0.99× (3) |  |  |  |  |  |  |
-| `ooffice` | libdeflate + PRs -1 | 1.74 |  |  | 0.98× (3) | 0.91× (3) |  | 0.99× (3) |  | 0.92× (3) | 0.85× (3) |  |  | 0.80× (3) | 0.80× (3) | 0.83× (3) | 0.75× (3) |
+| `ooffice` | libdeflate + PRs -1 | 1.74 |  |  | 0.98× (3) | 0.91× (3) |  | 0.99× (3) |  | 0.92× (3) | 0.85× (3) |  |  | 0.80× (3) | 0.80× (3) | 0.84× (3) | 0.75× (3) |
 | `ooffice` | ISA-L -1 | 1.73 |  |  | 0.96× (3) |  |  | 0.95× (3) | 0.94× (3) |  |  |  |  |  |  |  |  |
-| `osdb` | libdeflate + PRs -11 | 2.77 | 0.85× (10) | 0.78× (10) | 0.79× (10) | 0.76× (10) | 0.89× (10) | 0.74× (10) | 0.76× (10) | 0.83× (10) | 0.65× (10) | 0.75× (10) | 0.68× (10) | 0.54× (10) | 0.55× (10) | 0.12× (10) | 0.12× (10) |
-| `osdb` | libdeflate + PRs -10 | 2.77 | 0.67× (10) | 0.62× (10) | 0.62× (10) | 0.60× (10) | 0.71× (10) | 0.58× (10) | 0.60× (10) | 0.66× (10) | 0.51× (10) | 0.59× (10) | 0.53× (10) | 0.42× (10) | 0.43× (10) | 0.09× (10) | 0.089× (10) |
-| `osdb` | libdeflate + PRs -9 | 2.74 |  |  |  |  |  |  |  |  |  |  |  | 0.81× (7) | 0.76× (7) | 0.77× (7) | 0.60× (7) |
-| `osdb` | libdeflate + PRs -7 | 2.74 |  |  |  |  |  |  |  |  |  |  |  | 0.72× (7) | 0.69× (7) | 0.72× (7) | 0.56× (7) |
-| `osdb` | libdeflate + PRs -6 | 2.73 |  |  |  |  |  |  |  |  |  |  |  | 0.70× (7) | 0.68× (7) | 0.70× (7) | 0.55× (7) |
-| `osdb` | libdeflate + PRs -5 | 2.73 |  |  |  |  |  |  |  |  |  |  | 0.97× (7) | 0.66× (7) | 0.65× (7) | 0.68× (7) | 0.53× (7) |
-| `osdb` | zlib-ng -6 | 2.72 |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.86× (6) | 0.68× (6) |
-| `osdb` | libslz -1 | 1.97 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.98× (1) |
-| `reymont` | libdeflate + PRs -12 | 3.94 |  |  |  | 0.97× (10) |  |  |  |  | 0.84× (10) |  |  | 0.85× (10) | 0.77× (10) | 0.14× (10) | 0.15× (10) |
-| `reymont` | libdeflate + PRs -11 | 3.94 |  |  |  | 0.97× (10) |  |  |  |  | 0.78× (10) |  |  | 0.85× (10) | 0.76× (10) | 0.14× (10) |  |
-| `reymont` | libdeflate + PRs -10 | 3.94 |  | 0.96× (10) | 0.91× (10) | 0.84× (10) |  | 0.88× (10) | 0.90× (10) |  | 0.69× (10) | 0.96× (10) | 0.87× (10) | 0.73× (10) | 0.65× (10) | 0.12× (10) | 0.13× (10) |
-| `reymont` | libdeflate + PRs -1 | 2.83 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.88× (1) |
+| `osdb` | libdeflate + PRs -11 | 2.77 | 0.85× (10) | 0.78× (10) | 0.79× (10) | 0.76× (10) | 0.89× (10) | 0.74× (10) | 0.76× (10) | 0.83× (10) | 0.65× (10) | 0.75× (10) | 0.68× (10) | 0.54× (10) | 0.55× (10) | 0.47× (10) | 0.44× (10) |
+| `osdb` | libdeflate + PRs -10 | 2.77 | 0.67× (10) | 0.62× (10) | 0.62× (10) | 0.60× (10) | 0.71× (10) | 0.58× (10) | 0.60× (10) | 0.66× (10) | 0.51× (10) | 0.59× (10) | 0.53× (10) | 0.42× (10) | 0.43× (10) | 0.36× (10) | 0.32× (10) |
+| `osdb` | libdeflate + PRs -9 | 2.74 |  |  |  |  |  |  |  |  |  |  |  | 0.81× (7) | 0.76× (7) | 0.78× (7) | 0.68× (7) |
+| `osdb` | libdeflate + PRs -7 | 2.74 |  |  |  |  |  |  |  |  |  |  |  | 0.72× (7) | 0.69× (7) | 0.73× (7) | 0.63× (7) |
+| `osdb` | libdeflate + PRs -6 | 2.73 |  |  |  |  |  |  |  |  |  |  |  | 0.70× (7) | 0.68× (7) | 0.71× (7) | 0.62× (7) |
+| `osdb` | libdeflate + PRs -5 | 2.73 |  |  |  |  |  |  |  |  |  |  | 0.97× (7) | 0.66× (7) | 0.65× (7) | 0.69× (7) | 0.60× (7) |
+| `osdb` | zlib-ng -6 | 2.72 |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.89× (6) | 0.74× (6) |
+| `osdb` | libslz -1 | 1.97 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.97× (1) |
+| `reymont` | libdeflate + PRs -12 | 3.94 |  |  |  | 0.97× (10) |  |  |  |  | 0.84× (10) |  |  | 0.85× (10) | 0.77× (10) | 0.59× (10) | 0.60× (10) |
+| `reymont` | libdeflate + PRs -11 | 3.94 |  |  |  | 0.97× (10) |  |  |  |  | 0.78× (10) |  |  | 0.85× (10) | 0.76× (10) | 0.59× (10) |  |
+| `reymont` | libdeflate + PRs -10 | 3.94 |  | 0.96× (10) | 0.91× (10) | 0.84× (10) |  | 0.88× (10) | 0.90× (10) |  | 0.69× (10) | 0.96× (10) | 0.87× (10) | 0.73× (10) | 0.65× (10) | 0.51× (10) | 0.50× (10) |
+| `reymont` | libdeflate + PRs -1 | 2.83 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.87× (1) |
 | `reymont` | ISA-L -0 | 2.59 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.84× (1) |
-| `samba` | libdeflate + PRs -11 | 8.32 | 0.62× (10) | 0.60× (10) | 0.64× (10) | 0.62× (10) | 0.66× (10) | 0.59× (10) | 0.56× (10) | 0.65× (10) | 0.55× (10) | 0.54× (10) | 0.52× (10) | 0.44× (10) | 0.46× (10) | 0.10× (10) | 0.11× (10) |
-| `samba` | libdeflate + PRs -10 | 8.31 | 0.50× (10) | 0.48× (10) | 0.51× (10) | 0.50× (10) | 0.53× (10) | 0.47× (10) | 0.45× (10) | 0.52× (10) | 0.39× (10) | 0.42× (10) | 0.41× (10) | 0.35× (10) | 0.36× (10) | 0.081× (10) | 0.082× (10) |
-| `samba` | libdeflate + PRs -1 | 5.69 |  | 0.98× (1) | 0.89× (1) | 0.86× (1) |  | 0.97× (1) | 0.99× (1) | 0.86× (1) | 0.76× (1) |  |  | 0.65× (1) | 0.63× (1) | 0.63× (1) | 0.57× (1) |
+| `samba` | libdeflate + PRs -11 | 8.32 | 0.62× (10) | 0.60× (10) | 0.64× (10) | 0.62× (10) | 0.66× (10) | 0.59× (10) | 0.56× (10) | 0.65× (10) | 0.55× (10) | 0.54× (10) | 0.52× (10) | 0.44× (10) | 0.46× (10) | 0.44× (10) | 0.38× (10) |
+| `samba` | libdeflate + PRs -10 | 8.31 | 0.50× (10) | 0.48× (10) | 0.51× (10) | 0.50× (10) | 0.53× (10) | 0.47× (10) | 0.45× (10) | 0.52× (10) | 0.39× (10) | 0.42× (10) | 0.41× (10) | 0.35× (10) | 0.36× (10) | 0.34× (10) | 0.30× (10) |
+| `samba` | libdeflate + PRs -1 | 5.69 |  | 0.98× (1) | 0.89× (1) | 0.86× (1) |  | 0.97× (1) | 0.99× (1) | 0.86× (1) | 0.76× (1) |  |  | 0.65× (1) | 0.63× (1) | 0.64× (1) | 0.57× (1) |
 | `samba` | ISA-L -1 | 5.55 |  |  |  |  |  |  | 0.98× (1) |  |  |  |  |  |  |  |  |
 | `samba` | ISA-L -0 | 4.50 |  |  |  |  |  |  |  |  | 0.74× (1) |  |  |  |  |  |  |
-| `sao` | libdeflate + PRs -11 | 1.37 |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.92× (9) | 0.75× (9) |
-| `sao` | libdeflate + PRs -10 | 1.37 |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.75× (9) | 0.58× (9) |
+| `sao` | libdeflate + PRs -11 | 1.37 |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.93× (9) | 0.85× (9) |
+| `sao` | libdeflate + PRs -10 | 1.37 |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.76× (9) | 0.66× (9) |
 | `sao` | ISA-L -2 | 1.27 |  |  |  | 0.98× (3) |  | 0.97× (3) | 0.94× (3) | 0.97× (3) |  |  |  |  |  |  |  |
-| `sao` | libdeflate + PRs -1 | 1.27 | 0.99× (3) | 0.99× (3) | 0.93× (3) | 0.87× (3) | 0.92× (3) | 0.91× (3) | 0.92× (3) | 0.88× (3) | 0.89× (3) |  |  | 0.83× (3) | 0.86× (3) | 0.93× (3) | 0.83× (3) |
-| `webster` | libdeflate + PRs -11 | 3.51 |  |  |  | 0.99× (10) |  |  |  |  | 0.90× (10) |  | 0.99× (10) | 0.79× (10) | 0.75× (10) | 0.15× (10) | 0.15× (10) |
-| `webster` | libdeflate + PRs -10 | 3.50 | 0.95× (10) | 0.89× (10) | 0.84× (10) | 0.80× (10) |  | 0.83× (10) | 0.83× (10) | 0.92× (10) | 0.71× (10) | 0.86× (10) | 0.78× (10) | 0.63× (10) | 0.59× (10) | 0.12× (10) | 0.12× (10) |
-| `webster` | libdeflate + PRs -1 | 2.80 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 1.00× (1) |
-| `x-ray` | libdeflate + PRs -12 | 1.41 |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.71× (9) |  |
-| `x-ray` | libdeflate + PRs -11 | 1.41 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.57× (9) |
-| `x-ray` | libdeflate + PRs -10 | 1.41 |  |  |  |  |  |  |  |  |  |  |  | 0.79× (9) | 0.79× (9) | 0.54× (9) | 0.42× (9) |
+| `sao` | libdeflate + PRs -1 | 1.27 | 0.99× (3) | 0.99× (3) | 0.93× (3) | 0.87× (3) | 0.92× (3) | 0.91× (3) | 0.92× (3) | 0.88× (3) | 0.89× (3) |  |  | 0.83× (3) | 0.86× (3) | 0.93× (3) | 0.82× (3) |
+| `webster` | libdeflate + PRs -11 | 3.51 |  |  |  | 0.99× (10) |  |  |  |  | 0.90× (10) |  | 0.99× (10) | 0.79× (10) | 0.75× (10) | 0.62× (10) | 0.58× (10) |
+| `webster` | libdeflate + PRs -10 | 3.50 | 0.95× (10) | 0.89× (10) | 0.84× (10) | 0.80× (10) |  | 0.83× (10) | 0.83× (10) | 0.92× (10) | 0.71× (10) | 0.86× (10) | 0.78× (10) | 0.63× (10) | 0.59× (10) | 0.49× (10) | 0.44× (10) |
+| `webster` | libdeflate + PRs -1 | 2.80 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.99× (1) |
+| `x-ray` | libdeflate + PRs -12 | 1.41 |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.70× (9) |  |
+| `x-ray` | libdeflate + PRs -11 | 1.41 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.64× (9) |
+| `x-ray` | libdeflate + PRs -10 | 1.41 |  |  |  |  |  |  |  |  |  |  |  | 0.79× (9) | 0.79× (9) | 0.53× (9) | 0.47× (9) |
 | `x-ray` | ISA-L -2 | 1.27 | 0.91× (3) | 0.91× (3) | 0.87× (3) | 0.83× (3) | 0.81× (3) | 0.74× (3) | 0.73× (3) | 0.80× (3) | 0.84× (3) |  |  |  |  |  |  |
-| `xml` | libdeflate + PRs -12 | 28.74 |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.21× (10) | 0.16× (10) |
-| `xml` | zlib -9 | 27.81 | 0.78× (9) | 0.78× (9) | 0.75× (9) | 0.69× (9) | 0.72× (9) | 0.72× (9) | 0.70× (9) | 0.58× (9) | 0.46× (9) | 0.60× (9) | 0.58× (9) | 0.53× (9) | 0.45× (9) | 0.38× (9) | 0.33× (9) |
-| `xml` | zlib-ng -9 | 27.80 | 0.30× (9) | 0.29× (9) | 0.25× (9) | 0.24× (9) | 0.24× (9) | 0.24× (9) | 0.24× (9) | 0.21× (9) | 0.17× (9) | 0.26× (9) | 0.24× (9) | 0.19× (9) | 0.17× (9) | 0.14× (9) | 0.10× (9) |
+| `xml` | libdeflate + PRs -12 | 28.74 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | 0.82× (10) |
+| `xml` | zlib -9 | 27.81 | 0.78× (9) | 0.78× (9) | 0.75× (9) | 0.69× (9) | 0.72× (9) | 0.72× (9) | 0.70× (9) | 0.58× (9) | 0.46× (9) | 0.60× (9) | 0.58× (9) | 0.53× (9) | 0.45× (9) | 0.41× (9) | 0.37× (9) |
+| `xml` | zlib-ng -9 | 27.80 | 0.30× (9) | 0.29× (9) | 0.25× (9) | 0.24× (9) | 0.24× (9) | 0.24× (9) | 0.24× (9) | 0.21× (9) | 0.17× (9) | 0.26× (9) | 0.24× (9) | 0.19× (9) | 0.17× (9) | 0.15× (9) | 0.12× (9) |
 | `xml` | libdeflate + PRs -9 | 27.76 | 0.29× (9) |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | `xml` | libdeflate + PRs -8 | 27.43 | 0.23× (9) | 0.23× (9) | 0.22× (9) | 0.21× (9) | 0.21× (9) | 0.19× (9) | 0.20× (9) | 0.18× (9) |  | 0.24× (9) | 0.22× (9) | 0.16× (9) | 0.17× (9) | 0.13× (9) |  |
-| `xml` | zlib-ng -3 | 16.32 | 0.71× (2) | 0.68× (2) | 0.70× (2) | 0.72× (2) | 0.69× (2) | 0.67× (2) | 0.68× (2) | 0.74× (2) | 0.72× (2) | 0.70× (2) | 0.69× (2) | 0.70× (2) | 0.74× (2) | 0.74× (2) | 0.81× (2) |
-| `xml` | zlib-ng -2 | 13.62 | 0.86× (1) | 0.83× (1) | 0.86× (1) | 0.80× (1) | 0.87× (1) | 0.84× (1) | 0.83× (1) | 0.83× (1) | 0.76× (1) | 0.93× (1) | 0.88× (1) | 0.60× (1) | 0.65× (1) | 0.68× (1) | 0.60× (2) |
-| `xml` | zlib-ng -1 | 11.55 | 0.69× (1) | 0.68× (1) | 0.64× (1) | 0.58× (1) | 0.67× (1) | 0.68× (1) | 0.67× (1) | 0.67× (1) | 0.54× (1) | 0.76× (1) | 0.77× (1) | 0.47× (1) | 0.50× (1) | 0.49× (1) | 0.44× (2) |
+| `xml` | zlib-ng -3 | 16.32 | 0.71× (2) | 0.68× (2) | 0.70× (2) | 0.72× (2) | 0.69× (2) | 0.67× (2) | 0.68× (2) | 0.74× (2) | 0.72× (2) | 0.70× (2) | 0.69× (2) | 0.70× (2) | 0.74× (2) | 0.75× (2) | 0.79× (2) |
+| `xml` | zlib-ng -2 | 13.62 | 0.86× (1) | 0.83× (1) | 0.86× (1) | 0.80× (1) | 0.87× (1) | 0.84× (1) | 0.83× (1) | 0.83× (1) | 0.76× (1) | 0.93× (1) | 0.88× (1) | 0.60× (1) | 0.65× (1) | 0.69× (1) | 0.59× (2) |
+| `xml` | zlib-ng -1 | 11.55 | 0.69× (1) | 0.68× (1) | 0.64× (1) | 0.58× (1) | 0.67× (1) | 0.68× (1) | 0.67× (1) | 0.67× (1) | 0.54× (1) | 0.76× (1) | 0.77× (1) | 0.47× (1) | 0.50× (1) | 0.51× (1) | 0.44× (2) |
 | `xml` | ISA-L -2 | 11.04 | 0.54× (1) | 0.53× (1) | 0.48× (1) | 0.48× (1) | 0.52× (1) | 0.50× (1) | 0.49× (1) | 0.51× (1) | 0.42× (1) |  |  |  |  |  |  |
 | `xml` | ISA-L -1 | 10.93 |  | 0.53× (1) | 0.46× (1) | 0.47× (1) |  | 0.48× (1) | 0.48× (1) |  | 0.41× (1) |  |  |  |  |  |  |
-| `xml` | libdeflate + PRs -1 | 10.84 |  |  |  |  |  |  |  | 0.51× (1) |  | 0.59× (1) | 0.59× (1) | 0.39× (1) | 0.39× (1) | 0.39× (1) | 0.34× (2) |
+| `xml` | libdeflate + PRs -1 | 10.84 |  |  |  |  |  |  |  | 0.51× (1) |  | 0.59× (1) | 0.59× (1) | 0.39× (1) | 0.39× (1) | 0.40× (1) | 0.34× (2) |
 | `xml` | ISA-L -0 | 9.83 | 0.53× (1) | 0.53× (1) |  |  |  |  |  | 0.46× (1) | 0.40× (1) |  |  |  |  |  |  |
 
 </details>
@@ -513,7 +509,7 @@ Files of 1 MB, compressed by zlib -6:
 <!-- cpus.py decoding table -->
 | MB/s | Ryzen 7 9800X3D | EPYC 9V45 | EPYC 9V74 | EPYC 7763 | Core i5-12400T | Xeon 6975P-C | Xeon 8573C | Xeon 8370C | Core i7-8700B | Apple M4 | Apple M1 | Neoverse V3 | Neoverse N2 | Cortex-A76 | Cortex-A72 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **zmash** | **2,851** | **2,360** | **1,618** | **1,217** | **2,112** | **1,944** | **1,498** | **1,441** | **1,134** | **3,646** | **2,279** | **1,663** | **1,478** | **741** | **337** |
+| **zmash** | **2,851** | **2,360** | **1,618** | **1,217** | **2,112** | **1,944** | **1,498** | **1,441** | **1,134** | **3,646** | **2,279** | **1,663** | **1,478** | **1,071** | **495** |
 | libdeflate + PRs | 2,385 | 2,059 | 1,517 | 1,227 | 1,649 | 1,514 | 1,192 | 1,271 | 1,158 | 2,429 | 1,585 | 1,450 | 1,422 | 844 | 341 |
 | zlib-ng | 2,159 | 1,899 | 1,350 | 1,030 | 1,654 | 1,510 | 1,178 | 1,264 | 1,099 | 2,138 | 1,616 | 1,616 | 1,434 | 842 | 299 |
 | ISA-L | 1,329 | 1,129 | 946 | 810 | 984 | 922 | 714 | 781 | 703 | 1,338 | 951 | 1,057 | 1,011 | 599 | 276 |
@@ -527,7 +523,7 @@ Files of 1 MB, compressed by zlib -6:
 
 | MB/s | Ryzen 7 9800X3D | EPYC 9V45 | EPYC 9V74 | EPYC 7763 | Core i5-12400T | Xeon 6975P-C | Xeon 8573C | Xeon 8370C | Core i7-8700B | Apple M4 | Apple M1 | Neoverse V3 | Neoverse N2 | Cortex-A76 | Cortex-A72 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **zmash** | **689** | **575** | **462** | **371** | **501** | **469** | **359** | **372** | **239** | **860** | **513** | **550** | **471** | **272** | **143** |
+| **zmash** | **689** | **575** | **462** | **371** | **501** | **469** | **359** | **372** | **239** | **860** | **513** | **550** | **471** | **275** | **145** |
 | zlib-ng | 356 | 307 | 237 | 181 | 250 | 245 | 190 | 193 | 97 | 358 | 239 | 267 | 227 | 133 | 76 |
 | libdeflate + PRs | 334 | 282 | 225 | 163 | 226 | 206 | 165 | 181 | 144 | 265 | 193 | 215 | 209 | 126 | 71 |
 | zlib | 271 | 233 | 151 | 125 | 181 | 182 | 131 | 142 | 55 | 239 | 170 | 200 | 170 | 91 | 63 |
@@ -537,7 +533,7 @@ Files of 1 MB, compressed by zlib -6:
 
 | MB/s | Ryzen 7 9800X3D | EPYC 9V45 | EPYC 9V74 | EPYC 7763 | Core i5-12400T | Xeon 6975P-C | Xeon 8573C | Xeon 8370C | Core i7-8700B | Apple M4 | Apple M1 | Neoverse V3 | Neoverse N2 | Cortex-A76 | Cortex-A72 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **zmash** | **600** | **496** | **413** | **328** | **442** | **414** | **316** | **339** | **260** | **733** | **450** | **460** | **422** | **261** | **145** |
+| **zmash** | **600** | **496** | **413** | **328** | **442** | **414** | **316** | **339** | **260** | **733** | **450** | **460** | **422** | **261** | **148** |
 | libdeflate + PRs | 485 | 409 | 343 | 264 | 349 | 324 | 253 | 276 | 227 | 474 | 326 | 337 | 321 | 203 | 115 |
 | zlib-ng | 436 | 368 | 307 | 252 | 317 | 305 | 233 | 251 | 195 | 503 | 334 | 360 | 326 | 191 | 109 |
 | ISA-L | 343 | 275 | 244 | 196 | 259 | 244 | 187 | 203 | 144 | 401 | 268 | 306 | 275 | 154 | 77 |
@@ -547,7 +543,7 @@ Files of 1 MB, compressed by zlib -6:
 
 | MB/s | Ryzen 7 9800X3D | EPYC 9V45 | EPYC 9V74 | EPYC 7763 | Core i5-12400T | Xeon 6975P-C | Xeon 8573C | Xeon 8370C | Core i7-8700B | Apple M4 | Apple M1 | Neoverse V3 | Neoverse N2 | Cortex-A76 | Cortex-A72 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **zmash** | **1,103** | **883** | **657** | **503** | **749** | **684** | **526** | **536** | **391** | **1,373** | **793** | **689** | **629** | **380** | **212** |
+| **zmash** | **1,103** | **883** | **657** | **503** | **749** | **684** | **526** | **536** | **391** | **1,373** | **793** | **689** | **629** | **391** | **216** |
 | libdeflate + PRs | 972 | 815 | 631 | 481 | 640 | 589 | 454 | 511 | 402 | 967 | 626 | 653 | 591 | 346 | 171 |
 | zlib-ng | 802 | 680 | 536 | 428 | 572 | 537 | 414 | 452 | 347 | 946 | 600 | 634 | 555 | 316 | 157 |
 | ISA-L | 654 | 536 | 466 | 380 | 479 | 452 | 350 | 379 | 287 | 755 | 482 | 546 | 494 | 282 | 142 |
@@ -570,17 +566,17 @@ Decompression of the output of zlib -6 and libdeflate -6, in blocks and in one p
 | MB/s | Ryzen 7 9800X3D | Core i5-12400T | Apple M4 | Apple M1 | Cortex-A76 | Cortex-A72 |
 |---|---:|---:|---:|---:|---:|---:|
 | **BAM** |  |  |  |  |  |  |
-| Blocks, zlib | 2,422&nbsp;(**0.90×**) | 1,749&nbsp;(**0.93×**) | 2,519&nbsp;(1.02×) | 1,683&nbsp;(**0.92×**) | 789&nbsp;(**0.79×**) | 376&nbsp;(**0.86×**) |
-| Blocks, libdeflate | 2,276&nbsp;(**0.90×**) | 1,657&nbsp;(**0.93×**) | 2,382&nbsp;(1.03×) | 1,607&nbsp;(**0.93×**) | 774&nbsp;(**0.82×**) | 371&nbsp;(**0.89×**) |
-| One piece, zlib | 2,745&nbsp;(**0.96×**) | 2,036&nbsp;(0.99×) | 3,027&nbsp;(1.07×) | 1,997&nbsp;(1.00×) | 802&nbsp;(**0.75×**) | 369&nbsp;(**0.87×**) |
+| Blocks, zlib | 2,422&nbsp;(**0.90×**) | 1,749&nbsp;(**0.93×**) | 2,519&nbsp;(1.02×) | 1,683&nbsp;(**0.92×**) | 1,177&nbsp;(1.17×) | 509&nbsp;(1.17×) |
+| Blocks, libdeflate | 2,276&nbsp;(**0.90×**) | 1,657&nbsp;(**0.93×**) | 2,382&nbsp;(1.03×) | 1,607&nbsp;(**0.93×**) | 1,095&nbsp;(1.15×) | 487&nbsp;(1.17×) |
+| One piece, zlib | 2,745&nbsp;(**0.96×**) | 2,036&nbsp;(0.99×) | 3,027&nbsp;(1.07×) | 1,997&nbsp;(1.00×) | 1,234&nbsp;(1.16×) | 533&nbsp;(1.26×) |
 | **HiSeq FASTQ** |  |  |  |  |  |  |
-| Blocks, zlib | 3,115&nbsp;(1.02×) | 2,286&nbsp;(1.04×) | 3,181&nbsp;(1.12×) | 2,115&nbsp;(**0.97×**) | 1,080&nbsp;(**0.89×**) | 512&nbsp;(0.97×) |
-| Blocks, libdeflate | 2,501&nbsp;(0.97×) | 1,821&nbsp;(0.98×) | 2,573&nbsp;(1.08×) | 1,742&nbsp;(**0.95×**) | 948&nbsp;(**0.94×**) | 465&nbsp;(0.99×) |
-| One piece, zlib | 3,579&nbsp;(1.04×) | 2,700&nbsp;(1.07×) | 3,941&nbsp;(0.97×) | 2,529&nbsp;(**0.93×**) | 1,125&nbsp;(**0.84×**) | 482&nbsp;(**0.96×**) |
+| Blocks, zlib | 3,115&nbsp;(1.02×) | 2,286&nbsp;(1.04×) | 3,181&nbsp;(1.12×) | 2,115&nbsp;(**0.97×**) | 1,396&nbsp;(1.15×) | 656&nbsp;(1.25×) |
+| Blocks, libdeflate | 2,501&nbsp;(0.97×) | 1,821&nbsp;(0.98×) | 2,573&nbsp;(1.08×) | 1,742&nbsp;(**0.95×**) | 1,161&nbsp;(1.16×) | 576&nbsp;(1.23×) |
+| One piece, zlib | 3,579&nbsp;(1.04×) | 2,700&nbsp;(1.07×) | 3,941&nbsp;(0.97×) | 2,529&nbsp;(**0.93×**) | 1,518&nbsp;(1.13×) | 671&nbsp;(1.34×) |
 | **NovaSeq FASTQ** |  |  |  |  |  |  |
-| Blocks, zlib | 3,235&nbsp;(**0.95×**) | 2,358&nbsp;(**0.96×**) | 3,490&nbsp;(1.08×) | 2,265&nbsp;(**0.92×**) | 1,134&nbsp;(**0.85×**) | 545&nbsp;(**0.93×**) |
-| Blocks, libdeflate | 2,737&nbsp;(**0.89×**) | 1,990&nbsp;(**0.91×**) | 2,878&nbsp;(1.02×) | 1,904&nbsp;(**0.88×**) | 1,012&nbsp;(**0.86×**) | 490&nbsp;(**0.92×**) |
-| One piece, zlib | 3,840&nbsp;(0.98×) | 2,862&nbsp;(1.02×) | 4,328&nbsp;(**0.97×**) | 2,808&nbsp;(**0.94×**) | 1,186&nbsp;(**0.82×**) | 514&nbsp;(**0.95×**) |
+| Blocks, zlib | 3,235&nbsp;(**0.95×**) | 2,358&nbsp;(**0.96×**) | 3,490&nbsp;(1.08×) | 2,265&nbsp;(**0.92×**) | 1,512&nbsp;(1.13×) | 713&nbsp;(1.22×) |
+| Blocks, libdeflate | 2,737&nbsp;(**0.89×**) | 1,990&nbsp;(**0.91×**) | 2,878&nbsp;(1.02×) | 1,904&nbsp;(**0.88×**) | 1,266&nbsp;(1.08×) | 626&nbsp;(1.18×) |
+| One piece, zlib | 3,840&nbsp;(0.98×) | 2,862&nbsp;(1.02×) | 4,328&nbsp;(**0.97×**) | 2,808&nbsp;(**0.94×**) | 1,662&nbsp;(1.14×) | 725&nbsp;(1.34×) |
 <!-- end -->
 
 Compression of 32 such blocks from all over each file. The ratio is the size of the data divided by that of the output. Levels 1 to 3 use different code on ARM. Where that changes the ratio, the second number is for ARM:
@@ -589,29 +585,29 @@ Compression of 32 such blocks from all over each file. The ratio is the size of 
 | MB/s | Ratio | Ryzen 7 9800X3D | Core i5-12400T | Apple M4 | Apple M1 | Cortex-A76 | Cortex-A72 |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **BAM** |  |  |  |  |  |  |  |
-| Level 1 | 3.54 | 1,260&nbsp;(1.10×) | 896&nbsp;(1.05×) | 1,300&nbsp;(3.17×) | 910&nbsp;(3.16×) | 355&nbsp;(2.25×) | 138&nbsp;(1.85×) |
-| Level 2 | 3.61&nbsp;/&nbsp;3.62 | 1,154&nbsp;(3.30×) | 817&nbsp;(2.44×) | 1,192&nbsp;(3.18×) | 841&nbsp;(3.03×) | 325&nbsp;(2.49×) | 123&nbsp;(1.90×) |
-| Level 3 | 3.73&nbsp;/&nbsp;3.72 | 824&nbsp;(3.45×) | 574&nbsp;(3.36×) | 848&nbsp;(3.19×) | 606&nbsp;(3.15×) | 229&nbsp;(2.36×) | 90&nbsp;(2.05×) |
-| Level 4 | 3.84 | 421&nbsp;(2.80×) | 286&nbsp;(2.66×) | 383&nbsp;(2.55×) | 269&nbsp;(2.34×) | 100&nbsp;(1.57×) | 40&nbsp;(1.39×) |
-| Level 6 | 3.87 | 336&nbsp;(9.69×) | 223&nbsp;(10.3×) | 295&nbsp;(7.99×) | 210&nbsp;(8.33×) | 74&nbsp;(6.65×) | 29&nbsp;(5.28×) |
-| Level 8 | 3.90 | 225&nbsp;(6.49×) | 148&nbsp;(6.83×) | 186&nbsp;(5.03×) | 134&nbsp;(5.32×) | 47&nbsp;(4.19×) | 17&nbsp;(3.16×) |
-| Level 9 | 3.96 | 58&nbsp;(5.22×) | 41&nbsp;(5.94×) | 49&nbsp;(4.24×) | 35&nbsp;(4.71×) | 14&nbsp;(4.33×) | 4.7&nbsp;(3.07×) |
+| Level 1 | 3.54 | 1,260&nbsp;(1.10×) | 896&nbsp;(1.05×) | 1,300&nbsp;(3.17×) | 910&nbsp;(3.16×) | 366&nbsp;(2.32×) | 142&nbsp;(1.91×) |
+| Level 2 | 3.61&nbsp;/&nbsp;3.62 | 1,154&nbsp;(3.30×) | 817&nbsp;(2.44×) | 1,192&nbsp;(3.18×) | 841&nbsp;(3.03×) | 333&nbsp;(2.55×) | 127&nbsp;(1.97×) |
+| Level 3 | 3.73&nbsp;/&nbsp;3.72 | 824&nbsp;(3.45×) | 574&nbsp;(3.36×) | 848&nbsp;(3.19×) | 606&nbsp;(3.15×) | 235&nbsp;(2.43×) | 92&nbsp;(2.11×) |
+| Level 4 | 3.84 | 421&nbsp;(2.80×) | 286&nbsp;(2.66×) | 383&nbsp;(2.55×) | 269&nbsp;(2.34×) | 102&nbsp;(1.61×) | 42&nbsp;(1.45×) |
+| Level 6 | 3.87 | 336&nbsp;(9.69×) | 223&nbsp;(10.3×) | 295&nbsp;(7.99×) | 210&nbsp;(8.33×) | 75&nbsp;(6.79×) | 30&nbsp;(5.60×) |
+| Level 8 | 3.90 | 225&nbsp;(6.49×) | 148&nbsp;(6.83×) | 186&nbsp;(5.03×) | 134&nbsp;(5.32×) | 47&nbsp;(4.26×) | 19&nbsp;(3.44×) |
+| Level 9 | 3.96 | 58&nbsp;(5.22×) | 41&nbsp;(5.94×) | 49&nbsp;(4.24×) | 35&nbsp;(4.71×) | 14&nbsp;(4.57×) | 5.2&nbsp;(3.41×) |
 | **HiSeq FASTQ** |  |  |  |  |  |  |  |
-| Level 1 | 4.18&nbsp;/&nbsp;4.24 | 1,212&nbsp;(2.30×) | 869&nbsp;(2.46×) | 1,194&nbsp;(2.51×) | 835&nbsp;(2.38×) | 309&nbsp;(1.75×) | 121&nbsp;(1.45×) |
-| Level 2 | 4.32&nbsp;/&nbsp;4.37 | 1,033&nbsp;(2.86×) | 728&nbsp;(2.61×) | 1,005&nbsp;(2.54×) | 708&nbsp;(2.45×) | 258&nbsp;(1.91×) | 101&nbsp;(1.48×) |
-| Level 3 | 4.55&nbsp;/&nbsp;4.57 | 742&nbsp;(3.18×) | 512&nbsp;(3.15×) | 738&nbsp;(3.13×) | 529&nbsp;(3.03×) | 190&nbsp;(2.14×) | 76&nbsp;(1.91×) |
-| Level 4 | 4.93 | 427&nbsp;(19.1×) | 298&nbsp;(21.0×) | 385&nbsp;(16.0×) | 270&nbsp;(16.2×) | 100&nbsp;(13.3×) | 40&nbsp;(11.1×) |
-| Level 6 | 4.99 | 346&nbsp;(15.5×) | 238&nbsp;(16.8×) | 304&nbsp;(12.7×) | 218&nbsp;(13.0×) | 76&nbsp;(10.1×) | 29&nbsp;(8.15×) |
-| Level 8 | 5.03 | 219&nbsp;(9.79×) | 151&nbsp;(10.6×) | 187&nbsp;(7.79×) | 135&nbsp;(8.10×) | 47&nbsp;(6.23×) | 17&nbsp;(4.82×) |
-| Level 9 | 5.19 | 56&nbsp;(4.29×) | 39&nbsp;(4.75×) | 50&nbsp;(3.69×) | 36&nbsp;(3.94×) | 14&nbsp;(3.31×) | 4.6&nbsp;(2.38×) |
+| Level 1 | 4.18&nbsp;/&nbsp;4.24 | 1,212&nbsp;(2.30×) | 869&nbsp;(2.46×) | 1,194&nbsp;(2.51×) | 835&nbsp;(2.38×) | 320&nbsp;(1.81×) | 125&nbsp;(1.49×) |
+| Level 2 | 4.32&nbsp;/&nbsp;4.37 | 1,033&nbsp;(2.86×) | 728&nbsp;(2.61×) | 1,005&nbsp;(2.54×) | 708&nbsp;(2.45×) | 265&nbsp;(1.97×) | 103&nbsp;(1.52×) |
+| Level 3 | 4.55&nbsp;/&nbsp;4.57 | 742&nbsp;(3.18×) | 512&nbsp;(3.15×) | 738&nbsp;(3.13×) | 529&nbsp;(3.03×) | 194&nbsp;(2.18×) | 78&nbsp;(1.95×) |
+| Level 4 | 4.93 | 427&nbsp;(19.1×) | 298&nbsp;(21.0×) | 385&nbsp;(16.0×) | 270&nbsp;(16.2×) | 102&nbsp;(13.7×) | 42&nbsp;(11.6×) |
+| Level 6 | 4.99 | 346&nbsp;(15.5×) | 238&nbsp;(16.8×) | 304&nbsp;(12.7×) | 218&nbsp;(13.0×) | 78&nbsp;(10.3×) | 31&nbsp;(8.58×) |
+| Level 8 | 5.03 | 219&nbsp;(9.79×) | 151&nbsp;(10.6×) | 187&nbsp;(7.79×) | 135&nbsp;(8.10×) | 48&nbsp;(6.34×) | 19&nbsp;(5.12×) |
+| Level 9 | 5.19 | 56&nbsp;(4.29×) | 39&nbsp;(4.75×) | 50&nbsp;(3.69×) | 36&nbsp;(3.94×) | 14&nbsp;(3.46×) | 5.1&nbsp;(2.65×) |
 | **NovaSeq FASTQ** |  |  |  |  |  |  |  |
-| Level 1 | 4.38&nbsp;/&nbsp;4.33 | 1,288&nbsp;(1.08×) | 922&nbsp;(1.06×) | 1,282&nbsp;(1.31×) | 903&nbsp;(1.24×) | 320&nbsp;(**0.81×**) | 124&nbsp;(**0.65×**) |
-| Level 2 | 4.53&nbsp;/&nbsp;4.47 | 1,098&nbsp;(2.04×) | 773&nbsp;(1.90×) | 1,037&nbsp;(1.06×) | 729&nbsp;(1.00×) | 259&nbsp;(**0.65×**) | 101&nbsp;(**0.53×**) |
-| Level 3 | 4.77&nbsp;/&nbsp;4.68 | 770&nbsp;(2.81×) | 523&nbsp;(2.64×) | 771&nbsp;(1.99×) | 557&nbsp;(1.98×) | 194&nbsp;(1.49×) | 78&nbsp;(1.14×) |
-| Level 4 | 5.19 | 467&nbsp;(8.19×) | 327&nbsp;(7.85×) | 422&nbsp;(7.22×) | 298&nbsp;(6.94×) | 107&nbsp;(4.04×) | 42&nbsp;(3.69×) |
-| Level 6 | 5.21 | 359&nbsp;(7.30×) | 246&nbsp;(6.83×) | 321&nbsp;(6.37×) | 229&nbsp;(6.25×) | 78&nbsp;(3.49×) | 30&nbsp;(3.08×) |
-| Level 8 | 5.24 | 210&nbsp;(12.7×) | 144&nbsp;(13.8×) | 184&nbsp;(10.7×) | 132&nbsp;(11.1×) | 46&nbsp;(8.73×) | 17&nbsp;(6.79×) |
-| Level 9 | 5.48 | 52&nbsp;(4.89×) | 38&nbsp;(5.55×) | 46&nbsp;(4.26×) | 33&nbsp;(4.57×) | 13&nbsp;(4.08×) | 4.5&nbsp;(2.94×) |
+| Level 1 | 4.38&nbsp;/&nbsp;4.33 | 1,288&nbsp;(1.08×) | 922&nbsp;(1.06×) | 1,282&nbsp;(1.31×) | 903&nbsp;(1.24×) | 330&nbsp;(**0.83×**) | 126&nbsp;(**0.67×**) |
+| Level 2 | 4.53&nbsp;/&nbsp;4.47 | 1,098&nbsp;(2.04×) | 773&nbsp;(1.90×) | 1,037&nbsp;(1.06×) | 729&nbsp;(1.00×) | 266&nbsp;(**0.67×**) | 103&nbsp;(**0.54×**) |
+| Level 3 | 4.77&nbsp;/&nbsp;4.68 | 770&nbsp;(2.81×) | 523&nbsp;(2.64×) | 771&nbsp;(1.99×) | 557&nbsp;(1.98×) | 198&nbsp;(1.51×) | 79&nbsp;(1.16×) |
+| Level 4 | 5.19 | 467&nbsp;(8.19×) | 327&nbsp;(7.85×) | 422&nbsp;(7.22×) | 298&nbsp;(6.94×) | 110&nbsp;(4.15×) | 44&nbsp;(3.86×) |
+| Level 6 | 5.21 | 359&nbsp;(7.30×) | 246&nbsp;(6.83×) | 321&nbsp;(6.37×) | 229&nbsp;(6.25×) | 80&nbsp;(3.57×) | 32&nbsp;(3.26×) |
+| Level 8 | 5.24 | 210&nbsp;(12.7×) | 144&nbsp;(13.8×) | 184&nbsp;(10.7×) | 132&nbsp;(11.1×) | 47&nbsp;(8.94×) | 19&nbsp;(7.24×) |
+| Level 9 | 5.48 | 52&nbsp;(4.89×) | 38&nbsp;(5.55×) | 46&nbsp;(4.26×) | 33&nbsp;(4.57×) | 14&nbsp;(4.24×) | 5.0&nbsp;(3.28×) |
 <!-- end -->
 
 As with other data, a win at a level doesn't mean that nothing is faster. On the Cortex-A76 and A72, libdeflate + PRs -1 is faster than level 1 with all three kinds of data, but with BAM and HiSeq, its output is 0.3% and 2.4% larger, so it doesn't count. With BAM on x86-64, it's only 0.1% larger and does count, which is why level 1 has a much smaller lead there. [The list above](#what-to-improve-next) shows the worst such case for each kind of data.

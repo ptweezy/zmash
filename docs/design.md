@@ -36,27 +36,27 @@ Higher is faster, and further to the right is smaller output. The scale for the 
 | zlib-ng, level 1 | 2.429 | 406 | 267 | 286 | 270 | 402 | 293 | 174 |
 | ISA-L, level 1 | 2.450 | 890 | 569 | 662 | 650 | 385 | 244 | 131 |
 | libdeflate + PRs, level 1 | 2.490 | 913 | 577 | 684 | 646 | 859 | 550 | 295 |
-| **zmash, level 1** | 2.509 | **1,295** | **754** | **943** | **851** | **1,326** | **581** | **327** |
+| **zmash, level 1** | 2.509 | **1,295** | **754** | **943** | **851** | **1,326** | **581** | **329** |
 | ISA-L, level 3 | 2.537 | 543 | 306 | 323 | 446 | 243 | 146 | 79 |
-| **zmash, level 2** | 2.611 | **1,119** | **659** | **814** | **744** | **1,134** | **512** | **288** |
+| **zmash, level 2** | 2.611 | **1,119** | **659** | **814** | **744** | **1,134** | **512** | **291** |
 | libdeflate + PRs, level 2 | 2.677 | 265 | 173 | 186 | 183 | 264 | 169 | 97 |
-| **zmash, level 3** | 2.743 | **810** | **462** | **580** | **529** | **818** | **360** | **204** |
+| **zmash, level 3** | 2.743 | **810** | **462** | **580** | **529** | **818** | **360** | **206** |
 | zlib, level 6 | 2.780 | 44 | 28 | 33 | 31 | 52 | 34 | 20 |
 | libdeflate + PRs, level 5 | 2.782 | 206 | 136 | 144 | 140 | 204 | 132 | 75 |
 | libdeflate + PRs, level 6 | 2.813 | 182 | 120 | 128 | 124 | 181 | 118 | 68 |
 | libdeflate + PRs, level 7 | 2.827 | 149 | 97 | 106 | 102 | 146 | 100 | 59 |
 | libdeflate + PRs, level 9 | 2.844 | 88 | 57 | 64 | 60 | 88 | 61 | 38 |
-| **zmash, level 4** | 2.844 | **486** | **296** | **338** | **313** | **435** | **185** | **106** |
-| **zmash, level 5** | 2.857 | **418** | **253** | **289** | **267** | **368** | **154** | **88** |
-| **zmash, level 6** | 2.875 | **376** | **226** | **254** | **235** | **322** | **133** | **76** |
-| **zmash, level 7** | 2.883 | **305** | **181** | **205** | **189** | **254** | **103** | **59** |
-| **zmash, level 8** | 2.889 | **245** | **146** | **164** | **152** | **204** | **82** | **47** |
+| **zmash, level 4** | 2.844 | **486** | **296** | **338** | **313** | **435** | **185** | **108** |
+| **zmash, level 5** | 2.857 | **418** | **253** | **289** | **267** | **368** | **154** | **89** |
+| **zmash, level 6** | 2.875 | **376** | **226** | **254** | **235** | **322** | **133** | **77** |
+| **zmash, level 7** | 2.883 | **305** | **181** | **205** | **189** | **254** | **103** | **60** |
+| **zmash, level 8** | 2.889 | **245** | **146** | **164** | **152** | **204** | **82** | **48** |
 | libdeflate + PRs, level 10 | 2.928 | 31 | 20 | 20 | 20 | 33 | 20 | 11 |
 | **zmash, level 9** | 2.931 | **77** | **44** | **46** | **43** | **75** | **32** | **13** |
 | libdeflate + PRs, level 12 | 2.934 | 19 | 12 | 12 | 12 | 20 | 11 | 6.0 |
 | Zopfli, level 15 | 2.940 | 0.51 | 0.33 | 0.36 | 0.33 | 0.54 | 0.33 | 0.17 |
 | ECT, level 9 | 2.943 | 0.92 | 0.62 | 0.61 | 0.58 | 0.77 | 0.59 | 0.28 |
-| **zmash, level 10** | 2.952 | **23** | **14** | **16** | **13** | **22** | **9.6** | **1.0** |
+| **zmash, level 10** | 2.952 | **23** | **14** | **16** | **13** | **22** | **9.6** | **4.5** |
 <!-- end -->
 
 The ratios are those on the first CPU that has the level. On ARM, those of ISA-L and of levels 1 to 3 of zmash differ by up to 1.5%, because they have different code there. ECT reaches 2.946 with its strongest settings (-30250), at 0.03 MB/s. The results have [the smallest output for each file](../RESULTS.md#smallest-output).
@@ -66,7 +66,7 @@ The ratios are those on the first CPU that has the level. On ARM, those of ISA-L
 <!-- cpus.py decoding table -->
 | MB/s | Ryzen 7 9800X3D | EPYC 9V74 | Core i5-12400T | Xeon 6975P-C | Apple M4 | Neoverse N2 | Cortex-A76 |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **zmash** | **2,851** | **1,618** | **2,112** | **1,944** | **3,646** | **1,478** | **741** |
+| **zmash** | **2,851** | **1,618** | **2,112** | **1,944** | **3,646** | **1,478** | **1,071** |
 | libdeflate + PRs | 2,385 | 1,517 | 1,649 | 1,514 | 2,429 | 1,422 | 844 |
 | zlib-ng | 2,159 | 1,350 | 1,654 | 1,510 | 2,138 | 1,434 | 842 |
 | ISA-L | 1,329 | 946 | 984 | 922 | 1,338 | 1,011 | 599 |
@@ -157,7 +157,7 @@ These are averages over the files of 1 MB in a set of 20 whose blocks go through
 
 **One symbol after the other.** A second loop handles small blocks, the end of an input, invalid data, and blocks where most of the work is copying long matches. An entry of its tables has one or two symbols, and a single test decides between the short path (write two bytes, look up the next entry) and the path for matches. CPUs with 32-bit registers have a loop of their own for this, which works with 32 bits of the input at a time, because shifts of 64-bit numbers take them several instructions. In static blocks, up to seven literals are found and written at once, with a few operations on one 64-bit number.
 
-**One look-up for each match.** WebAssembly and 64-bit ARM CPUs without lanes have a third loop, for blocks with room for 33 KB of output or more, even if the output is smaller in the end. There, an entry stands for one or two literals, or for a whole match, if the codes of its length and its offset fit into the index together. The index has 12 bits, or 11 on the Cortex-A72 and other old cores, where a larger table would take too much of the first cache. The extra bits of the offset don't have to fit: they get subtracted from the entry, and that gives the place where the match comes from. What an entry stands for is always a copy of 16 bytes. A match comes from the output so far, and literals from a list that has all pairs side by side. An instruction chooses between the two, not a branch. So the CPU only has to guess where something rare comes up: a match of 16 bytes or more, one that overlaps, or codes that are too long for the index. A CPU has to wait for what it has just written, so a match that overlaps doesn't come from the output, but from registers with the bytes that it repeats. Files of 1 MB take 30% less time than with the second loop on a Cortex-A76, 29% less on a Cortex-A72, and 27% less in Node.js on an M1. Blocks with hardly any matches stay with the second loop, because its branch is easy to guess there, and so do those where most tokens probably are the same match. If one of the four nearest offsets has a code of one bit, as with the strategy Z_RLE of zlib, that already holds for blocks with 72% literals or more, and not only from 91% on, because such matches aren't in the table. The larger table also takes longer to build. So on ARM, a block only gets it if it probably has 3 KB of the input or more, and in WebAssembly, half of that is enough if there is more input behind it, and otherwise 2 KB. Some data takes longer than with the second loop, such as a small table whose rows are nearly the same: up to a quarter, and up to 40% if all blocks are static ones, for which nothing says what is in them. On RISC-V, the third loop needs more instructions than the second one, because it takes several of them to copy 16 bytes. The other ARM CPUs without lanes use it, too, although nobody has measured it there. CPUs of other kinds, where nobody has measured it either, don't use it.
+**One look-up for each match.** WebAssembly and 64-bit ARM CPUs without lanes have a third loop, for blocks with room for 33 KB of output or more, even if the output is smaller in the end. There, an entry stands for one or two literals, or for a whole match, if the codes of its length and its offset fit into the index together. The index has 12 bits, or 11 on the Cortex-A72 and other old cores, where a larger table would take too much of the first cache. The extra bits of the offset don't have to fit: they get subtracted from the entry, and that gives the place where the match comes from. What an entry stands for is always a copy of 16 bytes. A match comes from the output so far, and literals from a list that has all pairs side by side. An instruction chooses between the two, not a branch. So the CPU only has to guess where something rare comes up: a match of 16 bytes or more, one that overlaps, or codes that are too long for the index. A CPU has to wait for what it has just written, so a match that overlaps doesn't come from the output, but from registers with the bytes that it repeats. Files of 1 MB take 30% less time than with the second loop on a Cortex-A76, 31% less on a Cortex-A72, and 28% less in Node.js on an M1. Blocks with hardly any matches stay with the second loop, because its branch is easy to guess there, and so do those where most tokens probably are the same match. If one of the four nearest offsets has a code of one bit, as with the strategy Z_RLE of zlib, that already holds for blocks with 72% literals or more, and not only from 91% on, because such matches aren't in the table. The larger table also takes longer to build. So on ARM, a block only gets it if it probably has 3 KB of the input or more, and in WebAssembly, half of that is enough if there is more input behind it, and otherwise 2 KB. Some data takes longer than with the second loop, such as a small table whose rows are nearly the same: up to a quarter, and up to 40% if all blocks are static ones, for which nothing says what is in them. On RISC-V, the third loop needs more instructions than the second one, because it takes several of them to copy 16 bytes. The other ARM CPUs without lanes use it, too, although nobody has measured it there. CPUs of other kinds, where nobody has measured it either, don't use it.
 
 **Which tables a block gets** depends on how long it probably is, because larger ones take longer to build. Its codes give an idea of that, as above, and so does the previous block, because many compressors end each block after the same number of symbols. If the header says that this is the last block, it probably ends with the input.
 
@@ -299,18 +299,18 @@ Some targets are certain to have SIMD with 16 bytes, but nothing in the library 
 - **Language**: Rust, without dependencies and without its standard library. It needs Rust 1.100 or newer, because recent versions can do more without unsafe code. A thin layer (`capi/`) makes a C library out of it.
 - **Unsafe code** is denied by default. Most code gets by without it at no cost: arrays of a fixed size with an index that can't be too large, one check in front of a loop instead of one inside, and small wrappers for SIMD loads and stores. What remains is in a few small modules with safe interfaces.
 - **CPU support**: every solution should work on as many CPUs as possible. So each part has a good version in plain code for all of them, including 32-bit and big-endian ones, and versions for the instructions that most CPUs have (AVX2, NEON). The best one is chosen at run time.
-- **Binary size** isn't the primary goal, but a priority. With everything in it, the library has to stay smaller than libdeflate and zlib, the libraries that are most like it, and it may only grow where that clearly pays off in speed or output size. **The goal is at most 78 KB of code and read-only data on x86-64 and 61 KB on 64-bit ARM**, with all levels and decompression in pieces. That is what libdeflate 1.25 has with its own settings on x86-64, and what Ubuntu's libdeflate has on 64-bit ARM. zmash has 78 KB and 61 KB, so there is no room for more unless something else gets smaller.
+- **Binary size** isn't the primary goal, but a priority. With everything in it, the library has to stay smaller than libdeflate and zlib, the libraries that are most like it, and it may only grow where that clearly pays off in speed or output size. **The goal is at most 78 KB of code and read-only data on x86-64 and 61 KB on 64-bit ARM**, with all levels and decompression in pieces. That is what libdeflate 1.25 has with its own settings on x86-64, and what Ubuntu's libdeflate has on 64-bit ARM. zmash has 91 KB and 75 KB, so it misses this goal, and it's larger than libdeflate: the engine of level 10 alone has 16 KB on x86-64, and the loop with one look-up for each match 3 KB on 64-bit ARM. So there is no room for more unless something else gets smaller.
 
   | KB of code and read-only data | x86-64 | 64-bit ARM |
   |---|---:|---:|
-  | zmash | 78 | 61 |
+  | zmash | 91 | 75 |
   | libdeflate 1.25, its own settings with gcc | 78 | 58 |
   | libdeflate, newest source, its own settings with gcc | 90 | 62 |
   | libdeflate 1.23 in Ubuntu 26.04 (for newer CPUs) | 79 (73) | 61 |
   | zlib 1.3.1 in Ubuntu 26.04 (for newer CPUs) | 94 (96) | 88 |
   | ISA-L, only its DEFLATE part | about 200 | |
 
-  Some builds are smaller than that: if a compiler makes everything as small as possible (`-Os`), libdeflate has 63 KB and zlib 58 KB on x86-64, the older libdeflate in Ubuntu 24.04 has 62 KB, and on macOS, libdeflate has 52 KB and zmash 62 KB. zmash's compiler gets settings that keep it from making copies of loops and larger functions (`.cargo/config.toml`). Without them, the library would be about 16 KB larger, and nothing would be faster by more than a few percent.
+  Some builds are smaller than that: if a compiler makes everything as small as possible (`-Os`), libdeflate has 63 KB and zlib 58 KB on x86-64, the older libdeflate in Ubuntu 24.04 has 62 KB, and on macOS, libdeflate has 52 KB and zmash 73 KB. zmash's compiler gets settings that keep it from making copies of loops and larger functions (`.cargo/config.toml`). Without them, the library would be about 22 KB larger, and nothing would be faster by more than a few percent.
 
   Speed comes from a few loops, and only these exist more than once. Everything that happens once per block or per call has a single version for all CPUs and levels. Beyond that, these habits keep the library small:
 

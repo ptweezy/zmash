@@ -17,32 +17,32 @@ Where zmash is weakest today. Everything here is a number that a script can chec
 <!-- cpus.py weakest -->
 | What | Weakest on | Now | Beside | A clear success there | Next weakest |
 |---|---|---|---|---|---|
-| Compression, NovaSeq FASTQ, blocks of 64 KB, level 2 | Cortex-A72 | **0.53×** | libdeflate + PRs -1 | 1.03×: 48% less time | Cortex-A76 0.65×, Apple M1 1.00× |
-| Compression, NovaSeq FASTQ, blocks of 64 KB, level 1 | Cortex-A72 | **0.65×** | libdeflate + PRs -1 | 1.03×: 37% less time | Cortex-A76 0.81×, Core i5-12400T 1.06× |
+| Compression, NovaSeq FASTQ, blocks of 64 KB, level 2 | Cortex-A72 | **0.54×** | libdeflate + PRs -1 | 1.03×: 47% less time | Cortex-A76 0.67×, Apple M1 1.00× |
+| Compression, NovaSeq FASTQ, blocks of 64 KB, level 1 | Cortex-A72 | **0.67×** | libdeflate + PRs -1 | 1.03×: 35% less time | Cortex-A76 0.83×, Core i5-12400T 1.06× |
 | Checksums, CRC-32, 64 bytes | Core i7-8700B (Coffee Lake) | **0.71×** | libdeflate + PRs | 1.03×: 31% less time | EPYC 7763 0.96×, Neoverse N2 0.99× |
-| Decompression, BAM, one piece from zlib -6 | Cortex-A76 | **0.75×** | libdeflate + PRs | 1.03×: 27% less time | Cortex-A72 0.87×, Ryzen 7 9800X3D 0.96× |
 | Checksums, CRC-32, 1 KB | Core i7-8700B (Coffee Lake) | **0.77×** | ISA-L | 1.03×: 25% less time | Apple M1 0.93×, Apple M4 0.99× |
-| Decompression, BAM, blocks of 64 KB from zlib -6 | Cortex-A76 | **0.79×** | libdeflate + PRs | 1.03×: 24% less time | Cortex-A72 0.86×, Ryzen 7 9800X3D 0.90× |
-| Decompression, BAM, blocks of 64 KB from libdeflate -6 | Cortex-A76 | **0.82×** | libdeflate + PRs | 1.03×: 21% less time | Cortex-A72 0.89×, Ryzen 7 9800X3D 0.90× |
-| Decompression, NovaSeq FASTQ, one piece from zlib -6 | Cortex-A76 | **0.82×** | libdeflate + PRs | 1.03×: 21% less time | Apple M1 0.94×, Cortex-A72 0.95× |
 | Checksums, CRC-32, 1 to 64 bytes | Core i7-8700B (Coffee Lake) | **0.84×** | zlib | 1.03×: 19% less time | Core i5-12400T 1.07×, EPYC 7763 1.14× |
-| Decompression, HiSeq FASTQ, one piece from zlib -6 | Cortex-A76 | **0.84×** | libdeflate + PRs | 1.03×: 19% less time | Apple M1 0.93×, Cortex-A72 0.96× |
-| Decompression, NovaSeq FASTQ, blocks of 64 KB from zlib -6 | Cortex-A76 | **0.85×** | libdeflate + PRs | 1.03×: 18% less time | Apple M1 0.92×, Cortex-A72 0.93× |
-| Checksums, CRC-32, 1 to 1024 bytes | Core i7-8700B (Coffee Lake) | **0.85×** | libdeflate + PRs | 1.03×: 17% less time | Cortex-A72 1.06×, Cortex-A76 1.09× |
-| Decompression, NovaSeq FASTQ, blocks of 64 KB from libdeflate -6 | Cortex-A76 | **0.86×** | libdeflate + PRs | 1.03×: 16% less time | Apple M1 0.88×, Ryzen 7 9800X3D 0.89× |
-| Decompression, files of 1 MB | Cortex-A76 | **0.88×** | libdeflate + PRs | 1.03×: 15% less time | Core i7-8700B 0.98×, Cortex-A72 0.99× |
-| Decompression, HiSeq FASTQ, blocks of 64 KB from zlib -6 | Cortex-A76 | **0.89×** | libdeflate + PRs | 1.03×: 14% less time | Apple M1 0.97×, Cortex-A72 0.97× |
+| Checksums, CRC-32, 1 to 1024 bytes | Core i7-8700B (Coffee Lake) | **0.85×** | libdeflate + PRs | 1.03×: 17% less time | Cortex-A72 1.06×, Cortex-A76 1.11× |
+| Decompression, NovaSeq FASTQ, blocks of 64 KB from libdeflate -6 | Apple M1 | **0.88×** | libdeflate + PRs | 1.03×: 14% less time | Ryzen 7 9800X3D 0.89×, Core i5-12400T 0.91× |
+| Decompression, BAM, blocks of 64 KB from libdeflate -6 | Ryzen 7 9800X3D (Zen 5) | **0.90×** | libdeflate + PRs | 1.03×: 13% less time | Core i5-12400T 0.93×, Apple M1 0.93× |
+| Decompression, BAM, blocks of 64 KB from zlib -6 | Ryzen 7 9800X3D (Zen 5) | **0.90×** | libdeflate + PRs | 1.03×: 12% less time | Apple M1 0.92×, Core i5-12400T 0.93× |
 | Checksums, CRC-32, 1 MB | Xeon 8573C (Emerald Rapids) | **0.92×** | zlib-ng | 1.03×: 11% less time | Xeon 8370C 0.98×, Apple M1 0.99× |
-| Checksums, Adler-32, 1 KB | Ryzen 7 9800X3D (Zen 5) | **0.92×** | zlib-ng | 1.03×: 11% less time | Cortex-A72 0.96×, EPYC 7763 0.96× |
-| Decompression, 64 KB | Cortex-A76 | **0.92×** | libdeflate + PRs | 1.03×: 11% less time | Core i7-8700B 0.96×, Neoverse V3 0.98× |
-| Checksums, Adler-32, 64 bytes | EPYC 9V45 (Zen 5) | **0.92×** | zlib-ng | 1.03×: 11% less time | Cortex-A76 0.92×, Apple M4 1.00× |
-| Decompression, HiSeq FASTQ, blocks of 64 KB from libdeflate -6 | Cortex-A76 | **0.94×** | libdeflate + PRs | 1.04×: 10% less time | Apple M1 0.95×, Ryzen 7 9800X3D 0.97× |
-| Decompression in pieces, pieces of 64 KB | Cortex-A76 | **0.95×** | zlib-ng | 1.05×: 9% less time | Cortex-A72 1.06×, Neoverse N2 1.09× |
+| Checksums, Adler-32, 1 KB | Ryzen 7 9800X3D (Zen 5) | **0.92×** | zlib-ng | 1.03×: 11% less time | EPYC 7763 0.96×, Cortex-A72 0.96× |
+| Checksums, Adler-32, 64 bytes | EPYC 9V45 (Zen 5) | **0.92×** | zlib-ng | 1.03×: 11% less time | Cortex-A76 0.99×, Apple M4 1.00× |
+| Decompression, NovaSeq FASTQ, blocks of 64 KB from zlib -6 | Apple M1 | **0.92×** | zlib-ng | 1.03×: 10% less time | Ryzen 7 9800X3D 0.95×, Core i5-12400T 0.96× |
+| Decompression, HiSeq FASTQ, one piece from zlib -6 | Apple M1 | **0.93×** | libdeflate + PRs | 1.03×: 10% less time | Apple M4 0.97×, Ryzen 7 9800X3D 1.04× |
+| Decompression, NovaSeq FASTQ, one piece from zlib -6 | Apple M1 | **0.94×** | libdeflate + PRs | 1.04×: 10% less time | Apple M4 0.97×, Ryzen 7 9800X3D 0.98× |
+| Decompression, HiSeq FASTQ, blocks of 64 KB from libdeflate -6 | Apple M1 | **0.95×** | libdeflate + PRs | 1.05×: 10% less time | Ryzen 7 9800X3D 0.97×, Core i5-12400T 0.98× |
+| Decompression, BAM, one piece from zlib -6 | Ryzen 7 9800X3D (Zen 5) | **0.96×** | libdeflate + PRs | 1.06×: 9% less time | Core i5-12400T 0.99×, Apple M1 1.00× |
+| Decompression, 64 KB | Core i7-8700B (Coffee Lake) | **0.96×** | libdeflate + PRs | 1.06×: 9% less time | Neoverse V3 0.98×, EPYC 7763 0.98× |
 | Decompression, 4 KB | Core i7-8700B (Coffee Lake) | **0.97×** | libdeflate + PRs | 1.07×: 9% less time | EPYC 9V74 1.04×, EPYC 7763 1.05× |
+| Decompression, HiSeq FASTQ, blocks of 64 KB from zlib -6 | Apple M1 | **0.97×** | libdeflate + PRs | 1.07×: 9% less time | Ryzen 7 9800X3D 1.02×, Core i5-12400T 1.04× |
 | Decompression in pieces, pieces of 1 KB | EPYC 9V45 (Zen 5) | **0.97×** | zlib-ng | 1.07×: 9% less time | Ryzen 7 9800X3D 1.02×, EPYC 9V74 1.02× |
-| Checksums, Adler-32, 1 MB | Cortex-A72 | **1.00×** | zlib | 1.10×: 9% less time | EPYC 7763 1.02×, Ryzen 7 9800X3D 1.03× |
+| Decompression, files of 1 MB | Core i7-8700B (Coffee Lake) | **0.98×** | libdeflate + PRs | 1.08×: 9% less time | EPYC 7763 0.99×, Neoverse V3 1.03× |
+| Checksums, Adler-32, 1 MB | Cortex-A72 | **1.01×** | zlib | 1.11×: 9% less time | EPYC 7763 1.02×, Ryzen 7 9800X3D 1.03× |
 | Decompression in pieces, pieces of 4 KB | Neoverse N2 | **1.04×** | zlib-ng | 1.14×: 9% less time | Neoverse V3 1.05×, EPYC 7763 1.09× |
-| Compression, BAM, blocks of 64 KB, level 1 | Core i5-12400T (Alder Lake) | **1.05×** | libdeflate + PRs -1 | 1.15×: 9% less time | Ryzen 7 9800X3D 1.10×, Cortex-A72 1.85× |
+| Compression, BAM, blocks of 64 KB, level 1 | Core i5-12400T (Alder Lake) | **1.05×** | libdeflate + PRs -1 | 1.15×: 9% less time | Ryzen 7 9800X3D 1.10×, Cortex-A72 1.91× |
+| Checksums, Adler-32, 1 to 1024 bytes | Core i5-12400T (Alder Lake) | **1.05×** | libdeflate + PRs | 1.15×: 9% less time | Cortex-A72 1.11×, Neoverse N2 1.33× |
 <!-- end -->
 
 **Memory (exact)**, on x86-64 with Linux. "Least of the others" is the lowest use of any other library whose output is as small. The goal is half of that. [All numbers](../RESULTS.md#memory)
@@ -64,7 +64,7 @@ Where zmash is weakest today. Everything here is a number that a script can chec
 
 **Output size (exact).** Level 10 should have the smallest output of all libraries with every file. [This table](../RESULTS.md#smallest-output) has the files where it doesn't, and by how much. These differences are too small for the referee, so one more file where it does is a win even if the referee says "no gain", unless the output for all files together is larger.
 
-**Code size and unsafe code (exact).** The library has nearly reached its limits, so whatever needs more code has to find it elsewhere first. 64 bytes less on x86-64 or 64-bit ARM are a win. `bench/symbols.py` shows where the bytes are.
+**Code size and unsafe code (exact).** The library is larger than its limits, so whatever needs more code has to find it elsewhere first. 64 bytes less on x86-64 or 64-bit ARM are a win. `bench/symbols.py` shows where the bytes are.
 
 <!-- cpus.py limits -->
 The limits in bytes are 78,343 for `x86_64-unknown-linux-gnu`, 61,052 for `aarch64-unknown-linux-gnu`, 59,300 for `armv7-unknown-linux-gnueabihf`, 58,600 for `riscv64gc-unknown-linux-gnu`, 59,400 for `wasm32-unknown-unknown`. 165 lines are unsafe code: 87 in `mem`, 65 in `inflate/lanes_x86`, 7 in `cpu`, 6 in `prof`.
