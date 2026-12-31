@@ -151,6 +151,8 @@ fn pieces() {
         // The first piece has nothing in front of it, except for the header.
         let mut stream = Stream::new();
         stream.bytes = compress(&unit, Flush::Sync).split_off(10);
+        // How large a piece gets can depend on where it begins in the memory of the compressor, at level 1 on ARM by more than 2%.
+        // So the usual size is the largest of the first 110 MB, before any number of 32 bits ends.
         let (mut usual, mut before) = (0, Vec::new());
         let (mut sums, mut others) = ((0, 1), 0);
         for i in 0..count {
@@ -163,7 +165,9 @@ fn pieces() {
                 stream = Stream::new();
                 stream.stored(false, 0, &unit[UNIT - 32768..]);
                 stream.bytes.extend(&packed);
-                usual = if i == 1 { packed.len() } else { usual };
+                if i <= 100 {
+                    usual = usual.max(packed.len());
+                }
                 assert!(
                     packed.len() <= usual + usual / 50,
                     "level {level}, piece {i}: {} bytes instead of {usual}",
