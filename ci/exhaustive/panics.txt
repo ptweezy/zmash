@@ -3,8 +3,28 @@
 <Calloc as core::alloc::global::GlobalAlloc>::alloc: the alignment of every Layout is a power of two, and so is the size of a pointer
 deflate::Compressor::segment: a segment starts inside of its input
 deflate::batches::compress: a batch starts in front of the end of the input, and `padded` is at least as long
-deflate::best::lens::Lens::find: there are SYMBOLS - 4 symbols that can have a codeword, and symbol() adds 2 at most
-deflate::best::way::Way::find: blocks follow each other in a region, which is smaller than SIZE, and a border only moves by a quarter of a block, so it never gets in front of the one before. There are never as many blocks as PIECES, so the first one, which is empty, stays at 0
+deflate::best::Passes::count: the lanes of a block are lanes of the region, and there is a group for each of these
+deflate::best::Passes::lanes: blocks have the numbers from 1 on, and that for trials is the last one
+deflate::best::Passes::tally: the best end of a block is never in front of its start, and each token has the number of a symbol
+deflate::best::Region::block: blocks have the numbers from 1 on, and that for trials is the last one
+deflate::best::Region::cut: a region has MOST times LANES lanes at most
+deflate::best::Region::join: a block has at least one lane, so there are never more blocks than lanes, and `b` is `next` at most
+deflate::best::Region::literals: a region ends in the input
+deflate::best::Region::pass: the lanes of a block are lanes of the region, which are in its segments, and there is a group for each of them
+deflate::best::Region::price: blocks have the numbers from 1 on, and that for trials is the last one
+deflate::best::Region::run: a region has at least one block, and there are never more of them than lanes
+deflate::best::Region::trials: `some` is the number of the lanes that it looks at, so three times as many aren't 0
+deflate::best::Region::turn: pass() only calls it for segments that have some of the region's lanes
+deflate::best::Region::write: blocks follow each other up to the last lane, and there are never more of them than lanes
+deflate::best::Way::push: a step has two symbols and at least one byte, and the list has room for a token for each byte of a region, behind all that can be left of a block that goes on
+deflate::best::borders::Borders::find: a block has at least one lane, so there are never more blocks than lanes
+deflate::best::find::Finder::back: a token begins in the region, and the window in front of it stays in the lists as long as that. They are for up to TOP bytes
+deflate::best::find::Finder::find: see() calls it with PART bytes at most, and only if there is room for them. `k` is less than TOP
+deflate::best::find::Finder::nearest: a segment begins in the region, and the lists have room for a whole segment behind each place in it
+deflate::best::find::Finder::see: a region never ends in front of the one before it, and both end in the input
+deflate::best::path::plain: `count` is the number of a segment's rows, for which all of these lists have room, and for REACH more
+deflate::best::segment::Segment::pick: it ends in front of the first row, and `wanted` only has numbers of entries
+deflate::best::segment::Segment::step: walk() only asks for places in the rows of a lane
 deflate::block::Scratch::choose_codes: the last symbol it asks for is 313, and there is room for 512
 deflate::block::Stream::add: all pieces end in the input, so the next one starts there, too
 deflate::block::Stream::sample: a segment starts inside of its input
@@ -25,7 +45,9 @@ deflate::tokens::Words::few_literals: fill() only goes on while the list has roo
 deflate::tokens::Words::next: list_len() makes each list a View and a Batch longer than the most words that can be in it
 deflate::tokens::batch_of: all lists have SLACK entries behind the last match. Those of a batch have room for 8192 matches, and its 16 KB have at most 5461
 deflate::tokens::next_plain: fill() only goes on while the list has room for all matches of a batch and all literals up to the end of the block
+deflate::tokens::pairs: a match has at least 3 bytes and two tokens for each 258, and the lists have room for a token for each byte
 deflate::write::in_groups: every part begins with its HEAD words, see parts() in tokens.rs
+deflate::write::write_one: every part begins with its HEAD words, see Way
 inflate::copy::in_parts: a round of the first loop only starts if there are the offset and 64 bytes more, and the second one ends 31 bytes in front of the end of its part
 inflate::header::Codes::read: there are 19 symbols in the first code, and at most 316 in the others, plus 8 that are written at once
 inflate::header::Codes::set_static: 152 symbols of these codes have 8 bits

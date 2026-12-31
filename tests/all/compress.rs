@@ -482,6 +482,39 @@ fn runs_to_the_end() {
     });
 }
 
+/// Each part of the data has only a few bytes of its own, so that there are about as many blocks as level 10 can make.
+#[test]
+fn many_blocks() {
+    random_cases(24, |t| {
+        let level = subject::levels().end() - (t.case % 4 == 0) as u32;
+        let (size, part) = (t.rng.range(17_000, 150_000), t.rng.range(700, 1000));
+        let mut plain = Vec::new();
+        while plain.len() < size {
+            let own: Vec<u8> = (0..t.rng.range(8, 24)).map(|_| t.rng.below(256) as u8).collect();
+            plain.extend((0..part).map(|_| t.rng.pick(&own)));
+        }
+        let mut packed = vec![0; subject::compress_bound(Format::Raw, plain.len())];
+        let n = Compressor::new(level).unwrap().compress(Format::Raw, &plain, &mut packed).unwrap();
+        // A single block would hardly be smaller than the data.
+        let most = plain.len() * if level == *subject::levels().end() { 3 } else { 4 } / 5;
+        assert!(n < most, "level {level}: {n} bytes for {} in parts of {part}", plain.len());
+        t.check_valid(Format::Raw, &packed[..n], &plain);
+    });
+}
+
+/// Noise with 128 values needs a single block, but at level 10, no block has more than 600,000 tokens.
+#[test]
+fn large_block() {
+    all_cases(1, |t| {
+        let plain: Vec<u8> = (0..700_000).map(|_| t.rng.byte() / 2).collect();
+        let mut packed = vec![0; subject::compress_bound(Format::Raw, plain.len())];
+        let n = Compressor::new(*subject::levels().end()).unwrap().compress(Format::Raw, &plain, &mut packed).unwrap();
+        // The end of the block needs a codeword, too, so one or two of the values have 8 bits instead of 7.
+        assert!(n < 614_000, "{n} bytes");
+        t.check_valid(Format::Raw, &packed[..n], &plain);
+    });
+}
+
 /// Some data and what a new compressor makes of them
 struct Sample {
     format: Format,
