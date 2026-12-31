@@ -51,15 +51,15 @@ Where zmash is weakest today. Everything here is a number that a script can chec
 | KB in use | Now | Least of the others | Which one | A clear success: half of the difference |
 |---|---:|---:|---:|---:|
 | Decompression, 64 KB | **283** | 7 | libslz | 145 |
-| Decompression, 4 KB | **147** | 7 | libslz | 77 |
+| Decompression, 4 KB | **143** | 7 | libslz | 75 |
 | Decompression, 1 MB | **115** | 7 | libslz | 61 |
-| Decompression, 1 MB in pieces of 64 KB | **343** | 51 | zlib | 197 |
+| Decompression, 1 MB in pieces of 64 KB | **347** | 51 | zlib | 199 |
 | Level 1, 1 KB | **191** | 41 | ISA-L -1 | 116 |
 | Decompression, 1 KB | **31** | 7 | libslz | 19 |
 | Level 1, 4 KB | **219** | 53 | ISA-L -1 | 136 |
 | Level 0, 100 messages of 100 bytes | **27** | 7 | libslz -1 | 17 |
-| Level 9, 100 messages of 100 bytes | **351** | 123 | zlib -6 | 237 |
 | Level 1, 100 messages of 100 bytes | **347** | 123 | zlib -6 | 235 |
+| Level 9, 100 messages of 100 bytes | **331** | 123 | zlib -6 | 227 |
 <!-- end -->
 
 **Output size (exact).** Level 10 should have the smallest output of all libraries with every file. [This table](../RESULTS.md#smallest-output) has the files where it doesn't, and by how much. These differences are too small for the referee, so one more file where it does is a win even if the referee says "no gain", unless the output for all files together is larger.
