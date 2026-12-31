@@ -340,17 +340,24 @@ pub(super) fn collect(b: &Batch, rows: usize, count: usize, lists: &mut Lists, f
     // twice as many bits, take their place, and never overwrite what is still needed.
     let lists = hits(found);
     let behind = n / 8 * 8 + 8;
-    let (mut open_count, mut i) = (0, behind);
+    let limit = _mm_set1_epi16(b.limit as i16);
+    let (mut open_count, mut more, mut i) = (0, 0, behind);
     loop {
         let [start, both, offset] = lists.each_ref().map(|list| load128(part::<_, 8, _>(list, i - behind, AHEAD)));
         let at = _mm_add_epi16(start, _mm_set1_epi16(1));
         let length = _mm_srli_epi16::<11>(both);
-        let new = [_mm_add_epi16(at, _mm_and_si128(both, seven)), _mm_add_epi16(at, length), offset];
+        let end = _mm_add_epi16(at, length);
+        let new = [_mm_add_epi16(at, _mm_and_si128(both, seven)), end, offset];
         for (list, v) in lists.iter_mut().zip(new) {
             store128(part_mut::<_, 8, _>(list, i, AHEAD), v);
         }
         let all = _mm_cmpeq_epi16(length, longest);
-        let all = _mm_movemask_epi8(_mm_packs_epi16(all, all)) as u8;
+        // Some end behind the segment. The others get counted here, because the next loop has no register left for that. With their number in
+        // memory, it takes a quarter more time on Zen 5.
+        let outside = _mm_cmpeq_epi16(_mm_max_epu16(end, limit), end);
+        let sets = _mm_movemask_epi8(_mm_packs_epi16(all, _mm_andnot_si128(outside, all))) as u32;
+        more += (sets >> 8).count_ones() as usize;
+        let all = sets as u8;
         // Each entry has a number in the upper 7 bits, too.
         let numbers = _mm_srli_epi16::<9>(load128(&orders[all as usize]));
         store128(part_mut::<_, 8, _>(open, open_count, 0), _mm_add_epi16(numbers, _mm_set1_epi16(i as i16)));
@@ -363,11 +370,10 @@ pub(super) fn collect(b: &Batch, rows: usize, count: usize, lists: &mut Lists, f
 
     // Follow them to where they really end.
     let load = |at: usize| load256(b.window[at as u16 as usize..].first_chunk::<32>().unwrap());
-    let ([_, ends, offsets], mut done, mut more) = (lists, 0, 0);
+    let ([_, ends, offsets], mut done) = (lists, 0);
     for i in 0..open_count {
         let i = AHEAD + u16::from_ne_bytes(open[i % (HITS / 2)]) as usize % HITS;
         let mut at = ends[i] as usize;
-        more += (at < b.limit) as usize; // Otherwise it may be behind the end of the segment.
         loop {
             let there = load(at.wrapping_sub(offsets[i] as usize));
             let same = _mm256_movemask_epi8(_mm256_cmpeq_epi8(load(at), there)) as u32;

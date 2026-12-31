@@ -294,9 +294,12 @@ impl Words<'_> {
             let all = left as usize;
             let len = if all > MAX_MATCH { MAX_MATCH.min(all - MIN_MATCH) } else { all };
             left -= len as u32;
-            // The length's highest bits are those of the symbol, and too high for the token.
-            let (slot, extra) = length_slot(len - MIN_MATCH);
-            let length = ((LENGTHS + slot) as u32) << ENTRY | ((len - MIN_MATCH) as u32) << (ENTRY - extra) & 0xffff;
+            // As in `length_slot`, where length 258 counts as 259. Its extra bits are too high for the token. (With a call for each of them, data
+            // with many long matches takes 1% more time at levels 1 and 2.)
+            let x = (len - MIN_MATCH) as u32 + (len == MAX_MATCH) as u32;
+            let extra = (x | 4).ilog2() - 2;
+            let slot = 4 * extra + (x >> extra);
+            let length = (LENGTHS as u32 + slot) << ENTRY | x << (ENTRY - extra) & 0xffff;
             self.view()[..2].copy_from_slice(&[length, offset].map(u32::to_le_bytes));
             self.at += 2;
         }
