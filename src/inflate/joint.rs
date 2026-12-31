@@ -46,6 +46,8 @@ const SINGLES: usize = PAIRS + (2 << MOST_BITS);
 /// Where the entries of the offsets are, and those of long codes
 const OFFSETS: usize = SINGLES + 256 + 16;
 const LONGS: usize = OFFSETS + (4 << OFFSET_BITS);
+/// The last symbol for lengths that can be in an entry: 31 to 34
+const MOST_IN_STEP: u16 = 272;
 /// So many can there be: 286 codes with 4 bits less than the longest ones.
 const MOST_LONGS: usize = 286 << 3;
 /// What there is beside the entries. The loop takes this memory for bytes, together with what is behind it: an index of the output's last 32 KB has
@@ -73,9 +75,28 @@ plain_struct! { Joint {
 /// The same as bytes
 pub(super) type Bytes = [u8; HISTORY + 16];
 
-/// How many index bits are best for this CPU
+/// How many index bits are best for this CPU: with more of them, there are fewer steps. But in the first cache of a Cortex-A72 or A53, a larger
+/// table takes too much of the room that the last 32 KB of the output need.
 pub(super) fn index_bits() -> u32 {
-    if cfg!(zmash_joint12) { 12 } else { 11 }
+    #[cfg(target_arch = "aarch64")]
+    if !crate::cpu::has(crate::cpu::DOTPROD) {
+        return 11;
+    }
+    12
+}
+
+/// Whether this pays off for a block. If a quarter of all symbols are matches of more than 34 bytes, most of the work is copying, which the other
+/// loop does with fewer steps in between.
+pub(super) fn pays_off(codes: &Codes) -> bool {
+    let mut long_matches = 0;
+    for n in 1..=MAX_CODELEN {
+        // The longest matches have the last symbols.
+        for _ in codes.litlen().of_length(n).iter().rev().take_while(|&&symbol| symbol > MOST_IN_STEP) {
+            no_unrolling();
+            long_matches += 1 << (MAX_CODELEN - n);
+        }
+    }
+    long_matches <= 1 << (MAX_CODELEN - 2)
 }
 
 /// Builds the table with so many index bits.
@@ -88,7 +109,8 @@ pub(super) fn build(large: &mut Large, codes: &Codes, bits: u32) {
     let table = &mut entries[..1 << (bits & 15)];
     let mask = table.len() - 1;
     let c = &codes.constants;
-    for (i, byte) in literals[SINGLES..][..256].iter_mut().enumerate() {
+    // What is behind the last one gets copied, too.
+    for (i, byte) in literals[SINGLES..].iter_mut().enumerate() {
         *byte = i as u8;
     }
 
