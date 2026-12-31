@@ -25,8 +25,7 @@ const HISTORY: usize = WINDOW_SIZE;
 /// How many bytes can be written for a step, and for a round of the loop
 const COPY: usize = 32;
 const ROUND: usize = 2 * COPY;
-/// With so much room, a match of any length can be copied, 16 bytes at a time. Nearer to the end, there is only one step at a time, because a round
-/// needs less.
+/// How many bytes a match can write, however long it is. That is more than a round needs, so nearer to an end, there is only one step at a time.
 const MATCH_ROOM: usize = MAX_MATCH.next_multiple_of(16);
 /// The size of the smallest output that this is for: the loop for its start can write so far.
 pub(super) const START: usize = (9 << 12) + 16;
@@ -55,7 +54,7 @@ const OFFSETS: usize = SINGLES + 512 + 16;
 const LONGS: usize = OFFSETS + (4 << OFFSET_BITS);
 /// The last symbol for lengths that can be in an entry: 31 to 34
 const MOST_IN_STEP: u16 = 272;
-/// So many can there be: 286 codes with 4 bits less than the longest ones.
+/// So many can there be: 286 codes with 3 bits less than the longest ones.
 const MOST_LONGS: usize = 286 << 3;
 zeroable! {
     /// What there is beside the entries
@@ -129,11 +128,19 @@ pub(super) fn build((entries, joint): Table, codes: &Codes, bits: u32) {
         bytes = bytes.wrapping_add(0x0404_0404_0404_0404);
     }
 
-    // The entries of the offsets, and the same again in the order of the lengths of their codes: the code, from bit 16 on the smallest offset, up
-    // to 16, and the entry. A single bit is left to the way for what is rare, because it matters here what is in front of it.
-    let mut far = [[0u32; 2]; 32];
+    // Codes longer than the index come last. Until then, `longs` has the other ones, for the entries with two symbols. All of these have their code
+    // in the lower 16 bits. Lengths up to 31 come first, once for each value of their extra bits: a list of up to 32 for each number of bits, with
+    // the length from bit 16 on. Behind them are the literals, with the byte there, and the offsets.
+    const LITERALS: usize = 16 * 32;
+    const FAR: usize = LITERALS + 256;
+    let mut num_lengths = [0u8; 16];
+    let mut single_start = [0u16; 18];
     let mut far_start = [0u8; 18];
-    let (mut v, mut num) = (0u32, 0usize); // the next code, as the highest of 16 bits
+    let (mut num_singles, mut num_far) = (0, 0);
+
+    // The entries of the offsets. Those among the lists have the smallest offset with their code, up to 16, and then their entry. A single bit is
+    // left to the way for what is rare, because it matters here what is in front of it.
+    let mut v = 0u32; // the next code, as the highest of 16 bits
     offsets[..16].fill(NOWHERE);
     for n in 1..=MAX_CODELEN {
         if n <= OFFSET_BITS {
@@ -150,22 +157,12 @@ pub(super) fn build((entries, joint): Table, codes: &Codes, bits: u32) {
                 offsets[code as usize % (1 << OFFSET_BITS)] = entry;
             }
             let smallest = if n + extra as usize == 1 { 0 } else { base.min(16) };
-            far[num & 31] = [code | smallest << 16, entry];
-            num += 1;
+            *chunk_mut(longs, FAR + 2 * (num_far & 31)) = [code | smallest << 16, entry];
+            num_far += 1;
         }
-        far_start[n + 1] = num as u8;
+        far_start[n + 1] = num_far as u8;
     }
 
-    // The same for the literals: the code, and from bit 16 on the byte
-    let mut singles = [0u32; 256];
-    let mut single_start = [0u16; 18];
-    // Lengths up to 31 with their extra bits: the code with these, and from bit 16 on the length
-    let mut lengths = [0u32; 32];
-    let mut length_start = [0u8; 18];
-    // The codes of these lengths, and which of them have so many bits together with the extra ones
-    let mut length_codes = [[0u32; 4]; 16];
-    let mut with = [0u16; 16];
-    let (mut num_singles, mut num_lengths, mut num_codes) = (0, 0, 0);
     let mut place = SINGLES;
     let mut long = 0;
     v = 0;
@@ -184,7 +181,7 @@ pub(super) fn build((entries, joint): Table, codes: &Codes, bits: u32) {
             if symbol < EOB as u16 {
                 let symbol = symbol as u32;
                 if b <= bits {
-                    singles[num_singles & 255] = code | symbol << 16;
+                    longs[LITERALS + (num_singles & 255)] = code | symbol << 16;
                     num_singles += 1;
                 }
                 e = entry(code, b as u32, 0, SINGLES as u32 + 2 * symbol + 1) + (1 << 10);
@@ -192,12 +189,17 @@ pub(super) fn build((entries, joint): Table, codes: &Codes, bits: u32) {
                 let other = c.other(symbol);
                 if other & NO_OFFSET == 0 {
                     let (base, extra) = ((other >> 24) + (other >> 6 & 3), other & 15);
-                    if base <= 31 && b <= bits {
-                        length_codes[num_codes & 15] = [code, base, b as u32, extra];
-                        with[(b + extra as usize) & 15] |= 1 << num_codes;
-                        num_codes += 1;
-                    }
                     e = entry(code, b as u32, extra, base.wrapping_neg());
+                    let all = b + extra as usize;
+                    for i in 0..1 << extra {
+                        no_unrolling();
+                        if base + i > 31 || all > bits {
+                            break;
+                        }
+                        let num = &mut num_lengths[all & 15];
+                        longs[32 * (all & 15) + (*num & 31) as usize] = code | i << b | (base + i) << 16;
+                        *num += 1;
+                    }
                 }
             }
             if b <= bits {
@@ -215,27 +217,13 @@ pub(super) fn build((entries, joint): Table, codes: &Codes, bits: u32) {
         if b > bits {
             continue;
         }
-        let mut some = with[b & 15];
-        while some != 0 {
-            let [code, base, n, extra] = length_codes[some.trailing_zeros() as usize & 15];
-            some &= some - 1;
-            for i in 0..1 << extra {
-                no_unrolling();
-                if base + i > 31 {
-                    break;
-                }
-                let code = code | i << n;
-                lengths[num_lengths & 31] = code | (base + i) << 16;
-                num_lengths += 1;
-            }
-        }
         single_start[b + 1] = num_singles as u16;
-        length_start[b + 1] = num_lengths as u8;
         for n1 in 1..b {
             let n2 = b - n1;
-            let second = &singles[single_start[n2] as usize..single_start[n2 + 1] as usize];
-            for &first in &singles[single_start[n1] as usize..single_start[n1 + 1] as usize] {
-                for &second in second {
+            let singles =
+                |n: usize| part(longs, LITERALS + single_start[n] as usize..LITERALS + single_start[n + 1] as usize);
+            for &first in singles(n1) {
+                for &second in singles(n2) {
                     no_unrolling();
                     place -= 2;
                     put(literals, place, [(first >> 16) as u8, (second >> 16) as u8]);
@@ -243,9 +231,9 @@ pub(super) fn build((entries, joint): Table, codes: &Codes, bits: u32) {
                     table[index] = entry(index as u32, b as u32, 0, place as u32) + (2 << 10);
                 }
             }
-            let second = &far[far_start[n2] as usize..far_start[n2 + 1] as usize];
-            for &first in &lengths[length_start[n1] as usize..length_start[n1 + 1] as usize] {
-                for &[code, entry] in second {
+            let offsets = part(longs, FAR + 2 * far_start[n2] as usize..FAR + 2 * far_start[n2 + 1] as usize);
+            for &first in part(longs, 32 * n1..32 * n1 + num_lengths[n1] as usize) {
+                for &[code, entry] in offsets.as_chunks().0 {
                     no_unrolling();
                     // The match may not overlap in the first 16 bytes.
                     if code >> 16 < (first >> 16).min(16) {
@@ -291,16 +279,16 @@ fn run((entries, joint): Table, rows: &Rows, s: &Input, out: &mut Output) -> (u6
     let nothing = (s.pos, at);
     let mut next = (s.pos >> 3) as usize;
     let Some(first) = load(data, next) else { return nothing };
-    // Up to here, a round doesn't go past the end of the input, and before the other one, it only has the output's last 32 KB in front of it.
+    // Up to here, a round doesn't go past the end of the input.
     let Some(last) = data.len().checked_sub(PAD + 14) else { return nothing };
     if out.len() < START || limit < MATCH_ROOM {
         return nothing; // It never is.
     }
-    let last_at = (limit - MATCH_ROOM).min(HISTORY - 1);
-    // Up to here, there is room for a round, and for any match.
+    // Up to here, there is room for any match, and for a round.
     let last_match = limit - MATCH_ROOM;
-    let last_start = out.len() - (HISTORY + MATCH_ROOM);
-    let end_from = (limit + 1).saturating_sub(HISTORY + MATCH_ROOM).min(last_start + 1);
+    // The same for a round that starts in the first 32 KB, and for the others, how far their last 32 KB can start
+    let last_at = last_match.min(HISTORY - 1);
+    let end_from = (limit + 1).saturating_sub(HISTORY + MATCH_ROOM).min(out.len() + 1 - (HISTORY + MATCH_ROOM));
     let &mut Joint { bits, first_long, num_longs, .. } = joint;
     let literals: &Bytes = seen_as(joint);
     let Some(entries) = entries.get(..1 << (bits & 15)) else { return nothing };
@@ -312,6 +300,7 @@ fn run((entries, joint): Table, rows: &Rows, s: &Input, out: &mut Output) -> (u6
     let mut e = look(buf);
     let mut back = 0; // so many bits of a symbol have been taken that is left to `careful`
 
+    // The next step has to wait for its entry. So the compiler may not put this look-up behind the copy.
     macro_rules! fence {
         () => {
             core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
@@ -347,35 +336,35 @@ fn run((entries, joint): Table, rows: &Rows, s: &Input, out: &mut Output) -> (u6
                         let first: &mut [u8; START] = chunk_mut(out, 0);
                         let input: &[u8; 15] = chunk(data, next);
                         macro_rules! step {
-                        () => {
-                            let (b, now) = (buf, e);
-                            buf = b >> (now & 63);
-                            e = look(buf);
-                            fence!();
-                            left = left.wrapping_sub(now);
-                            let now = now as u32;
-                            let n = (now >> 10 & 31) as usize;
-                            if unlikely(n == 0) {
-                                break 'trap (b, now);
-                            }
-                            let x = place!(b, now) as i32;
-                            let i = select_unpredictable(x < 0, at, 0).wrapping_add((x >> 16) as usize);
-                            let from = select_unpredictable(x < 0, &first[..], &literals[..]);
-                            // If this bit is set, the match starts in front of the output, or else behind the first 32 KB.
-                            if unlikely(i & HISTORY != 0) {
-                                back = now & 63;
-                                break 'all;
-                            }
-                            let i = i % HISTORY;
-                            let part: [u8; 16] = *chunk(from, i);
-                            put(first, at, part);
-                            if unlikely(now & 1 << 14 != 0) {
-                                let part: [u8; 16] = *chunk(first, hidden(i as u32) as usize % HISTORY + 16);
-                                put(first, at + 16, part);
-                            }
-                            at += n;
-                        };
-                    }
+                            () => {
+                                let (b, now) = (buf, e);
+                                buf = b >> (now & 63);
+                                e = look(buf);
+                                fence!();
+                                left = left.wrapping_sub(now);
+                                let now = now as u32;
+                                let n = (now >> 10 & 31) as usize;
+                                if unlikely(n == 0) {
+                                    break 'trap (b, now);
+                                }
+                                let x = place!(b, now) as i32;
+                                let i = select_unpredictable(x < 0, at, 0).wrapping_add((x >> 16) as usize);
+                                let from = select_unpredictable(x < 0, &first[..], &literals[..]);
+                                // If this bit is set, the match starts in front of the output, or else behind the first 32 KB.
+                                if unlikely(i & HISTORY != 0) {
+                                    back = now & 63;
+                                    break 'all;
+                                }
+                                let i = i % HISTORY;
+                                let part: [u8; 16] = *chunk(from, i);
+                                put(first, at, part);
+                                if unlikely(now & 1 << 14 != 0) {
+                                    let part: [u8; 16] = *chunk(first, hidden(i as u32) as usize % HISTORY + 16);
+                                    put(first, at + 16, part);
+                                }
+                                at += n;
+                            };
+                        }
                         step!();
                         refill!(input);
                         step!();
@@ -428,7 +417,7 @@ fn run((entries, joint): Table, rows: &Rows, s: &Input, out: &mut Output) -> (u6
                 at = from + HISTORY;
             }
 
-            // One of the ends is near. So this is one entry with all checks, if it has bytes, and not more than 16.
+            // One of the ends is near. So this is a single entry with all checks, if it has bytes, and not more than 16.
             let Some(input) = data.get(next..).and_then(|data| data.first_chunk::<8>()) else { break 'all };
             refill!(input);
             let now = e as u32;
