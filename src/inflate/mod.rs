@@ -487,7 +487,6 @@ impl Engine {
     }
 
     /// Decodes a block whose header has been read.
-    #[cfg_attr(target_arch = "x86_64", inline(never))] // Which one is smaller depends on the CPU.
     fn symbols(&mut self, p: &mut Place, s: &mut Input, out: &mut Output) -> Result<(), DecompressError> {
         if p.stage == Stage::Stored {
             return p.stored(s, out);
@@ -505,6 +504,13 @@ impl Engine {
             Reused::find(&mut self.parts.tables).ok_or(NoMemory)?.set_static();
             p.stage = Stage::Codes;
         }
+        self.long_block(p, s, out)
+    }
+
+    /// The same for a block with codes of its own, or for the rest of a long static one. (On x86-64, this needs so many registers that short static
+    /// blocks would take longer if it were a part of the function above.)
+    #[cfg_attr(target_arch = "x86_64", inline(never))]
+    fn long_block(&mut self, p: &mut Place, s: &mut Input, out: &mut Output) -> Result<(), DecompressError> {
         let is_new = replace(&mut p.stage, Stage::Symbols) == Stage::Codes;
         let EngineParts { tables, pairs, lanes, less } = &mut self.parts;
         let t = tables.as_deref_mut().ok_or(NoMemory)?;

@@ -14,6 +14,7 @@ use crate::common::*;
 use crate::cpu::Avx2;
 #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
 use crate::cpu::Neon;
+use crate::cpu::hidden;
 use crate::mem::Reused;
 use core::hint::cold_path;
 
@@ -61,7 +62,8 @@ pub(super) fn decode(t: &Small, large: Option<&Large>, s: &mut Input, out: &mut 
         if !ASKS {
             s.before = (out.at, s.pos);
         }
-        let (pos, at) = fast(&t, s, out);
+        // (`fast` would find out by itself that there is nothing for it, but where it isn't a part of this function, that takes longer.)
+        let (pos, at) = if ASKS || s.near != 0 { fast(&t, s, out) } else { (s.pos, out.at) };
         (s.pos, out.at) = (pos & !ENDED, at);
         // `fast` can go past the real ends of the input and the output, but it stops right after the output's.
         if s.pos > s.end {
@@ -246,8 +248,15 @@ fn not_eight(buf: u64) -> u64 {
     (buf & second | !(buf | second | third & fourth)) & 0x0101_0101_0101_0101
 }
 
+/// Whether the loop also goes on where there is only room for a few more symbols: up to the last 8 bytes with literals, and with one symbol at a
+/// time from there on. On 64-bit ARM, that is left to [`careful`]. The loop is a part of its caller there, so little is lost when it stops, and
+/// outputs of up to 1 KB would take longer with this.
+const STAYS: bool = cfg!(not(target_arch = "aarch64"));
+
 #[inline(always)]
 fn fast_loop<C: Cpu>(cpu: C, t: &View, s: &mut Input, out: &mut Output) -> (u64, usize) {
+    // This is a call, and as long as nothing else is there yet, the loop keeps its registers.
+    let first = if STAYS { s.peek() } else { 0 };
     let (all, litlen, offsets) = (s.data, t.litlen, &t.small.offset);
     let rows = &t.small.codes.constants.rows;
     // In a static block, which of the next literals have to have 8 bits so that they come at once. In others, this is 0.
@@ -264,14 +273,15 @@ fn fast_loop<C: Cpu>(cpu: C, t: &View, s: &mut Input, out: &mut Output) -> (u64,
     let Some(mask) = litlen.len().checked_sub(1) else { return nothing };
     let look_up = |b: u64| litlen[b as usize & mask];
     let limit = limit.min(*max);
+    // Literals need less room than matches.
+    let literal_limit = if STAYS { (out.len() - 8).min(*max) } else { limit };
     // The low 6 bits of `left` say how many bits of `buf` are valid at least. `next` is the byte that the bits behind those
     // come from.
-    let mut buf = if C::LARGE {
-        // (A call would take registers from the loop.)
+    let mut buf = if STAYS {
+        first
+    } else {
         let Some(first) = load(all, next) else { return nothing };
         first >> (s.pos & 7)
-    } else {
-        s.peek()
     };
     let mut left = 56 - (s.pos & 7) as u32;
     next += 7;
@@ -292,6 +302,16 @@ fn fast_loop<C: Cpu>(cpu: C, t: &View, s: &mut Input, out: &mut Output) -> (u64,
             left |= 56;
         };
     }
+    /// There isn't enough room for the next part of a round.
+    macro_rules! stop {
+        ($all:lifetime) => {
+            if STAYS {
+                break;
+            } else {
+                break $all false;
+            }
+        };
+    }
 
     // The usual symbols never leave the inner loop.
     let ended = 'all: loop {
@@ -302,16 +322,21 @@ fn fast_loop<C: Cpu>(cpu: C, t: &View, s: &mut Input, out: &mut Output) -> (u64,
             if C::LARGE && unlikely(eights != 0) {
                 let others = not_eight(buf);
                 if others & eights == 0 {
-                    if at > limit {
-                        break 'all false;
+                    if at > literal_limit {
+                        stop!('all);
                     }
-                    let window: &mut [u8; ROUND] = out[at..].first_chunk_mut().unwrap();
+                    let window: &mut [u8; 8] = out[at..].first_chunk_mut().unwrap();
                     let codes = buf.reverse_bits().swap_bytes();
                     put(window, 0, codes.wrapping_sub(0x3030_3030_3030_3030).to_le_bytes());
                     if likely(others << 8 == 0) {
                         // If the CPU has guessed this, the next ones don't have to wait. `buf` doesn't have enough bits for an index any
                         // more, so `e` becomes an entry with no literals and no bits. The one behind it is looked up if it is needed.
-                        (buf, left, at, e) = (buf >> 56, left.wrapping_sub(56), at + 7, LITERALS);
+                        // For `left`, 8 more is the same as 56 less, because only its low 6 bits count. The compiler would make the latter from
+                        // what `left` was before the round, which takes one more register, copies, and on x86-64 a jump in each round. There,
+                        // `hidden` keeps these lines next to the others. Apple's CPUs are slightly faster without all that.
+                        let is_apple = !ARM_SERVER && cfg!(target_arch = "aarch64");
+                        let (bits, less) = if is_apple { (56, 56) } else { (hidden(56u32), 8u32.wrapping_neg()) };
+                        (buf, left, at, e) = (buf >> bits, left.wrapping_sub(less), at + 7, LITERALS);
                         continue 'rounds;
                     }
                     let bits = others.trailing_zeros();
@@ -331,10 +356,10 @@ fn fast_loop<C: Cpu>(cpu: C, t: &View, s: &mut Input, out: &mut Output) -> (u64,
             // Two entries without a match use up to 24 bits. One and a match use up to 12 + 12 + 5 + 8 + 13, and the next index needs 12
             // more.
             if e & LITERALS != 0 {
-                if at > limit {
-                    break 'all false;
+                if at > literal_limit {
+                    stop!('all);
                 }
-                let window: &mut [u8; ROUND] = out[at..].first_chunk_mut().unwrap();
+                let window: &mut [u8; 8] = out[at..].first_chunk_mut().unwrap();
                 buf >>= e & 63;
                 let next = look_up(buf);
                 put(window, 0, ((e >> 16) as u16).to_le_bytes());
@@ -353,7 +378,7 @@ fn fast_loop<C: Cpu>(cpu: C, t: &View, s: &mut Input, out: &mut Output) -> (u64,
                 }
             }
             if at > limit {
-                break 'all false;
+                stop!('all);
             }
             // What the next round has to wait for comes first.
             let c = buf >> (e & 63);
@@ -415,9 +440,12 @@ fn fast_loop<C: Cpu>(cpu: C, t: &View, s: &mut Input, out: &mut Output) -> (u64,
             left = left.wrapping_sub(e).wrapping_sub(o);
             (at, buf, e) = (to + len, d, after);
         }
-        // The end of the block, or `e` or the offset behind it isn't in the tables.
-        // Behind the end of the room, nothing counts as done, not even the end of the block. The next round stops in front of it.
-        if e & UNKNOWN == END_OF_BLOCK && at <= limit {
+        // The end of the block or of the room, or `e` or the offset behind it isn't in the tables.
+        // Behind the end of the room, nothing counts as done, not even the end of the block.
+        if at > *max {
+            break false;
+        }
+        if e & UNKNOWN == END_OF_BLOCK {
             left = left.wrapping_sub(e);
             break true;
         }

@@ -45,7 +45,8 @@
 //! - `offset_x`, for the replay: see [`offset_x`]. An offset of 0 for long and invalid codes. The second one of each two is for
 //!   entries with `NO_OFFSET`. If the next code is a literal that fits in these bits, a step takes it, too (see
 //!   [`MORE_LITERALS`]): then bit 8 of the base is set, bits 0–7 of it are the literal, and the bits used are those of its code. Otherwise,
-//!   these are 0. Taken as an offset, both are harmless: from [`DUMMY_OFFSET`] to twice as much.
+//!   these are 0. With [`HAS_X`], both are harmless if they are taken as an offset: from [`DUMMY_OFFSET`] to twice as much. Without it, nobody
+//!   takes the second one as an offset, and there is something else in its other bits (see [`Large::offset_x`]).
 use super::header::{Code, Codes, OFFSETS, REPEATS};
 use super::narrow::OFFSET_MAX;
 use super::step_bits::{Cell, Columns, StepBits, literal_column, offset_column};
@@ -278,8 +279,8 @@ pub(super) fn fill(table: &mut [u32], code: Code) {
 /// Makes a table twice as large: for one more bit in the index, which doesn't change the entries so far.
 #[inline(never)]
 fn double(table: &mut [u32], size: usize) {
-    if PLAIN_32 && size >= 16 {
-        // Without SIMD, a copy of 64 bytes would be a call.
+    if (PLAIN_32 || cfg!(target_arch = "x86_64")) && size >= 16 {
+        // Without SIMD, a copy of 64 bytes would be a call, and on x86-64, one call for all takes less time than the loop, and less code.
         if let Some((low, high)) = table.split_at_mut_checked(size)
             && let Some(high) = high.get_mut(..size)
         {
