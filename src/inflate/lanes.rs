@@ -593,9 +593,8 @@ impl Parallel {
                 if super::joint::WORKS
                     && t.codes.has_joint
                     && let Some(large) = large.as_deref()
-                    && let Some(result) = super::joint::decode(t, &large.joint, s, out)
                 {
-                    result
+                    super::joint::decode(t, &large.joint, s, out)
                 } else {
                     single::decode(t, large.as_deref(), s, out)
                 }

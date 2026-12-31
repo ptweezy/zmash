@@ -463,13 +463,6 @@ impl Small {
         (codes.bits, codes.lanes_fit, codes.is_static) = (bits as u32, lanes_fit, false);
     }
 
-    pub(super) fn build_small(&mut self) {
-        if self.codes.bits == 0 {
-            fill(&mut self.litlen[..], self.codes.litlen());
-            self.codes.bits = SMALL_BITS as u32;
-        }
-    }
-
     /// Whether there could be better ones for a large block
     pub(super) fn are_small(&self) -> bool {
         self.codes.bits != 0 && !self.codes.has_joint
