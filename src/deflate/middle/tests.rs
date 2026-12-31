@@ -3,9 +3,10 @@ use super::super::tests::Random;
 use super::super::tokens::{LENGTHS, OFFSETS};
 use super::super::{ALONE, BitWriter, PASSES, Parts};
 use super::find::*;
+use super::passes::Passes;
 use super::simd::*;
 use super::*;
-use crate::mem::{Junk, is_zero, spoil, zeroed};
+use crate::mem::{Heap, Junk, is_zero, spoil, zeroed};
 use crate::{Compressor, Decompressor, Flush, Format, StreamCompressor};
 use std::format;
 use std::vec;
@@ -256,6 +257,25 @@ fn tables_get_larger() {
     }
 }
 
+/// Of the last region of a larger input, the first pass sees less than the last one, which has to find out more about the rest then.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn small_regions() {
+    let mut r = Random::new(11);
+    let mut c = Compressor::new(ALONE + PASSES).unwrap();
+    for n in 0..48 {
+        let len = n % 3 * rows::REGION + [700, 1025, 1500, 2048, 2049, 3000][n / 3 % 6];
+        let mut input = some_input(&mut r, len);
+        input.truncate(len);
+        let packed = c.compress_to_vec(Format::Raw, &input);
+        assert!(packed == Compressor::new(ALONE + PASSES).unwrap().compress_to_vec(Format::Raw, &input), "{len} bytes");
+        let mut back = vec![0; len];
+        let done = Decompressor::new().decompress(Format::Raw, &packed, &mut back).unwrap();
+        assert_eq!((done.read, done.written), (packed.len(), len), "{len} bytes");
+        assert!(back == input, "{len} bytes");
+    }
+}
+
 /// Matches with all 258 bytes get short codes, also if the last group of a region has only one or two of them: the first pass has to see
 /// them, too.
 #[test]
@@ -294,6 +314,11 @@ fn matches_begin_in_the_stream() {
     }
 }
 
+/// The other tables for the levels that have more than those in the finder
+fn more_for<'a>([.., bits]: &Effort, more: &'a mut More) -> Option<&'a mut More> {
+    (bits[2] == 16).then_some(more)
+}
+
 /// The last chunk in front of the window's end may have any size.
 #[test]
 fn chunks_fit_into_the_window() {
@@ -304,7 +329,7 @@ fn chunks_fit_into_the_window() {
         for rest in (1..=2 * PIECE).step_by(if cfg!(miri) { 2 * PIECE } else { 1 }) {
             let chunk = Chunk::new(WINDOW - rest, WINDOW - rest, CHUNK + rest);
             assert_eq!(chunk.size, rest);
-            found.chunk(cpu, &LEVELS[1][2], &input, &chunk, 0);
+            found.chunk(cpu, None, &LEVELS[1][2], &input, &chunk, 0);
         }
     });
 }
@@ -312,7 +337,7 @@ fn chunks_fit_into_the_window() {
 /// What the finder says about each position is true.
 #[test]
 fn candidates_are_matches() {
-    let mut found = zeroed::<Found>().unwrap();
+    let (mut found, mut more) = (zeroed::<Found>().unwrap(), zeroed::<More>().unwrap());
     let rounds = if cfg!(miri) { 1 } else { 60 };
     for seed in 0..rounds {
         let mut r = Random::new(seed);
@@ -325,10 +350,10 @@ fn candidates_are_matches() {
                 }
                 let input = segment.input;
                 let chunk = Chunk::new(from, segment.base + from, input.len() - from);
-                found.chunk(cpu, &effort[from % 3], input, &chunk, 0);
+                found.chunk(cpu, more_for(effort, &mut more), &effort[from % 3], input, &chunk, 0);
                 for i in 0..chunk.end() {
                     let at = chunk.from + i;
-                    let (offset, bytes, front) = (found.offset[i], found.len[i], found.front[i]);
+                    let (offset, bytes, front) = (found.offset[i], found.bytes[0][i], found.bytes[1][i]);
                     // What is behind the end is cut off later.
                     let same = |k: isize| {
                         let k = at as isize + k;
@@ -350,7 +375,7 @@ fn candidates_are_matches() {
 /// Every step that the path takes, from any position, is a match.
 #[test]
 fn steps_are_matches() {
-    let mut middle = zeroed::<Middle>().unwrap();
+    let (mut middle, mut more) = (zeroed::<Middle>().unwrap(), zeroed::<More>().unwrap());
     let rounds = if cfg!(miri) { 1 } else { 20 };
     for seed in 0..rounds {
         let mut r = Random::new(seed);
@@ -365,7 +390,7 @@ fn steps_are_matches() {
                 let input = segment.input;
                 let chunk = Chunk::new(from, segment.base + from, input.len() - from);
                 middle.chunk = chunk;
-                middle.found.chunk(cpu, &effort[from % 3], input, &chunk, 0);
+                middle.found.chunk(cpu, more_for(effort, &mut more), &effort[from % 3], input, &chunk, 0);
                 middle.prices = *some_prices(&mut r);
                 long::find(cpu, &mut middle, input.len() - from);
                 price::price(cpu, &mut middle);
@@ -388,7 +413,7 @@ fn steps_are_matches() {
 /// cheapest one.
 #[test]
 fn passes_find_the_cheapest_way() {
-    let (mut work, mut memory) = (Passes::new().unwrap(), Parts::new());
+    let (mut work, mut memory) = (Heap::<Passes>::new().unwrap(), Parts::new());
     let (mut all, mut missing, mut wrong) = (0, 0, 0);
     for seed in 0..if cfg!(miri) { 1 } else { 60 } {
         let mut r = Random::new(seed);
@@ -413,44 +438,65 @@ fn passes_find_the_cheapest_way() {
             work.spoil(&mut |bytes| bytes.fill(junk as u8));
             let mut writer = BitWriter::new(&mut out);
             passes(cpu, &mut work, &mut Stream::new(&input, &mut writer, &mut memory)).unwrap();
-            // The nearest match of each length, or 0 for those that go on behind the end, too. If two strings have the same hash value, it
-            // isn't one.
-            let mut near = vec![[0; 17]; len];
-            let wrong_before = wrong;
+            let Passes { rows, prices, costs: found_costs, .. } = &mut *work;
+            // It makes what it knows about each part when it needs it, so this does that again.
+            let mut known = vec![[0; 17]; len];
+            for (part, known) in known.chunks_mut(rows::PART).enumerate() {
+                let start = part * rows::PART;
+                rows::fill_in(cpu, rows, &input, 0, start, 0);
+                for (i, known) in known.iter_mut().enumerate() {
+                    known[MIN_MATCH..]
+                        .iter_mut()
+                        .zip(&rows.parts[0].near)
+                        .for_each(|(known, near)| *known = near[i] as usize + 1);
+                }
+            }
+            // If two strings have the same hash value, the nearest match of a length isn't one.
             for n in MIN_MATCH..=16 {
                 let mut last = std::collections::HashMap::new();
                 for at in 0..len {
                     let by = last.insert(&bytes[at..at + n], at).map_or(0, |before| at - before);
-                    let found = work.rows.near[n - 1][WINDOW_SIZE + at] as usize + 1;
+                    let found = known[at][n];
                     let found = if found > at { 0 } else { found };
                     let is_match = bytes[at - found..][..n] == bytes[at..][..n];
                     all += 1;
                     missing += (is_match && found != by) as usize;
                     wrong += !is_match as usize;
-                    near[at][n] = if at + n > len { 0 } else { found };
                 }
             }
             if len > 4096 {
                 return;
             }
-            // Longer matches make it cheaper, so then this is only the most that it can cost.
-            let price = |symbol: usize| work.prices[symbol] as i32;
-            let mut costs = vec![0; len + 1];
-            let mut any_long = false;
-            #[allow(clippy::needless_range_loop)]
+            let price = |symbol: usize| prices[symbol] as usize;
+            let length = |n: usize| price(LENGTHS + length_slot(n - MIN_MATCH).0);
+            let (mut costs, mut cut) = (vec![0; len + 1], usize::MAX);
             for at in (0..len).rev() {
-                costs[at] = costs[at + 1] + price(input[at] as usize);
+                let mut cost = costs[at + 1] + price(input[at] as usize);
                 for n in MIN_MATCH..=16 {
-                    if near[at][n] != 0 {
-                        let symbols = price(LENGTHS + length_slot(n - 3).0)
-                            + price(OFFSETS + offset_symbol(near[at][n] as u32 - 1));
-                        costs[at] = costs[at].min(costs[at + n] + symbols);
+                    // The finder takes each of these for a match. One that goes on behind the end costs too much.
+                    let by = known[at][n];
+                    if at + n <= len && by <= WINDOW_SIZE {
+                        let offset = price(OFFSETS + offset_symbol(by as u32 - 1));
+                        cost = cost.min(costs[at + n] + length(n) + offset);
                     }
                 }
-                any_long |= work.rows.long[at] > 16;
-                let cost = (work.costs[at].wrapping_sub(work.costs[len]) as i16 >> 4) as i32;
-                let fine = cost == costs[at] || any_long && cost < costs[at] || wrong > wrong_before;
-                assert!(fine, "{cost} instead of {} at {at} of {len}, seed {seed}", costs[at]);
+                // A longer match can also end earlier, but only at one place: the one after 17 bytes takes the place of the last one if it isn't
+                // worse, or if that is too far away. Costs are numbers with 12 bits here, which begin 255 below that of the end of these rows,
+                // so a place that costs even less looks expensive.
+                let (longest, by) = (rows.hash[at] as u16 as usize, rows.hash[at] >> 16);
+                if longest > 16 {
+                    let base = costs[len.min(at / ROWS * ROWS + ROWS)].wrapping_sub(255);
+                    let with = |n: usize| costs[at + n].wrapping_sub(base) % 4096 + length(n);
+                    if cut - at > longest || with(17) <= with(cut - at) {
+                        cut = at + 17;
+                    }
+                    let least = with(cut - at).min(with(longest)) + price(OFFSETS + offset_symbol(by));
+                    cost = cost.min(least.wrapping_add(base));
+                }
+                costs[at] = cost;
+                // The numbers of the finder go around, and have 4 bits for the step.
+                let found = found_costs[at].wrapping_sub(found_costs[len]) >> 4;
+                assert!(found as usize == cost % 4096, "{found} instead of {cost} at {at} of {len}, seed {seed}");
             }
         });
     }
@@ -462,7 +508,7 @@ fn passes_find_the_cheapest_way() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn passes_with_loops() {
-    let (mut work, mut memory) = (Passes::new().unwrap(), Parts::new());
+    let (mut work, mut memory) = (Heap::<Passes>::new().unwrap(), Parts::new());
     for seed in 0..6 {
         let mut r = Random::new(seed);
         let len = 300_000 + r.below(100_000);
@@ -496,7 +542,7 @@ fn operations<S: Simd>(cpu: S, r: &mut Random) -> Vec<u8> {
     };
     let (a, b, mask, small) = (list(0), list(1), list(2), list(3));
     let mut to = [0; CHUNK + 64];
-    let functions: [Two<S>; 18] = [
+    let functions: [Two<S>; 19] = [
         |cpu, a, _| cpu.look_up_16(cpu.table(b"What's in a name"), cpu.and(a, cpu.all(15))),
         |cpu, a, _| cpu.look_up_small(b"What's in a name", cpu.and(a, cpu.all(15))),
         |cpu, a, b| cpu.and(a, b),
@@ -512,9 +558,10 @@ fn operations<S: Simd>(cpu: S, r: &mut Random) -> Vec<u8> {
         |cpu, a, b| cpu.above(a, b),
         |cpu, a, b| cpu.equal(a, b),
         |cpu, a, _| cpu.negative(a),
+        |cpu, a, b| cpu.choose_unless(cpu.negative(b), a, b, a),
         |cpu, a, _| cpu.low_ones(a),
         |cpu, a, _| cpu.times_32(cpu.and(a, cpu.all(7))),
-        |cpu, a, _| cpu.top_3(a),
+        |cpu, a, _| cpu.top_3(a, cpu.all(31)),
     ];
     for f in functions {
         for at in (0..256).step_by(S::N) {
@@ -562,7 +609,7 @@ fn operations<S: Simd>(cpu: S, r: &mut Random) -> Vec<u8> {
     let offsets: [u16; CHUNK + 64] = core::array::from_fn(|i| (numbers[i] % 32768) >> (i % 16));
     let fours: Fours = core::array::from_fn(|i| (numbers[i] as u64) << 48 | (others[i] as u64) << 21 | a[i] as u64);
     for at in (0..256).step_by(S::N) {
-        cpu.store(&mut to, at, cpu.symbols(cpu.load_16(&offsets, at)));
+        cpu.store(&mut to, at, cpu.symbols(cpu.load_16(&offsets, at), cpu.numbers_for_symbols()));
         let [low, high] = cpu.packed(cpu.load_16(&numbers, at));
         cpu.store(&mut to, at + 256, cpu.in_order(low));
         cpu.store(&mut to, at + 512, cpu.in_order(high));
@@ -635,14 +682,13 @@ fn operations<S: Simd>(cpu: S, r: &mut Random) -> Vec<u8> {
         out.push((0..LANES / S::N).map(|part| cpu.largest(cpu.row(row, part))).max().unwrap());
     }
     // Rows and columns
-    let [mut rows, mut back] = [[[[[0; 16]; 16]; 16]; LANES / 16]; 2];
-    let chunk = Chunk::new(0, 0, CHUNK);
-    path::turn(cpu.into(), chunk.size, path::turned(&a), &mut rows);
-    path::turn(cpu.into(), chunk.size, &rows, &mut back);
-    assert!(&back == path::turned(&a));
+    let mut rows = a;
+    path::turn(cpu.into(), CHUNK, path::turned_mut(&mut rows));
     for i in 0..CHUNK {
-        assert_eq!(rows[i / 4096][i % 16][i / 16 % 16][i / 256 % 16], a[i]);
+        assert_eq!(path::turned_mut(&mut rows)[i / 4096][i % 16][i / 16 % 16][i / 256 % 16], a[i]);
     }
+    path::turn(cpu.into(), CHUNK, path::turned_mut(&mut rows));
+    assert!(rows == a);
     out
 }
 

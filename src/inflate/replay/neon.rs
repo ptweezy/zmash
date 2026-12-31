@@ -108,8 +108,12 @@ fn bytes(v: uint16x8_t) -> u64 {
 /// for all of them, and then write.
 #[target_feature(enable = "neon")]
 #[inline]
-fn prepare<const FORM: usize>([e, c, x]: [&[u32; G]; 3], copied: uint16x8_t, mut between: impl FnMut(usize)) -> Group {
-    let load = |v: &[u32; 8]| {
+fn prepare<const FORM: usize>(
+    [e, c, x]: [&[Number; G]; 3],
+    copied: uint16x8_t,
+    mut between: impl FnMut(usize),
+) -> Group {
+    let load = |v: &[Number; 8]| {
         let v = v.as_chunks::<4>().0;
         (load128_32(&v[0]), load128_32(&v[1]))
     };
@@ -368,7 +372,8 @@ fn look_ahead(
 }
 
 /// The same, but the output of a group is written while the next one is looked at: an instruction here and there. Only copies of 64 bytes
-/// come right behind that.
+/// come right behind that. (With fewer kinds of copies, some data takes up to a quarter more time on a Neoverse N2: that CPU has to wait when
+/// it reads what was written just before, and larger copies than necessary make that more likely.)
 #[target_feature(enable = "neon")]
 fn interleave(
     t: &Large,

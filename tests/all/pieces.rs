@@ -338,6 +338,17 @@ fn nothing_of_other_streams() {
                     let p = [a.ok()?, b.ok()?];
                     (p.iter().all(|p| p.status != Status::Done) && !r.one_in(100)).then_some(p)
                 };
+                // Sometimes, one of them is new, or had a very short stream last, and the other one didn't.
+                let kind = r.below(4);
+                if is_same && kind < 2 {
+                    let d = &mut both[r.below(2)];
+                    if kind == 0 {
+                        *d = new().unwrap();
+                    } else {
+                        d.reset(Format::Raw, None);
+                        assert_eq!(d.decompress(&[3, 0], &mut []).unwrap().status, Status::Done);
+                    }
+                }
                 both.iter_mut().for_each(|d| d.reset(Format::Raw, None));
                 let (mut at, size) = ([0; 2], streams[0].bytes.len());
                 loop {
@@ -377,6 +388,27 @@ fn nothing_of_other_streams() {
                 assert!(outputs[0] == outputs[1], "bytes of another stream behind the output");
                 assert!(outputs[0].starts_with(&plain));
             }
+        }
+        // At the end of a large buffer, there can also be what the decoder's lanes have found (`LARGE` in src/inflate/lanes.rs). One of the
+        // decompressors may already have other memory for that, from an output between these sizes.
+        if !small() {
+            let (before, n) = (twins(r, 6000), r.range(500_000, 1_100_000));
+            let plain = data::make(r, 3, n);
+            let stream = zmash::Compressor::new(1).unwrap().compress_to_vec(Format::Raw, &plain);
+            let mut both = [(); 2].map(|()| Decompressor::new());
+            if r.one_in(2) {
+                let between = zmash::Compressor::new(1).unwrap().compress_to_vec(Format::Raw, &plain[..100_000]);
+                assert!(both[0].decompress(Format::Raw, &between, &mut vec![0; 100_000]).is_ok());
+            }
+            let outputs = [0, 1].map(|i| {
+                let mut out = vec![0; 1_100_000];
+                assert!(both[i].decompress(Format::Raw, &before[i].bytes, &mut out[..before[i].out.len()]).is_ok());
+                out.fill(0);
+                assert_eq!(both[i].decompress(Format::Raw, &stream, &mut out).unwrap().written, n);
+                out
+            });
+            assert!(outputs[0] == outputs[1], "bytes of another stream behind a large output");
+            assert!(outputs[0].starts_with(&plain));
         }
         subject::limit_features(!0);
     });

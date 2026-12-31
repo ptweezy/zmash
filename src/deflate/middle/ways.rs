@@ -2,10 +2,9 @@
 //!
 //! It goes from the last position to the first one. What each length of a match costs there is compared in one register, or in two.
 use super::passes::Passes;
-use super::rows::{COLUMNS, FRONT, LONGEST, REGION};
+use super::rows::{FRONT, LONGEST, PART, PARTS, Part, REGION, Rows};
 use super::simd::*;
 use super::*;
-use crate::cpu::hidden;
 use crate::deflate::counts::lengths;
 use crate::deflate::table::Table;
 use crate::deflate::tables::length_slot;
@@ -21,52 +20,56 @@ pub(super) const PLACES: usize = 2 * REGION;
 /// and so on. After the shortest one come those that are longer, and literals.
 const LONG: u16 = LONGEST as u16 - 2;
 pub(super) const LITERAL: u16 = LONG + 1;
+/// The cost of the end of a region. Only differences count, and memory with the same number in all bytes takes the least code.
+pub(super) const NOTHING: u16 = 0x101 * LITERAL;
 /// More than all that a way costs from the last few positions of a region on
-pub(super) const FAR: u16 = 0x7f7f;
+pub(super) const FAR: u16 = NOTHING + 0x8080;
 /// In registers, costs are compared to those at the end of a part, which get this one. Those of the next 17 positions can be 15 bits less
 /// for each, and those of the 256 in front of it so much more. Then they still have 16 bits. If a long match ends farther behind and
 /// saves more than that, its cost goes around and it isn't taken. That only happens if the positions behind its start don't know it.
 const BASE: u16 = 17 * 15 << 4 | LITERAL;
 
 /// What no length costs in addition: 1024 bits, which is more than all literals together that such a match could stand for
-const NEVER: [u16; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 << 14, 1 << 14];
+const NEVER: u16 = 1 << 14;
 
 simd! {
-    /// Finds the best step from each position of a part, if those behind it are known.
-    pub(super) fn find(cpu, work: &mut Passes, from: usize, to: usize) {
-        let Passes { steps, costs, prices, rows, .. } = work;
+    /// Finds the best step from each of up to [`ROWS`] positions. The ways behind them are known, and `part` is the number of the one that
+    /// has the matches of these positions. `cut` is where the best long match ends that may also end earlier. Returns the one for the
+    /// positions in front of these.
+    pub(super) fn find(cpu, work: &mut Passes, from: usize, to: usize, cut: usize, part: usize) -> usize {
+        let Passes { steps, costs, prices, rows: Rows { bytes, parts, hash: longest, .. }, .. } = work;
+        let Part { symbols, .. } = &parts[part.min(PARTS - 1)];
         let offsets = prices[OFFSETS..].first_chunk().unwrap();
-        // Longer matches have smaller numbers, so they win if the cost is the same. The last two places belong to no length, and get a
-        // price that never wins.
-        let mut lens = cpu.prices(prices[SYMBOLS - 2..].first_chunk().unwrap(), &[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0, 1]);
-        for (half, x) in lens.iter_mut().enumerate() {
-            *x = cpu.sub_16(cpu.sub_16(*x, cpu.all_16(2 + 8 * half as u16)), cpu.numbers());
-            *x = cpu.add_16(*x, cpu.row_16(&NEVER, half));
-        }
-        // No position is so near to the first place that a match could end there.
-        let (mut base, mut next, mut behind, mut rest, mut cut) = (0, 0, 0, [cpu.all(0); 2], usize::MAX);
-        for i in (from..to.min(REGION)).rev() {
-            let i = hidden(i) % REGION;
-            if i % ROWS == ROWS - 1 || i + 1 == to {
-                let near: &[u16; 18] = costs[i + 1..].first_chunk().unwrap();
-                base = near[0].wrapping_sub(BASE);
-                [next, behind] = [near[0], near[1]].map(|cost| cost.wrapping_sub(base) as u32);
-                for (half, x) in rest.iter_mut().enumerate() {
-                    *x = cpu.sub_16(cpu.row_16(near[2..].first_chunk().unwrap(), half), cpu.all_16(base));
-                }
-            }
-            let symbols = rows.symbols_at(i);
+        // Longer matches have smaller numbers, so they win if the cost is the same. The rows have no matches of the last two lengths.
+        let lens: [u16; 16] = core::array::from_fn(|i| {
+            let never = if i < LONGEST - 2 { 0 } else { NEVER };
+            (prices[SYMBOLS + i] as u16 * 16 + never).wrapping_sub(2 + i as u16)
+        });
+        let lens = [0, 1].map(|half| cpu.row_16(&lens, half));
+        // After the symbols of each position, those of 16 others come before those of the next one.
+        let (mut cut, mut row) = (cut, (to as u8).wrapping_sub(1).rotate_left(4));
+        let symbols: &[[u8; 16]; ROWS] = symbols[from / ROWS % (PART / ROWS)].as_flattened().first_chunk().unwrap();
+        let last: &[u16; 18] = costs[to % PLACES..].first_chunk().unwrap();
+        let base = last[0].wrapping_sub(BASE);
+        let [mut next, mut behind] = [last[0], last[1]].map(|cost| cost.wrapping_sub(base) as u32);
+        let mut rest = [0, 1].map(|half| cpu.sub_16(cpu.row_16(last[2..].first_chunk().unwrap(), half), cpu.all_16(base)));
+        for i in (from..to).rev() {
+            no_unrolling();
+            let i = i % REGION;
+            let symbols = &symbols[row as usize];
+            let (new, less) = row.overflowing_sub(16);
+            row = new.wrapping_sub(less as u8);
             let mut all = cpu.prices(offsets, symbols);
             for ((x, &len), &rest) in all.iter_mut().zip(&lens).zip(&rest) {
                 *x = cpu.plus_16(cpu.add_16(*x, len), rest);
             }
-            let mut cost = (next + prices[rows.bytes[FRONT + i] as usize] as u32 * 16).min(cpu.least_16(all) as u32);
-            let (most, mut best) = (rows.long[i] as usize, 0);
+            let mut cost = (next + prices[bytes[FRONT + i] as usize] as u32 * 16).min(cpu.least_16(all) as u32);
+            let (most, mut best) = (longest[i] as u16 as usize, 0);
             if most > LONGEST {
-                // It may also end earlier. Of all these places, only one is kept: another one when it comes into reach, if it's better than
-                // the last one then. As far as the nearest match goes, that's the cheapest.
+                let by = longest[i] >> 16;
+                // It may also end earlier. Of all these places, only one is kept: another one when it comes into reach, if it's better
+                // than the last one then. As far as the nearest match goes, that's the cheapest.
                 let mut least = 1 << 20;
-
                 for (k, end) in [cut, i + LONGEST + 1, i + most].into_iter().enumerate() {
                     no_unrolling();
                     let len = end.wrapping_sub(i);
@@ -79,7 +82,7 @@ simd! {
                         cut = best;
                     }
                 }
-                cost = cost.min(least + offsets[symbols[COLUMNS - 1] as usize % 32] as u32 * 16 - (LITERAL - LONG) as u32);
+                cost = cost.min(least + offsets[offset_symbol(by) % 32] as u32 * 16 - (LITERAL - LONG) as u32);
             }
             let step = LONGEST - cost as usize % 16;
             steps[i % GROUP] = if step == 2 { best.wrapping_sub(i) } else { step } as u16;
@@ -87,6 +90,7 @@ simd! {
             (behind, next) = (next, cost | LITERAL as u32);
             costs[i] = (next as u16).wrapping_add(base);
         }
+        cut
     }
 }
 

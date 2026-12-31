@@ -7,39 +7,10 @@
 //! bytes, and longer inputs begin with several sums that move on side by side. With AVX2, one pair moves onto the next
 //! instead, because the bytes at the front have two vectors, too. The keys for all vector sizes come from the same table. The
 //! last vector goes onto its own last eight bytes in the same way, which leaves 96 bits for Barrett's reduction.
-use super::keys::{self, MU, P};
+use super::keys::tables;
 use crate::common::{load32, load64, no_unrolling};
-use crate::mem::{COUNTDOWN, fetch_ahead, last512, load128, load256, load512, store128, table};
+use crate::mem::{fetch_ahead, last512, load128, load256, load512, store128};
 use core::arch::x86_64::*;
-
-/// The last 64 bytes of these, which each input needs, are one cache line.
-#[repr(C, align(64))]
-struct Keys {
-    /// For `barrett`
-    ends: [u64; 2],
-    /// x^(8 r + 31) mod P for r from -8 to 64: the entries `r + 8` and `r` are the keys that move 16 bytes by `r`.
-    near: [u32; 73],
-    /// x^(64 j + 31) mod P for j from 32 down to 0. The words for j and j - 1 are the keys that move 16 bytes by 8 j.
-    far: [u64; 33],
-}
-static KEYS: Keys = {
-    let mut k = Keys { ends: [MU, P], far: [0; 33], near: [0; 73] };
-    let mut j = 0;
-    while j <= 32 {
-        k.far[32 - j] = keys::xpow(64 * j as i64 + 31) as u64;
-        j += 1;
-    }
-    let mut i = 0;
-    while i <= 72 {
-        k.near[i] = keys::xpow(8 * i as i64 - 33);
-        i += 1;
-    }
-    k
-};
-#[inline(always)]
-fn keys() -> &'static Keys {
-    table(&KEYS)
-}
 
 /// The first `SIZE` bytes, how many of them go in front of whole vectors of that size, from 1 to `SIZE`, and these vectors
 type Split<'a, const SIZE: usize> = (&'a [u8; SIZE], usize, &'a [[u8; SIZE]]);
@@ -49,11 +20,16 @@ fn split<const SIZE: usize>(data: &[u8]) -> Option<Split<'_, SIZE>> {
     let (head, vectors) = data.get(1..)?.as_rchunks::<SIZE>();
     Some((data.first_chunk::<SIZE>()?, head.len() + 1, vectors))
 }
+/// For `_mm_sign_epi8`: with these, the first `r` bytes of a vector stay, and the others become zeros.
+#[inline(always)]
+fn only<const SIZE: usize>(r: usize) -> &'static [u8; SIZE] {
+    tables().countdown[64 - r..].first_chunk().unwrap()
+}
 
 /// The keys that move all chunks of a vector by `n` vectors, up to 256 bytes
 #[inline(always)]
 fn by<const SIZE: usize>(n: usize) -> &'static [u64; 2] {
-    keys().far[(256 - SIZE * n) / 8..].first_chunk::<2>().unwrap()
+    tables().far[(256 - SIZE * n) / 8..].first_chunk::<2>().unwrap()
 }
 
 /// The CRC from 96 bits that stand for the whole message: the 64 that are left of the last 16 bytes when the
@@ -61,7 +37,7 @@ fn by<const SIZE: usize>(n: usize) -> &'static [u64; 2] {
 #[target_feature(enable = "pclmulqdq,sse4.1")]
 #[inline(never)]
 fn barrett(x: __m128i) -> u32 {
-    let k = load128(&keys().ends);
+    let k = load128(&tables().ends);
     let t = _mm_clmulepi64_si128::<0x00>(x, k);
     let t = _mm_clmulepi64_si128::<0x10>(t, k);
     !_mm_extract_epi32::<2>(_mm_xor_si128(x, t)) as u32
@@ -72,7 +48,7 @@ fn barrett(x: __m128i) -> u32 {
 #[inline]
 fn last(x: __m128i) -> __m128i {
     _mm_xor_si128(
-        _mm_clmulepi64_si128::<0x00>(x, load128(keys().far.last_chunk::<2>().unwrap())),
+        _mm_clmulepi64_si128::<0x00>(x, load128(tables().far.last_chunk::<2>().unwrap())),
         _mm_srli_si128::<8>(x),
     )
 }
@@ -88,7 +64,7 @@ fn short(crc: u32, data: &[u8]) -> u32 {
         let x = (load64(data, 0) ^ s) << (128 - 8 * n);
         let y = load64(data, n - 8) ^ s >> 1 >> (8 * n - 65);
         let x =
-            _mm_clmulepi64_si128::<0x00>(_mm_cvtsi64_si128(x as i64), load128(keys().far.last_chunk::<2>().unwrap()));
+            _mm_clmulepi64_si128::<0x00>(_mm_cvtsi64_si128(x as i64), load128(tables().far.last_chunk::<2>().unwrap()));
         return barrett(_mm_xor_si128(x, _mm_cvtsi64_si128(y as i64)));
     }
     if n < 4 {
@@ -112,7 +88,7 @@ fn fold(x: __m128i, k: __m128i, next: __m128i) -> __m128i {
 fn onto_last(mut x: __m128i, chunks: &[[u8; 16]]) -> __m128i {
     // The remainder is their number, but this way the compiler knows that there are enough keys.
     let n = chunks.len() % 16;
-    let keys = &keys().far.as_chunks::<2>().0[16 - n..];
+    let keys = &tables().far.as_chunks::<2>().0[16 - n..];
     if let (Some((last, others)), Some((k, keys))) = (chunks[..n].split_last(), keys.split_first()) {
         x = fold(x, load128(k), load128(last));
         for (c, k) in others.iter().zip(keys) {
@@ -131,9 +107,9 @@ pub(super) fn crc_sse(crc: u32, data: &[u8]) -> u32 {
     }
     let Some((first, r, chunks)) = split::<16>(data) else { return crc };
     let Some((next, mut chunks)) = chunks.split_first() else { return crc };
-    let x = _mm_sign_epi8(load128(first), load128(table(&COUNTDOWN).0[64 - r..].first_chunk::<16>().unwrap()));
+    let x = _mm_sign_epi8(load128(first), load128(only::<16>(r)));
     let x = _mm_xor_si128(x, _mm_cvtsi32_si128(!crc as i32));
-    let k = |r: usize| _mm_cvtsi32_si128(keys().near[r] as i32);
+    let k = |r: usize| _mm_cvtsi32_si128(tables().near[r] as i32);
     let x = _mm_xor_si128(_mm_clmulepi64_si128::<0x00>(x, k(r + 8)), _mm_clmulepi64_si128::<0x01>(x, k(r)));
     let mut x = _mm_xor_si128(x, load128(next));
     if chunks.len() > 15
@@ -175,20 +151,12 @@ fn fold256(x: __m256i, k: __m256i, next: __m256i) -> __m256i {
     )
 }
 
-/// The CRC from the last 32 bytes
-#[target_feature(enable = "avx2,vpclmulqdq,pclmulqdq,sse4.1")]
-#[inline]
-fn last256(x: __m256i) -> u32 {
-    let x = fold256(x, load256(keys().far.last_chunk::<4>().unwrap()), _mm256_setzero_si256());
-    barrett(_mm_xor_si128(_mm256_castsi256_si128(x), _mm256_extracti128_si256::<1>(x)))
-}
-
 simd_fn! { Vpclmul = "avx2,vpclmulqdq,pclmulqdq,sse4.1,bmi1,bmi2,lzcnt,popcnt";
 /// Continues a CRC with more than 32 bytes. Up to 32 of them, or 64 if there are more than that, go onto the ones after them,
 /// so that whole blocks are left.
 pub(super) fn crc_avx2(crc: u32, data: &[u8]) -> u32 {
     let half = |b: &[u8], i: usize| load256(&b.as_chunks::<32>().0[i]);
-    let k = |r: usize| _mm256_srli_epi64::<32>(_mm256_set1_epi32(keys().near[r] as i32));
+    let k = |r: usize| _mm256_srli_epi64::<32>(_mm256_set1_epi32(tables().near[r] as i32));
     let start = |x, r, next| {
         let x = _mm256_xor_si256(
             _mm256_clmulepi64_epi128::<0x00>(x, k(r + 8)),
@@ -203,7 +171,7 @@ pub(super) fn crc_avx2(crc: u32, data: &[u8]) -> u32 {
         && let Some((next, mut blocks)) = blocks.split_first()
     {
         let r = head.len() + 1;
-        let w = table(&COUNTDOWN).0[64 - r..].first_chunk::<64>().unwrap();
+        let w = only::<64>(r);
         x = start(_mm256_xor_si256(x, _mm256_sign_epi8(half(first, 0), half(w, 0))), r, half(next, 0));
         let mut y = start(_mm256_sign_epi8(half(first, 1), half(w, 1)), r, half(next, 1));
         let by = |n| _mm256_broadcastsi128_si256(load128(by::<32>(n)));
@@ -236,10 +204,11 @@ pub(super) fn crc_avx2(crc: u32, data: &[u8]) -> u32 {
     } else {
         core::hint::cold_path();
         let r = (data.len() - 1) % 32 + 1;
-        let w = table(&COUNTDOWN).0[64 - r..].first_chunk::<32>().unwrap();
-        x = start(_mm256_xor_si256(x, _mm256_sign_epi8(load256(first), load256(w))), r, load256(last));
+        x = start(_mm256_xor_si256(x, _mm256_sign_epi8(load256(first), load256(only::<32>(r)))), r, load256(last));
     }
-    last256(x)
+    // The same for the halves of the last vector, up to its own end
+    let x = fold256(x, load256(tables().far.last_chunk::<4>().unwrap()), _mm256_setzero_si256());
+    barrett(_mm_xor_si128(_mm256_castsi256_si128(x), _mm256_extracti128_si256::<1>(x)))
 } }
 
 /// `fold` for each quarter of a 64-byte vector
@@ -257,7 +226,7 @@ fn fold512(x: __m512i, k: __m512i, next: __m512i) -> __m512i {
 #[target_feature(enable = "avx512f,avx2,vpclmulqdq,pclmulqdq,sse4.1")]
 #[inline]
 fn last512_crc(x: __m512i, state: __m128i) -> u32 {
-    let k = load512(keys().far.last_chunk::<8>().unwrap());
+    let k = load512(tables().far.last_chunk::<8>().unwrap());
     let x = _mm512_xor_si512(_mm512_clmulepi64_epi128::<0x00>(x, k), _mm512_clmulepi64_epi128::<0x11>(x, k));
     let x = _mm256_xor_si256(_mm512_castsi512_si256(x), _mm512_extracti64x4_epi64::<1>(x));
     barrett(_mm_xor_si128(state, _mm_xor_si128(_mm256_castsi256_si128(x), _mm256_extracti128_si256::<1>(x))))
@@ -267,7 +236,7 @@ fn last512_crc(x: __m512i, state: __m128i) -> u32 {
 #[target_feature(enable = "pclmulqdq,sse4.1")]
 #[inline]
 fn over(crc: u32, r: usize) -> __m128i {
-    _mm_clmulepi64_si128::<0x00>(_mm_cvtsi32_si128(!crc as i32), _mm_cvtsi32_si128(keys().near[r] as i32))
+    _mm_clmulepi64_si128::<0x00>(_mm_cvtsi32_si128(!crc as i32), _mm_cvtsi32_si128(tables().near[r] as i32))
 }
 
 simd_fn! { Avx512 = "avx512f,avx512bw,avx512dq,avx512vl,avx512vbmi,avx512vbmi2,avx512vnni,avx2,vpclmulqdq,pclmulqdq,sse4.1,bmi1,bmi2,lzcnt,popcnt";
@@ -292,7 +261,7 @@ fn long(crc: u32, data: &[u8]) -> u32 {
     let mut x = last512(first);
     let mut state = over(crc, first.len());
     let mut vectors = rest.as_chunks::<64>().0;
-    if let Some(k) = keys().far.as_chunks::<8>().0.get(4usize.wrapping_sub(vectors.len())) {
+    if let Some(k) = tables().far.as_chunks::<8>().0.get(4usize.wrapping_sub(vectors.len())) {
         state = _mm_clmulepi64_si128::<0x00>(state, _mm_cvtsi64_si128(k[0] as i64));
     } else {
         x = _mm512_xor_si512(x, _mm512_inserti64x2::<3>(_mm512_setzero_si512(), _mm_slli_si128::<8>(state)));
@@ -319,7 +288,7 @@ fn long(crc: u32, data: &[u8]) -> u32 {
     // is their number, but this way the compiler knows that there are enough keys.
     let n = vectors.len() % 4;
     let mut sum = _mm512_setzero_si512();
-    for (v, k) in vectors[..n].iter().zip(&keys().far.as_chunks::<8>().0[4 - n..]) {
+    for (v, k) in vectors[..n].iter().zip(&tables().far.as_chunks::<8>().0[4 - n..]) {
         sum = fold512(x, key(k.first_chunk().unwrap()), sum);
         x = load512(v);
         no_unrolling();

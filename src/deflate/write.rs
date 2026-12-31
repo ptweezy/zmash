@@ -15,47 +15,12 @@ pub(crate) fn write(table: &Table, words: &[[u8; 4]], input: &[u8], out: &mut Bi
 
 /// Appends the tokens behind a head, and then some literals.
 #[inline(never)]
-pub(crate) fn write_one(table: &Table, mut part: Part, out: &mut BitWriter) {
+pub(crate) fn write_one(table: &Table, part: Part, out: &mut BitWriter) {
     #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     if let Some(cpu) = crate::cpu::Avx2::of(crate::cpu::Features::so_far()) {
         return write_avx2(cpu, table, &part, out);
     }
-    if cfg!(any(target_arch = "x86_64", target_arch = "x86")) {
-        // One token after the other: x86 CPUs without AVX2 are rare, and this takes much less code.
-        write_each(table, &part.0[HEAD..], out);
-        while let Some((group, rest)) = part.1.split_first_chunk::<GROUP>() {
-            no_unrolling();
-            part.1 = rest;
-            let (word, bits) = join(group.map(|byte| table[byte as usize]));
-            out.append(word & !63 | bits & 63);
-        }
-    } else {
-        write_part(table, &part, out);
-    }
-}
-
-/// Appends some tokens one after the other.
-#[cold]
-#[inline(never)]
-fn write_each(table: &Table, mut tokens: &[[u8; 4]], out: &mut BitWriter) {
-    loop {
-        if let Some(mut tail) = out.tail() {
-            while let Some((token, rest)) = tokens.split_first() {
-                no_unrolling();
-                let entry = whole_entry(table, *token);
-                if !tail.append((entry, entry)) {
-                    break;
-                }
-                tokens = rest;
-            }
-            let state = tail.state();
-            out.set(state);
-        }
-        // The output begins or ends here.
-        let Some((token, rest)) = tokens.split_first() else { break };
-        out.append(whole_entry(table, *token));
-        tokens = rest;
-    }
+    write_part(table, &part, out);
 }
 
 /// The words of a part, with the tokens behind its head, and the literals that follow them
@@ -64,10 +29,37 @@ type Part<'a> = (&'a [[u8; 4]], &'a [u8]);
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 simd_fn! { Avx2 = "avx2,bmi1,bmi2,lzcnt,popcnt";
 fn write_avx2(table: &Table, part: &Part, out: &mut BitWriter) { in_groups(table, part, out) }}
-// 64-bit ARM has enough registers for it within its caller, where it takes fewer bytes.
-#[cfg_attr(not(target_arch = "aarch64"), inline(never))]
 fn write_part(table: &Table, part: &Part, out: &mut BitWriter) {
-    in_groups(table, part, out);
+    if cfg!(not(any(target_arch = "x86_64", target_arch = "x86"))) {
+        return in_groups(table, part, out);
+    }
+    // One token at a time, and then 4 literals: x86 CPUs without AVX2 are rare, and this takes much less code.
+    let (mut tokens, mut literals) = (&part.0[HEAD..], part.1);
+    loop {
+        let mut tail = out.tail();
+        let left = loop {
+            no_unrolling();
+            let all = if let Some((&token, rest)) = tokens.split_first() {
+                tokens = rest;
+                join([whole_entry(table, token)])
+            } else if let Some((group, rest)) = literals.split_first_chunk::<GROUP>() {
+                literals = rest;
+                join(group.map(|byte| table[byte as usize]))
+            } else {
+                break None;
+            };
+            if !tail.as_mut().is_some_and(|tail| tail.append(all)) {
+                break Some(all);
+            }
+        };
+        if let Some(tail) = tail {
+            let state = tail.state();
+            out.set(state);
+        }
+        // The output begins or ends here.
+        let Some((word, bits)) = left else { break };
+        out.append(word & !63 | bits & 63);
+    }
 }
 
 /// x86 CPUs also need some of the words in front of a group of tokens.

@@ -112,7 +112,8 @@ pub(super) fn trace(n: usize, rows: &mut Rows) {
 /// Adds the matches that were chosen to the list. Those that go on behind what was compared are followed until `to`, 32 bytes at
 /// a time. If some of them are in one that has been followed, then only the last one can go on behind that. Then each match starts
 /// where all before it have ended, if that is later, and is left out if fewer than 3 bytes remain.
-pub(super) fn collect(b: &Batch, to: usize, hits: &Hits, n: usize, rows: &Rows, found: &mut Found) {
+pub(super) fn collect(b: &Batch, to: usize, n: usize, rows: &Rows, found: &mut Found) {
+    let hits = hits(found);
     let mut chosen = Vec::new();
     for lane in 0..LANES {
         for i in (0..n).filter(|row| rows.taken[row / 8][lane] >> (row % 8) & 1 != 0).map(|row| lane * n + row) {

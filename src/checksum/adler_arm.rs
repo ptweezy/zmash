@@ -3,26 +3,17 @@
 //! Of n bytes x_0, x_1, ..., a gets the sum, and b gets n times the old a and the sum of (n - i) x_i. That's what the
 //! bytes weigh within their block, and the number of bytes after the block. Multiplications add up the first part. For
 //! the second one, the sum of all bytes so far goes into another sum before each block, as often as it has to count.
+use super::crc_arm::T;
 use super::plain::MOD;
 use crate::common::{load32, load64, no_unrolling};
-use crate::mem::{Fixed128, load128};
+use crate::mem::load128;
 use core::arch::aarch64::*;
 
-/// The weights 16 down to 1, then 32 to 17, 48 to 33, and 64 to 49
-static WEIGHTS: [Fixed128; 4] = {
-    let mut t = [const { Fixed128([0; 2]) }; 4];
-    let mut i = 0;
-    while i < 64 {
-        t[i / 16].0[1 - i / 8 % 2] |= (i as u64 + 1) << (56 - 8 * (i % 8));
-        i += 1;
-    }
-    t
-};
-
+/// The weights 16 down to 1
 #[target_feature(enable = "neon")]
 #[inline]
 fn weights() -> uint8x16_t {
-    vreinterpretq_u8_u64(WEIGHTS[0].load())
+    vreinterpretq_u8_u64(T.countdown[3].load())
 }
 
 /// Goes on from a and b with some blocks of N bytes, 128 KB at most: `s` has the sum of the bytes, `before` those before
@@ -54,11 +45,11 @@ fn join(a: u32, b: u32) -> u32 {
 #[inline(never)]
 fn long(mut a: u32, mut b: u32, blocks: &[[u8; 128]]) -> u32 {
     let (zero, ones) = (vdupq_n_u32(0), vdupq_n_u8(1));
-    // From the last 16 bytes of a block to the first ones. The first half is 64 more than the second one.
+    // The weights of a block, 128 down to 1. The first half is 64 more than the second one.
     let mut w = [vdupq_n_u8(64); 8];
-    for k in 0..4 {
-        w[k] = vreinterpretq_u8_u64(WEIGHTS[k].load());
-        w[k + 4] = vaddq_u8(w[k + 4], w[k]);
+    for (k, c) in T.countdown.iter().enumerate() {
+        w[k + 4] = vreinterpretq_u8_u64(c.load());
+        w[k] = vaddq_u8(w[k], w[k + 4]);
     }
     // With 1024 blocks, the sums stay below 2^32 in each lane: 32 · 255 · 1023 · 1024 / 2 < 2^32.
     for chunk in blocks.chunks(1024) {
@@ -67,7 +58,7 @@ fn long(mut a: u32, mut b: u32, blocks: &[[u8; 128]]) -> u32 {
             before = vaddq_u32(before, s);
             // No product waits for those of the same block, and only one addition waits for the block before.
             let mut t = zero;
-            for ((p, c), w) in p.iter_mut().zip(g.as_chunks::<16>().0).zip(w.iter().rev()) {
+            for ((p, c), w) in p.iter_mut().zip(g.as_chunks::<16>().0).zip(&w) {
                 let x = load128(c);
                 *p = vdotq_u32(*p, x, *w);
                 t = vdotq_u32(t, x, ones);

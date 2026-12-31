@@ -6,7 +6,7 @@
 //! that one has used up to 32, and this one needs 23 for its two lookups.
 use super::lanes::{LANES, PerLane, State};
 use super::step_bits::STEP_MAX;
-use super::store::{BATCH, PARTS, STRIDE, Store};
+use super::store::{BATCH, Number, PARTS, STRIDE, Store};
 use super::tables::*;
 use crate::common::{chunk, no_unrolling, part, part_mut};
 use crate::cpu::hidden;
@@ -82,8 +82,8 @@ fn run(t: &Tables, window: &Window, lanes: &mut State, store: &mut Store, n: u32
     let (mut p, first) = (some(&lanes.pos), some(&lanes.step));
     let mut b = p.map(load);
     // The lanes can share a bank, so their parts take turns.
-    let all = Cell::from_mut(&mut store.numbers[..]).as_slice_of_cells();
-    let out: [&[Cell<u32>; (PARTS - 1) * STRIDE + BATCH]; LANES] = from_fn(|k| chunk(all, first[k] as usize));
+    let all = Cell::from_mut(&mut store[..]).as_slice_of_cells();
+    let out: [&[Cell<Number>; (PARTS - 1) * STRIDE + BATCH]; LANES] = from_fn(|k| chunk(all, first[k] as usize));
     // Without copies of the code for each lane, everything would have to go through memory. (Those for more than there are disappear.)
     macro_rules! step {
         ($i:ident: $($k:literal)*) => {
@@ -93,9 +93,9 @@ fn run(t: &Tables, window: &Window, lanes: &mut State, store: &mut Store, n: u32
                 let word = load(p[k]);
                 let e = t.litlen[b[k] as usize & ((1 << LITLEN_BITS) - 1)];
                 let x = t.step_bits[(e & ROW) as usize | (b[k] >> (e & 63)) as u8 as usize];
-                out[k][$i].set(e);
-                out[k][STRIDE + $i].set(word as u32);
-                out[k][2 * STRIDE + $i].set(x);
+                out[k][$i].set(e.to_ne_bytes());
+                out[k][STRIDE + $i].set((word as u32).to_ne_bytes());
+                out[k][2 * STRIDE + $i].set(x.to_ne_bytes());
                 b[k] = word >> (x & 63);
                 p[k] += x & 0xff;
             })*
@@ -118,7 +118,7 @@ fn largest(lanes: &State) -> (u32, u32) {
     let (mut pos, mut most, mut left) = (0, 0, hidden((1u32 << LANES) - 1));
     while left != 0 {
         let k = left.trailing_zeros() as usize % 16;
-        (pos, most) = (pos.max(lanes.pos[k]), most.max(lanes.step[k].wrapping_sub(lanes.begin[k])));
+        (pos, most) = (pos.max(lanes.pos[k]), most.max(lanes.step[k].saturating_sub(lanes.begin[k])));
         left &= left - 1;
     }
     (pos, most)
@@ -138,8 +138,8 @@ lanes_fn! {
         run(t, steps.input, lanes, store, n);
         let stuck = lanes.step[..LANES].iter().rev().fold(0, |stuck, &step| {
             no_unrolling();
-            let x = part(&store.numbers, step.wrapping_sub(1) as usize + (PARTS - 1) * STRIDE);
-            stuck << 1 | (x & 0xff == 0) as u32
+            let x = *part(&store[..], step.wrapping_sub(1) as usize + (PARTS - 1) * STRIDE);
+            stuck << 1 | (u32::from_ne_bytes(x) & 0xff == 0) as u32
         });
         (n, stuck)
     }

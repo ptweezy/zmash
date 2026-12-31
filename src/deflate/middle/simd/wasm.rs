@@ -68,7 +68,7 @@ fn equal_16(x: V, y: V) -> V { u16x8_eq(x, y) }
 fn times_16(x: V, y: V) -> V { u16x8_mul(x, y) }
 fn shifted_16(x: V, by: u32) -> V { u16x8_shr(x, by) }
 fn times_32(x: V) -> V { u16x8_shl(x, 5) }
-fn top_3(x: V) -> V { u8x16_shr(x, 5) }
+fn top_3(x: V, _others: V) -> V { u8x16_shr(x, 5) }
 fn negative(x: V) -> V { i8x16_lt(x, u8x16_splat(0)) }
 fn if_small_16(x: V, by: V) -> V { v128_andnot(x, i16x8_shr(by, 15)) }
 fn behind(before: V, x: V) -> V {
@@ -87,7 +87,7 @@ fn packed(x: [V; 2]) -> [V; 2] {
 fn in_order(x: V) -> V { x }
 fn twice(x: V) -> [V; 2] { zipped(x, x) }
 fn low_ones(x: V) -> V { i8x16_popcnt(v128_andnot(x, u8x16_add(x, u8x16_splat(1)))) }
-fn symbols(offsets: [V; 2]) -> V {
+fn symbols(offsets: [V; 2], _numbers: [V; 3]) -> V {
     // As a float, twice the number plus 1 has the symbol in its highest bits: the exponent, and one bit of the mantissa.
     let [x, y] = offsets.map(|x| {
         let twice = [u32x4_extend_low_u16x8(x), u32x4_extend_high_u16x8(x)].map(|x| u32x4_add(u32x4_add(x, x), u32x4_splat(1)));

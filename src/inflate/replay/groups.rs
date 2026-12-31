@@ -6,7 +6,6 @@
 //! else. To know that in time, the versions look at each group before they write the output of the one before.
 use super::super::copy::{repeat, up_to_16};
 use super::*;
-use crate::cpu::hidden;
 
 /// Behind the output of whole groups, there has to be room for this many bytes: for the last ones of those that [`copy_rest`] writes for
 /// a match that begins at any 16-bit position. So it needs no checks.
@@ -71,6 +70,8 @@ features! {
         for k in 0..count {
             no_unrolling();
             let i = place(k) % G;
+            // (64-bit ARM would need an instruction for the address of each part of the list, long before this.)
+            let l = if cfg!(target_arch = "aarch64") { core::hint::black_box(l) } else { l };
             let (start, to, from) = (l.start[i] as usize, l.to[i] as usize, l.from[i] as usize);
             let (len, offset) = (l.len[i] as usize, l.offset[i] as usize);
             // Without literals, these go where nobody has to wait for them.
@@ -84,8 +85,9 @@ features! {
                 while at < len {
                     no_unrolling();
                     for i in [0, 16] {
+                        // (These numbers always fit in 16 bits, and then there are no checks.)
                         let bytes: [u8; 16] = read(w, multiple.wrapping_add(at) as u16 as usize + i)?;
-                        *room(w, to + at + i)? = bytes;
+                        *room(w, (to + at) as u16 as usize + i)? = bytes;
                     }
                     at += 32;
                 }
@@ -119,7 +121,7 @@ pub(super) fn drive(
     out: &mut Output,
     mut work: impl FnMut(&mut Window, usize, &mut Records, &mut usize) -> bool,
 ) -> usize {
-    let last = out.data.len().saturating_sub(size_of::<Window>());
+    let last = out.data.len().wrapping_sub(size_of::<Window>()); // (If it isn't even as long as one, there is none below.)
     let first = records.from;
     while records.from < records.to {
         // The part of the output that has everything that matches can refer to, and as much room as there is

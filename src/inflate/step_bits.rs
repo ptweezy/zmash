@@ -12,7 +12,8 @@
 //!
 //! It has a type of its own because an unsafe loop relies on [`STEP_MAX`].
 use super::tables::{HAS_X, LITLEN_BITS, OFFSET_BITS};
-use crate::common::no_unrolling;
+use crate::common::{chunk_mut, no_unrolling};
+use crate::cpu::hidden;
 use core::array::from_fn;
 
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
@@ -25,7 +26,7 @@ pub(super) type Cell = u32;
 pub(super) const STEP_MAX: u32 = if HAS_X { 32 } else { 64 };
 const COLUMNS: usize = 1 << OFFSET_BITS;
 /// The compiler makes good code for so many cells at once.
-const CHUNK: usize = if size_of::<Cell>() == 1 { 64 } else { 32 };
+const CHUNK: usize = if size_of::<Cell>() == 1 { 64 } else { 16 };
 /// So many cells are in one register. A loop over more at once would be hardly faster, but much longer.
 const ONE: usize = 16 / size_of::<Cell>();
 /// What the 8 bits behind an entry tell, made by [`offset_column`] and [`literal_column`], or 0 if that isn't enough
@@ -82,8 +83,12 @@ impl StepBits {
                     *column = if *column & 63 > 64 - entry { 0 } else { *column };
                 }
             }
-            let row = self.cells[i * COLUMNS..].as_chunks_mut::<CHUNK>().0;
-            for (to, columns) in row.iter_mut().zip(both[i % 2].as_chunks::<CHUNK>().0) {
+            let row: &mut Columns = chunk_mut(&mut self.cells, i * COLUMNS);
+            // (Hidden, or else the compiler writes down all four rounds.)
+            let rounds = if size_of::<Cell>() == 1 { hidden(COLUMNS / CHUNK) } else { COLUMNS / CHUNK };
+            for (to, columns) in
+                row.as_chunks_mut::<CHUNK>().0.iter_mut().zip(both[i % 2].as_chunks::<CHUNK>().0).take(rounds)
+            {
                 no_unrolling();
                 // As a copy, it can't overlap with `to`. Otherwise, some builds work on one cell after the other.
                 let columns = *columns;

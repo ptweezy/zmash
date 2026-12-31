@@ -1,5 +1,6 @@
 //! The passes with AVX2. See `plain.rs` for what they do.
 use super::*;
+use crate::cpu::hidden;
 use crate::mem::{self, Index, load128, load256, store128, store256};
 use core::arch::x86_64::*;
 
@@ -11,10 +12,10 @@ simd_fn! { Avx2 = "avx2,bmi1,bmi2,lzcnt,popcnt";
         // about the batch after it.
         let short = to - b.from < BATCH / 2;
         let step = step_for(b, lists.long && !short);
-        let n = prof!(find, find(step, b, base, to, table, lists));
+        let n = prof!(find, find(step, b, base, to, table, lists, found));
         if !known {
-            let rows = prof!(compare, compare(b, n, lists));
-            prof!(choose, choose(b.cost as u8, rows, lists));
+            let rows = prof!(compare, compare(b, n, lists, found));
+            prof!(choose, choose(b.cost as u8, rows, lists, found));
             prof!(trace, trace(rows, lists));
             let long = prof!(collect, collect(b, rows, n, lists, found));
             if !short {
@@ -39,15 +40,17 @@ fn part_mut<T, const N: usize, const LEN: usize>(list: &mut [T; LEN], at: usize,
     list[(at & (LEN.next_power_of_two() / 2 - 1)) + more..].first_chunk_mut().unwrap()
 }
 
+/// The same number in each byte, made in a register. If the compiler knew it, it would make a constant of 32 bytes, and even if it then
+/// loads a single byte from somewhere else instead, that constant stays in the program.
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt,popcnt")]
 #[inline]
 fn all8(v: u8) -> __m256i {
-    _mm256_set1_epi8(v as i8)
+    _mm256_set1_epi8(hidden(v as u32) as i8)
 }
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt,popcnt")]
 #[inline]
 fn all16(v: u16) -> __m256i {
-    _mm256_set1_epi16(v as i16)
+    _mm256_set1_epi16(hidden(v as u32) as i16)
 }
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt,popcnt")]
 #[inline]
@@ -59,8 +62,16 @@ fn all32(v: u32) -> __m256i {
 /// way, the places in the table are known long before they are needed.
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt,popcnt")]
 #[cfg_attr(feature = "prof", inline(never))]
-pub(super) fn find(step: usize, b: &Batch, base: u32, to: usize, table: &mut Table, lists: &mut Lists) -> usize {
-    let Lists { start, offset, new, index, .. } = lists;
+pub(super) fn find(
+    step: usize,
+    b: &Batch,
+    base: u32,
+    to: usize,
+    table: &mut Table,
+    lists: &mut Lists,
+    found: &mut Found,
+) -> usize {
+    let (Lists { new, index, .. }, [start, _, offset]) = (lists, hits(found));
     let orders = &b.constants.orders;
     let steps = all16(step as u16);
     // Where 4 slots have the 4 bytes of up to 3 positions. If there are fewer, the last one is there again.
@@ -114,7 +125,7 @@ pub(super) fn find(step: usize, b: &Batch, base: u32, to: usize, table: &mut Tab
             let set = _mm_movemask_epi8(_mm_packs_epi16(good, good)) as u8;
             let order = load128(&orders[set as usize]);
             store128(part_mut::<_, 8, _>(start, hits, AHEAD), _mm_shuffle_epi8(here, order));
-            store128(part_mut::<_, 8, _>(offset, hits, 0), _mm_shuffle_epi8(_mm_sub_epi16(here, back), order));
+            store128(part_mut::<_, 8, _>(offset, hits, AHEAD), _mm_shuffle_epi8(_mm_sub_epi16(here, back), order));
             hits += set.count_ones() as usize;
             before = back;
             here = _mm_add_epi16(here, _mm_slli_epi16::<3>(steps));
@@ -125,13 +136,16 @@ pub(super) fn find(step: usize, b: &Batch, base: u32, to: usize, table: &mut Tab
     }
 }
 
-/// [`NEARER`] as a table for the upper 4 bits of an offset. Those below `NEAREST` get 2 more.
+/// [`NEARER`] as a table for the upper 4 bits of an offset, plus what those below `NEAREST` have more. All others lose that again.
 const NEAREST: u16 = 1 << 6;
 const _: () = assert!(NEARER[(NEAREST - 1).leading_zeros() as usize] - NEARER[NEAREST.leading_zeros() as usize] == 2);
+/// This gets to the upper 5 bits of `far`, where the bytes of a match are the exponent of a number plus so many, modulo 32.
+const MORE: u8 = 8 << 3;
+const _: () = assert!((127 + MORE as usize / 8) % 32 == BACK - 1);
 const fn nearer() -> [u8; 16] {
     let (mut table, mut i) = ([0; 16], 0);
     while i < 16 {
-        table[i] = NEARER[((i << 11 | NEAREST as usize) as u16).leading_zeros() as usize];
+        table[i] = NEARER[((i << 11 | NEAREST as usize) as u16).leading_zeros() as usize] + 2 + MORE;
         i += 1;
     }
     table
@@ -141,8 +155,10 @@ const fn nearer() -> [u8; 16] {
 /// fill all lanes. Returns how many each lane has.
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt,popcnt")]
 #[cfg_attr(feature = "prof", inline(never))]
-pub(super) fn compare(b: &Batch, n: usize, lists: &mut Lists) -> usize {
-    let Lists { start, offset: offsets, both, rows, .. } = lists;
+pub(super) fn compare(b: &Batch, n: usize, Lists { rows, .. }: &mut Lists, found: &mut Found) -> usize {
+    let [start, both, offsets] = hits(found);
+    // The first one has none before it.
+    start[AHEAD - 1] = 0;
     // Which of the 32 bytes are the same, for 64 hits at a time, where `choose` has its rows later. With only 16, each vector below would
     // have to wait until all of its numbers are in the cache.
     let equal: &mut [[[u8; 4]; 16]; 4] = mem::seen_as(rows);
@@ -150,10 +166,18 @@ pub(super) fn compare(b: &Batch, n: usize, lists: &mut Lists) -> usize {
     // The number of the highest bit, plus 127, because that is what the exponent of a floating-point number is, or 0
     let highest = |v| _mm256_srli_epi32::<23>(_mm256_castps_si256(_mm256_cvtepi32_ps(v)));
     let nearer = _mm256_broadcastsi128_si256(load128(mem::table(&const { nearer() })));
+    // Some numbers come from this one by a single shift, which is less code than to make each of them.
+    let ones = all16(!0);
+    let front = _mm256_srli_epi32::<{ 32 - BACK as i32 }>(ones);
+    let [least_exponent, farthest, near_enough] = [
+        _mm256_srli_epi16::<9>(ones),
+        _mm256_srli_epi16::<11>(ones),
+        _mm256_srli_epi16::<{ 16 - NEAREST.ilog2() as i32 }>(ones),
+    ];
     let mut i = 0;
     loop {
         // Those behind the last hit may be anything: every place is in the window, and what comes from them gets cleared below.
-        let places = part::<_, 64, _>(start, i, AHEAD).iter().zip(part::<_, 64, _>(offsets, i, 0));
+        let places = part::<_, 64, _>(start, i, AHEAD).iter().zip(part::<_, 64, _>(offsets, i, AHEAD));
         for (equal, (here, there)) in equal.as_flattened_mut().iter_mut().zip(places) {
             no_unrolling();
             *equal = _mm256_movemask_epi8(_mm256_cmpeq_epi8(load(here), load(there))).to_ne_bytes();
@@ -162,28 +186,28 @@ pub(super) fn compare(b: &Batch, n: usize, lists: &mut Lists) -> usize {
             let equal = equal.as_chunks::<8>().0;
             let equal = [load256(&equal[0]), load256(&equal[1])];
             // The highest bit below BACK that isn't set
-            let before = equal.map(|e| highest(_mm256_andnot_si256(e, all32((1 << BACK) - 1))));
-            let before = _mm256_subs_epu16(_mm256_packus_epi32(before[0], before[1]), all16(127));
-            // The lowest one from there on
+            let before = equal.map(|e| highest(_mm256_andnot_si256(e, front)));
+            let before = _mm256_subs_epu16(_mm256_packus_epi32(before[0], before[1]), least_exponent);
+            // The lowest one from there on. What is missing here comes with `nearer`, see [`MORE`].
             let after = equal.map(|e| {
                 let e = _mm256_srli_epi32::<{ BACK as i32 }>(e);
-                highest(_mm256_andnot_si256(e, _mm256_add_epi32(e, all32(1))))
+                highest(_mm256_andnot_si256(e, _mm256_sub_epi32(e, ones)))
             });
-            let after = _mm256_sub_epi16(_mm256_packus_epi32(after[0], after[1]), all16(127 - (BACK as u16 - 1)));
+            let after = _mm256_packus_epi32(after[0], after[1]);
             // Packing puts what comes from hits 4 to 7 behind what comes from 8 to 11.
             let both_ends = _mm256_add_epi16(before, _mm256_slli_epi16::<11>(after));
             let both_ends = _mm256_permute4x64_epi64::<0b11_01_10_00>(both_ends);
 
             let here = load256(part::<_, 16, _>(start, i, AHEAD));
             let distance = _mm256_sub_epi16(here, load256(part::<_, 16, _>(start, i, AHEAD - 1)));
-            let offset = _mm256_sub_epi16(here, load256(part::<_, 16, _>(offsets, i, 0)));
-            let near = _mm256_slli_epi16::<3>(_mm256_min_epu16(distance, all16(31)));
+            let offset = _mm256_sub_epi16(here, load256(part::<_, 16, _>(offsets, i, AHEAD)));
+            let near = _mm256_slli_epi16::<3>(_mm256_min_epu16(distance, farthest));
             let nearer = _mm256_shuffle_epi8(nearer, _mm256_srli_epi16::<11>(offset));
-            let nearest = _mm256_slli_epi16::<1>(_mm256_cmpgt_epi16(all16(NEAREST), offset));
-            let nearer = _mm256_slli_epi16::<8>(_mm256_sub_epi16(nearer, nearest));
+            let others = _mm256_slli_epi16::<1>(_mm256_cmpgt_epi16(offset, near_enough));
+            let nearer = _mm256_slli_epi16::<8>(_mm256_add_epi16(nearer, others));
 
-            store256(part_mut::<_, 16, _>(offsets, i, 0), offset);
-            store256(part_mut::<_, 16, _>(both, i, 0), _mm256_add_epi16(_mm256_add_epi16(near, nearer), both_ends));
+            store256(part_mut::<_, 16, _>(offsets, i, AHEAD), offset);
+            store256(part_mut::<_, 16, _>(both, i, AHEAD), _mm256_add_epi16(_mm256_add_epi16(near, nearer), both_ends));
             i += 16;
         }
         if i >= n {
@@ -195,7 +219,7 @@ pub(super) fn compare(b: &Batch, n: usize, lists: &mut Lists) -> usize {
     let mut i = n;
     loop {
         no_unrolling();
-        store256(part_mut::<_, 16, _>(both, i, 0), _mm256_setzero_si256());
+        store256(part_mut::<_, 16, _>(both, i, AHEAD), _mm256_setzero_si256());
         i += 16;
         if i >= all {
             return all / LANES;
@@ -206,17 +230,17 @@ pub(super) fn compare(b: &Batch, n: usize, lists: &mut Lists) -> usize {
 /// Does what `plain::choose` does.
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt,popcnt")]
 #[cfg_attr(feature = "prof", inline(never))]
-pub(super) fn choose(cost: u8, rows: usize, lists: &mut Lists) {
-    let Lists { both, rows: next, choice, .. } = lists;
+pub(super) fn choose(cost: u8, rows: usize, lists: &mut Lists, found: &mut Found) {
+    let (Lists { rows: next, choice, .. }, [_, both, _]) = (lists, hits(found));
     let zero = _mm256_setzero_si256();
     let (cost, longer, eights) = (all8(cost), all8(LONGER), all8(!7));
     let mut reach = [zero; 3];
-    let mut more = [all8(255); 2];
+    let mut more = [_mm256_set1_epi8(-1); 2];
     for i in 0..rows / ROWS {
         // The next rows of all lanes, from the list, which has all rows of the first lane, then those of the second, and so on
         for (lane, to) in next.iter_mut().enumerate().take(LANES / 2) {
             no_unrolling();
-            let part = |lane: usize| load128(part::<_, 8, _>(both, ROWS * i + lane * rows, 0));
+            let part = |lane: usize| load128(part::<_, 8, _>(both, ROWS * i + lane * rows, AHEAD));
             store256(to, _mm256_set_m128i(part(lane + LANES / 2), part(lane)));
         }
         // This takes four steps, and each one puts the first 8 of 16 vectors between the others. After that, the first vector
@@ -232,7 +256,7 @@ pub(super) fn choose(cost: u8, rows: usize, lists: &mut Lists) {
         for ([near, far], choice) in next[4 * 16..].as_chunks::<2>().0.iter().zip(choice) {
             let (near, far) = (load256(near), load256(far));
             let distance = _mm256_and_si256(near, eights);
-            let from = _mm256_slli_epi16::<3>(_mm256_and_si256(near, all8(7)));
+            let from = _mm256_slli_epi16::<3>(_mm256_andnot_si256(eights, near));
             let r = [
                 _mm256_subs_epu8(reach[0], distance),
                 _mm256_subs_epu8(reach[1], distance),
@@ -269,7 +293,7 @@ pub(super) fn trace(mut row: usize, lists: &mut Lists) {
     while row != 0 {
         row -= 1;
         let choice = load256(&lists.choice[row % (HITS / LANES)]);
-        let worth_it = _mm256_cmpgt_epi8(choice, all8(!0));
+        let worth_it = _mm256_cmpgt_epi8(choice, _mm256_set1_epi8(-1));
         let take = _mm256_and_si256(worth_it, _mm256_cmpeq_epi8(way, zero));
         way = _mm256_blendv_epi8(_mm256_add_epi8(way, worth_it), choice, take);
         bits = _mm256_sub_epi8(_mm256_add_epi8(bits, bits), take);
@@ -281,53 +305,75 @@ pub(super) fn trace(mut row: usize, lists: &mut Lists) {
 /// Does what `plain::collect` does.
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt,popcnt")]
 #[cfg_attr(feature = "prof", inline(never))]
-pub(super) fn collect(b: &Batch, rows: usize, hits: usize, lists: &mut Lists, found: &mut Found) -> bool {
-    let Lists { start: starts, both: ends, offset: offsets, chosen, open, .. } = lists;
+pub(super) fn collect(b: &Batch, rows: usize, count: usize, lists: &mut Lists, found: &mut Found) -> bool {
+    let (Lists { chosen, choice, .. }, [starts, ends, offsets]) = (lists, hits(found));
+    // The numbers of the chosen matches that may go on behind the bytes that were compared. Nobody needs the choices any more.
+    let open: &mut [[u8; 2]; 16 * (HITS / LANES + ROWS)] = mem::seen_as(choice);
     let orders = &b.constants.orders;
     // Three vectors would take 16 bytes each.
     let few = mem::table(&[7u16, 31, MIN_MATCH as u16]);
     let [seven, longest, shortest] = [&few[0], &few[1], &few[2]].map(|&x| _mm_set1_epi16(x as i16));
-    // Moves those that were chosen to the start of the lists, with their first byte and their end so far, and makes a list of
-    // those that may go on
-    let (mut n, mut count, mut i, mut from) = (0, 0, 0, 0);
-    while i < hits {
+    // Moves those that were chosen to the start of the lists.
+    let (mut n, mut i, mut from) = (0, 0, 0);
+    while i < count {
         let set = chosen.as_flattened()[from % (HITS / 8)];
         // The next rows of the same lane, or the first ones of the next lane
         from += LANES;
         if from >= rows / 8 * LANES {
             from -= rows / 8 * LANES - 1;
         }
-        let both = load128(part::<_, 8, _>(ends, i, 0));
-        let at = _mm_add_epi16(load128(part::<_, 8, _>(starts, i, AHEAD)), _mm_set1_epi16(1));
-        let start = _mm_add_epi16(at, _mm_and_si128(both, seven));
-        let length = _mm_srli_epi16::<11>(both);
-        let end = _mm_add_epi16(at, length);
-        let offset = load128(part::<_, 8, _>(offsets, i, 0));
-        let all = _mm_cmpeq_epi16(length, longest);
         let moves = load128(&orders[set as usize]);
-        store128(part_mut::<_, 8, _>(starts, n, AHEAD), _mm_shuffle_epi8(start, moves));
-        store128(part_mut::<_, 8, _>(ends, n, 0), _mm_shuffle_epi8(end, moves));
-        store128(part_mut::<_, 8, _>(offsets, n, 0), _mm_shuffle_epi8(offset, moves));
-        let all = _mm_movemask_epi8(_mm_packs_epi16(_mm_shuffle_epi8(all, moves), all)) as u32;
-        let all = _bzhi_u32(all, set.count_ones()) as u8;
-        // Each entry has a number in the upper 7 bits, too.
-        let numbers = _mm_srli_epi16::<9>(load128(&orders[all as usize]));
-        store128(part_mut::<_, 8, _>(open, count, 0), _mm_add_epi16(numbers, _mm_set1_epi16(n as i16)));
-        count += all.count_ones() as usize;
+        for list in [&mut *starts, &mut *ends, &mut *offsets] {
+            let some = _mm_shuffle_epi8(load128(part::<_, 8, _>(list, i, AHEAD)), moves);
+            store128(part_mut::<_, 8, _>(list, n, AHEAD), some);
+        }
         n += set.count_ones() as usize;
         i += 8;
     }
+    // What comes next has room for half of the hits. Each match has bytes that those before it don't have, so there are fewer. If not, the
+    // rest would only be missing.
+    let n = n.min(HITS / 2 - 8);
+    // What fills the last vector ends where it starts, so it gets left out.
+    *part_mut::<_, 8, _>(ends, n, AHEAD) = [0; 8];
 
-    // The last eight may have more. They are never worth it.
-    *part_mut::<_, 8, _>(ends, n, 0) = [0; 8];
+    // Their first byte and their end so far, and a list of those that may go on. All of that goes behind them. So the results, which have
+    // twice as many bits, take their place, and never overwrite what is still needed.
+    let lists = hits(found);
+    let behind = n / 8 * 8 + 8;
+    let limit = _mm_set1_epi16(b.limit as i16);
+    let (mut open_count, mut more, mut i) = (0, 0, behind);
+    loop {
+        let [start, both, offset] = lists.each_ref().map(|list| load128(part::<_, 8, _>(list, i - behind, AHEAD)));
+        let at = _mm_add_epi16(start, _mm_set1_epi16(1));
+        let length = _mm_srli_epi16::<11>(both);
+        let end = _mm_add_epi16(at, length);
+        let new = [_mm_add_epi16(at, _mm_and_si128(both, seven)), end, offset];
+        for (list, v) in lists.iter_mut().zip(new) {
+            store128(part_mut::<_, 8, _>(list, i, AHEAD), v);
+        }
+        let all = _mm_cmpeq_epi16(length, longest);
+        // Some end behind the segment. The others get counted here, because the next loop has no register left for that. With their number in
+        // memory, it takes a quarter more time on Zen 5.
+        let outside = _mm_cmpeq_epi16(_mm_max_epu16(end, limit), end);
+        let sets = _mm_movemask_epi8(_mm_packs_epi16(all, _mm_andnot_si128(outside, all))) as u32;
+        more += (sets >> 8).count_ones() as usize;
+        let all = sets as u8;
+        // Each entry has a number in the upper 7 bits, too.
+        let numbers = _mm_srli_epi16::<9>(load128(&orders[all as usize]));
+        store128(part_mut::<_, 8, _>(open, open_count, 0), _mm_add_epi16(numbers, _mm_set1_epi16(i as i16)));
+        open_count += all.count_ones() as usize;
+        i += 8;
+        if i >= behind + n {
+            break;
+        }
+    }
 
     // Follow them to where they really end.
     let load = |at: usize| load256(b.window[at as u16 as usize..].first_chunk::<32>().unwrap());
-    let (mut done, mut more) = (0, 0);
-    for i in 0..count {
-        let i = open[i % HITS] as usize % HITS;
+    let ([_, ends, offsets], mut done) = (lists, 0);
+    for i in 0..open_count {
+        let i = AHEAD + u16::from_ne_bytes(open[i % (HITS / 2)]) as usize % HITS;
         let mut at = ends[i] as usize;
-        more += (at < b.limit) as usize; // Otherwise it may be behind the end of the segment.
         loop {
             let there = load(at.wrapping_sub(offsets[i] as usize));
             let same = _mm256_movemask_epi8(_mm256_cmpeq_epi8(load(at), there)) as u32;
@@ -345,34 +391,32 @@ pub(super) fn collect(b: &Batch, rows: usize, hits: usize, lists: &mut Lists, fo
     // Each one starts where all before it have ended, if that is later, and is left out if fewer than 3 bytes remain.
     let all16 = |v: usize| _mm_set1_epi16(v as i16);
     let (mut done, floor) = (all16(b.from), all16(b.floor));
-    let (mut to, mut i) = (0, 0);
-    let [found_start, found_end, found_offset] = found.parts::<ROOM>();
+    let (mut to, mut i) = (0, behind);
     loop {
-        let end = _mm_min_epu16(load128(part::<_, 8, _>(ends, i, 0)), all16(b.limit));
+        let [start, end, offset] = hits(found).each_ref().map(|list| load128(part::<_, 8, _>(list, i, AHEAD)));
+        let end = _mm_min_epu16(end, all16(b.limit));
         // The largest end of all up to each one
         let most = _mm_max_epu16(end, _mm_bslli_si128::<2>(end));
         let most = _mm_max_epu16(most, _mm_bslli_si128::<4>(most));
         let most = _mm_max_epu16(_mm_max_epu16(most, _mm_bslli_si128::<8>(most)), done);
-        let start = _mm_max_epu16(load128(part::<_, 8, _>(starts, i, AHEAD)), _mm_alignr_epi8::<14>(most, done));
-        let offset = load128(part::<_, 8, _>(offsets, i, 0));
+        let start = _mm_max_epu16(start, _mm_alignr_epi8::<14>(most, done));
         let start = _mm_max_epu16(start, _mm_add_epi16(offset, floor));
         done = _mm_shuffle_epi8(most, all16(0x0f0e));
         let good = _mm_cmpeq_epi16(_mm_max_epu16(end, _mm_adds_epu16(start, shortest)), end);
         let set = _mm_movemask_epi8(_mm_packs_epi16(good, good)) as u8;
         let order = load128(&orders[set as usize]);
-        let put = |list: &mut [u32; ROOM], v| {
+        let new = [_mm_sub_epi16(start, floor), _mm_sub_epi16(end, floor), offset];
+        for (list, v) in found.parts::<ROOM>().into_iter().zip(new) {
             store256(part_mut::<_, 8, _>(list, to, 1), _mm256_cvtepu16_epi32(_mm_shuffle_epi8(v, order)));
-        };
-        put(found_start, _mm_sub_epi16(start, floor));
-        put(found_end, _mm_sub_epi16(end, floor));
-        put(found_offset, offset);
+        }
         to += set.count_ones() as usize;
         i += 8;
-        if i >= n {
-            found.count = to;
-            return are_long(to, more);
+        if i >= behind + n {
+            break;
         }
     }
+    found.count = to;
+    are_long(to, more)
 }
 
 #[cfg(test)]
@@ -383,20 +427,20 @@ simd_fn! { Avx2 = "avx2,bmi1,bmi2,lzcnt,popcnt";
         let (plain_table, plain, other) = slow;
         let to = b.limit.min(b.from + BATCH);
         let step = step_for(b, lists.long);
-        let n = find(step, b, base, to, table, lists);
-        assert_eq!(n, plain::find(step, b, base, to, plain_table, plain), "{what}");
+        let n = find(step, b, base, to, table, lists, found);
+        assert_eq!(n, plain::find(step, b, base, to, plain_table, other), "{what}");
         assert!(*table == *plain_table, "{what}");
-        assert_eq!(lists.start[AHEAD..][..n], plain.start[AHEAD..][..n], "{what}");
-        assert_eq!(lists.offset[..n], plain.offset[..n], "{what}");
-        let rows = compare(b, n, lists);
-        plain::compare(b, n, plain);
-        for i in 0..n {
-            let hit = |l: &Lists| [l.offset[i], l.both[i]];
-            assert_eq!(hit(lists), hit(plain), "{what}, hit {i} of {n}");
+        assert_eq!(hits(found)[0][AHEAD..][..n], hits(other)[0][AHEAD..][..n], "{what}");
+        assert_eq!(hits(found)[2][AHEAD..][..n], hits(other)[2][AHEAD..][..n], "{what}");
+        let rows = compare(b, n, lists, found);
+        plain::compare(b, n, other);
+        for i in AHEAD..AHEAD + n {
+            let hit = |f: &mut Found| hits(f).map(|list| list[i]);
+            assert_eq!(hit(found), hit(other), "{what}, hit {i} of {n}");
         }
-        plain.both[..rows * LANES].copy_from_slice(&lists.both[..rows * LANES]);
-        choose(b.cost as u8, rows, lists);
-        plain::choose(b.cost as u8, rows, plain);
+        hits(other)[1][AHEAD..][..rows * LANES].copy_from_slice(&hits(found)[1][AHEAD..][..rows * LANES]);
+        choose(b.cost as u8, rows, lists, found);
+        plain::choose(b.cost as u8, rows, plain, other);
         assert!(lists.choice[..rows] == plain.choice[..rows], "{what}");
         trace(rows, lists);
         plain::trace(rows, plain);

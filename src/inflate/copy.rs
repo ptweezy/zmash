@@ -72,8 +72,13 @@ features! {
         let (part, step) = if offset > 16 {
             (load256(rest.first_chunk::<32>()?), offset)
         } else {
-            // The largest multiple of the offset up to 32: the number has four bits for each offset, which say how much is missing.
-            let step = 32 - (0x0246_8a25_0422_0200u64 >> (4 * offset as u32).wrapping_sub(4) % 64 & 15) as usize;
+            // The largest multiple of the offset up to 32. Division is slow on many x86 CPUs, so they have a number with four bits for each
+            // offset, which say how much is missing.
+            let step = if cfg!(target_arch = "aarch64") {
+                32usize.checked_div(offset)? * offset
+            } else {
+                32 - (0x0246_8a25_0422_0200u64 >> (4 * offset as u32).wrapping_sub(4) % 64 & 15) as usize
+            };
             (repeat_more(rows, rest.first_chunk()?, offset), step)
         };
         // As long as something is missing, there are 32 bytes or more.

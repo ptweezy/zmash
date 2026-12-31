@@ -19,9 +19,10 @@ mod tests;
 
 zeroable! {
     /// Memory for the match finder
+    #[repr(C)] // All finders with this kind of space have it at the start. So it takes less code to find it.
     pub(crate) struct FastPlain {
+        pub(super) space: Space,
         tables: [Table; 2],
-        space: Space,
     }
 }
 

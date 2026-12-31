@@ -16,31 +16,30 @@ use crate::common::{load16, load32, load64};
 use crate::cpu::{Crc, Features, Pmull};
 use crate::mem::{Fixed128, load128};
 #[cfg(not(target_vendor = "apple"))]
-use crate::{cpu::Sha3, mem::fetch_ahead};
+use crate::{cpu::SHA3, mem::fetch_ahead};
 use core::arch::aarch64::*;
 
 /// Everything that comes from memory, so that a function needs one address for all
-struct Tables {
+pub(super) struct Tables {
     /// The keys that move the first three chunks of a block onto the fourth
     chunks: [Fixed128; 3],
     /// Those that move a block by 128 and by 160 bytes
     #[cfg(not(target_vendor = "apple"))]
     rounds: [Fixed128; 2],
-    /// Those that move the second and the third onto the first
-    #[cfg(target_vendor = "apple")]
-    back: [Fixed128; 2],
     /// Those that move a block by 64 bytes for each entry from here to the end
     #[cfg(target_vendor = "apple")]
     blocks: [Fixed128; 7],
+    /// The numbers from 64 down to 1: the weights of an Adler-32
+    pub(super) countdown: [Fixed128; 4],
     /// Ones in 64 bytes, and zeros in 64 more. From `64 - r` on, they keep the first `r` bytes.
     #[cfg(target_vendor = "apple")]
     masks: [u8; 128],
-    /// x^(8 d - 33) mod P. The entries `d + 8` and `d` are the keys that move a chunk by `d` bytes, up to 64.
+    /// x^(8 d - 33) mod P from d = 1 on. Those for `d + 8` and `d` are the keys that move a chunk by `d` bytes, up to 63.
     #[cfg(target_vendor = "apple")]
-    powers: [u32; 73],
+    powers: [u32; 71],
 }
 
-static T: Tables = {
+pub(super) static T: Tables = {
     const fn by(bytes: i64) -> Fixed128 {
         Fixed128(keys::fold64(8 * bytes))
     }
@@ -49,9 +48,16 @@ static T: Tables = {
         #[cfg(not(target_vendor = "apple"))]
         rounds: [by(128), by(160)],
         #[cfg(target_vendor = "apple")]
-        back: [by(-16), by(-32)],
-        #[cfg(target_vendor = "apple")]
         blocks: [by(448), by(384), by(320), by(256), by(192), by(128), by(64)],
+        countdown: {
+            let mut t = [const { Fixed128([0; 2]) }; 4];
+            let mut i = 0;
+            while i < 64 {
+                t[i / 16].0[i / 8 % 2] |= (64 - i as u64) << (8 * (i % 8));
+                i += 1;
+            }
+            t
+        },
         #[cfg(target_vendor = "apple")]
         masks: {
             let mut t = [0; 128];
@@ -64,10 +70,10 @@ static T: Tables = {
         },
         #[cfg(target_vendor = "apple")]
         powers: {
-            let mut t = [0; 73];
-            let mut d = 0;
-            while d < 73 {
-                t[d] = keys::xpow(8 * d as i64 - 33);
+            let mut t = [0; 71];
+            let mut d = 1;
+            while d <= t.len() {
+                t[d - 1] = keys::xpow(8 * d as i64 - 33);
                 d += 1;
             }
             t
@@ -111,8 +117,8 @@ fn four(b: &[u8; 64]) -> Four {
 /// The CRC of a message of which this is the last block, with all that came before it
 #[target_feature(enable = "neon,aes,crc")]
 #[inline]
-fn end([x, y, z, last]: Four) -> u32 {
-    let [k3, k2, k1] = &T.chunks;
+fn end([x, y, z, last]: Four, t: &'static Tables) -> u32 {
+    let [k3, k2, k1] = &t.chunks;
     last_chunk(onto(x, k3.load(), onto(y, k2.load(), onto(z, k1.load(), last))))
 }
 
@@ -152,7 +158,10 @@ fn tiny(crc: u32, data: &[u8]) -> u32 {
         let w = (load32(data, 0) as u64).wrapping_shl(up) | (load32(data, n - 4) as u64) << 32;
         return !__crc32d(0, w ^ (s as u64).wrapping_shl(up));
     }
-    if n >= 2 {
+    if n < 2 {
+        // Without this hint, 2 and 3 bytes take up to 36% longer on Apple's CPUs.
+        core::hint::cold_path();
+    } else {
         s = __crc32h(s, load16(data, 0) as u16);
     }
     if !n.is_multiple_of(2) {
@@ -188,11 +197,9 @@ fn crc_all(crc: u32, data: &[u8], f: Features) -> u32 {
     }
     if data.len() >= both::MIN {
         core::hint::cold_path();
-        match (Pmull::of(f), Sha3::of(f)) {
-            (Some(cpu), new) if new.is_some() || data.len() >= both::MIN_A76 => {
-                return both::blocks(cpu, crc, data, new.is_some());
-            }
-            (None, _) if data.len() >= 1024 => return ahead(crc, data),
+        match Pmull::of(f) {
+            Some(cpu) if f.have(SHA3) || data.len() >= both::MIN_A76 => return both::blocks(cpu, crc, data, f.have(SHA3)),
+            None if data.len() >= 1024 => return ahead(crc, data),
             _ => {}
         }
     }
@@ -239,9 +246,9 @@ fn crc_tiny(crc: u32, data: &[u8]) -> u32 {
 pub(super) fn crc_any(cpu: Crc, crc: u32, data: &[u8], f: Features) -> u32 {
     #[cfg(target_vendor = "apple")]
     return match Pmull::of(f) {
-        Some(cpu) if !data.is_empty() => folding::crc_pmull(cpu, crc, data),
-        // All CPUs of Apple with CRC32 have PMULL, so only empty data comes here.
-        _ => data.chunks(16).fold(crc, |crc, c| crc_tiny(cpu, crc, c)),
+        Some(cpu) => folding::crc_pmull(cpu, crc, data),
+        // All CPUs of Apple with CRC32 have PMULL, so nothing comes here.
+        None => data.chunks(16).fold(crc, |crc, c| crc_tiny(cpu, crc, c)),
     };
     #[cfg(not(target_vendor = "apple"))]
     crc_all(cpu, crc, data, f)
@@ -253,7 +260,7 @@ mod both {
     use super::*;
     use crate::common::no_unrolling;
     use crate::cpu::hidden;
-    use crate::mem::{short_loop, through_memory};
+    use crate::mem::{short_loop, table, through_memory};
 
     /// The shortest input for both: with fewer bytes, the chain alone is as fast on a Neoverse N2.
     pub(super) const MIN: usize = 225;
@@ -295,7 +302,8 @@ mod both {
     /// rounds of 160 bytes.
     pub(super) fn blocks(crc: u32, data: &[u8], new: bool) -> u32 {
         // Here, before the chain, the compiler loads them with one instruction and not into other registers first.
-        let k = T.rounds[0].load();
+        let t = table(&T);
+        let k = t.rounds[0].load();
         // The chain takes what is more than whole rounds, and overlaps with the first of them.
         let (first, more) = data.split_at(data.len().wrapping_sub(MIN) % 128 + MIN - 192);
         let s = chain(!crc, first);
@@ -304,7 +312,7 @@ mod both {
         x[0] = veorq_u64(x[0], low(s));
         if new && rest.len() >= LONG {
             core::hint::cold_path();
-            let k = vreinterpretq_u64_u8(hidden(vreinterpretq_u8_u64(T.rounds[1].load())));
+            let k = vreinterpretq_u64_u8(hidden(vreinterpretq_u8_u64(t.rounds[1].load())));
             // Four of these rounds are as long as five of the others.
             while let Some((group, more)) = rest.split_first_chunk::<640>() {
                 for round in group.as_chunks::<160>().0 {
@@ -330,7 +338,7 @@ mod both {
             x[0] = veorq_u64(x[0], low(s));
             rest = more;
         }
-        end(x)
+        end(x, t)
     } }
 }
 
@@ -338,12 +346,21 @@ mod both {
 #[cfg(target_vendor = "apple")]
 mod folding {
     use super::*;
+    use crate::mem::table;
 
+    /// The keys that move a chunk by `d` bytes, 1 to 63
     #[target_feature(enable = "neon")]
     #[inline]
-    fn keys_for(d: usize) -> uint64x2_t {
+    fn keys_for(d: usize, t: &Tables) -> uint64x2_t {
         let one = |k: u32| vreinterpretq_u64_u32(vsetq_lane_u32::<0>(k, vdupq_n_u32(0)));
-        vzip1q_u64(one(T.powers[d + 8]), one(T.powers[d]))
+        vzip1q_u64(one(t.powers[d + 7]), one(t.powers[d - 1]))
+    }
+
+    /// The first bytes of `x`, and zeros for those behind them
+    #[target_feature(enable = "neon")]
+    #[inline]
+    fn only(x: uint64x2_t, mask: &[u8; 16]) -> uint64x2_t {
+        vandq_u64(x, load(mask))
     }
 
     /// Moves a block onto another one.
@@ -366,45 +383,45 @@ mod folding {
         [one(x0, y0), one(x1, y1), one(x2, y2), one(x3, y3)]
     }
 
-    /// 17 to 63 bytes. The chunks at 0, 16 and 32 are zero from the last one on. The first of them takes the other two, and
-    /// moves onto the last one.
+    /// 17 to 63 bytes. The two chunks before the last one are zeros if the input doesn't have them. What is in none of these three is in
+    /// the first one: 1 to 16 bytes. All of them move onto the last one at once.
     #[target_feature(enable = "neon,aes,crc")]
     #[inline]
-    fn short(crc: u32, data: &[u8]) -> Option<u32> {
+    fn short(crc: u32, data: &[u8], t: &'static Tables) -> Option<u32> {
         let (front, last) = data.split_last_chunk()?;
         let r = front.len();
-        let masks = T.masks.get(64 - r..)?.first_chunk::<48>()?.as_chunks::<16>().0;
-        let at = |i: usize| {
-            let c = data.get((16 * i).min(r)..).and_then(|d| d.first_chunk()).unwrap_or(last);
-            vandq_u64(load(c), load(&masks[i]))
+        let zeros = t.masks.last_chunk()?;
+        let before = |d: usize| {
+            let c = data.get(r.wrapping_sub(d)..).and_then(|c| c.first_chunk()).unwrap_or(last);
+            load(core::hint::select_unpredictable(r > d, c, zeros))
         };
-        let x = onto(at(2), T.back[1].load(), onto(at(1), T.back[0].load(), at(0)));
+        let first = only(load(data.first_chunk()?), t.masks[48 + r.wrapping_neg() % 16..].first_chunk()?);
+        let (k, [_, k2, k1]) = (keys_for(r, t), &t.chunks);
+        let x = onto(before(32), k2.load(), onto(before(16), k1.load(), onto(first, k, load(last))));
         // The state moves by itself, so that a call that waits for it doesn't wait for all of this.
-        let k = keys_for(r);
         let s = vreinterpretq_u64_p128(vmull_p64(!crc as u64, vgetq_lane_u64::<0>(k)));
-        Some(last_chunk(onto(x, k, veorq_u64(load(last), s))))
+        Some(last_chunk(veorq_u64(x, s)))
     }
 
     /// 64 bytes or more. What is more than whole blocks moves onto the first one, so that only blocks are left.
     #[target_feature(enable = "neon,aes,crc")]
     #[inline]
-    fn long(crc: u32, data: &[u8]) -> Option<u32> {
+    fn long(crc: u32, data: &[u8], t: &'static Tables) -> Option<u32> {
         let (head, blocks) = data.as_rchunks::<64>();
         let (b, mut blocks) = blocks.split_first()?;
         let mut x = four(b);
         let r = head.len();
         if data.len() == 64 {
             x[0] = veorq_u64(x[0], low(!crc));
-            return Some(end(x));
+            return Some(end(x, t));
         }
         if r == 0 {
             x[0] = veorq_u64(x[0], low(!crc));
         } else {
-            let ([x0, x1, x2, x3], [m0, m1, m2, m3]) =
-                (four(data.first_chunk()?), four(T.masks.get(64 - r..)?.first_chunk()?));
-            let and = |x, m| vandq_u64(x, m);
-            let first = [veorq_u64(and(x0, m0), low(!crc)), and(x1, m1), and(x2, m2), and(x3, m3)];
-            x = all_onto(first, keys_for(r), x);
+            let masks = t.masks.get(64 - r..)?.first_chunk::<64>()?.as_chunks::<16>().0;
+            let ([x0, x1, x2, x3], [m0, m1, m2, m3]) = (four(data.first_chunk()?), masks) else { return None };
+            let first = [veorq_u64(only(x0, m0), low(!crc)), only(x1, m1), only(x2, m2), only(x3, m3)];
+            x = all_onto(first, keys_for(r, t), x);
         }
         if blocks.len() >= 8
             && let Some(([p, q, r], rest)) = blocks.split_first_chunk()
@@ -412,16 +429,16 @@ mod folding {
             let (mut y, mut z, mut w) = (four(p), four(q), four(r));
             let k = vreinterpretq_u64_u8(load128(const { &keys::fold64(8 * 5 * 64) }));
             let (rounds, rest) = rest.as_chunks();
-            for [a, p, q, r, t] in rounds {
+            for [a, p, q, r, v] in rounds {
                 let s = go_on(0, a);
                 let mut p = four(p);
                 p[0] = veorq_u64(p[0], low(s));
                 x = in_pairs(x, k, p);
                 y = in_pairs(y, k, four(q));
                 z = in_pairs(z, k, four(r));
-                w = in_pairs(w, k, four(t));
+                w = in_pairs(w, k, four(v));
             }
-            let [.., k3, k2, k1] = &T.blocks;
+            let [.., k3, k2, k1] = &t.blocks;
             x = all_onto(x, k3.load(), all_onto(y, k2.load(), all_onto(z, k1.load(), w)));
             blocks = rest;
         }
@@ -429,19 +446,20 @@ mod folding {
         // From the back, their keys always start at the same place.
         if let Some((last, others)) = blocks.split_last() {
             let mut sum = four(last);
-            for (b, k) in others.iter().rev().zip(T.blocks.iter().rev()) {
+            for (b, k) in others.iter().rev().zip(t.blocks.iter().rev()) {
                 sum = all_onto(four(b), k.load(), sum);
             }
-            x = all_onto(x, T.blocks.get(T.blocks.len() - blocks.len())?.load(), sum);
+            x = all_onto(x, t.blocks.get(t.blocks.len() - blocks.len())?.load(), sum);
         }
-        Some(end(x))
+        Some(end(x, t))
     }
 
     simd_fn! { Pmull = "neon,aes,crc";
     /// Continues a CRC.
     pub(super) fn crc_pmull(crc: u32, data: &[u8]) -> u32 {
         let new = if data.len() > 16 {
-            if data.len() >= 64 { long(crc, data) } else { short(crc, data) }
+            let t = table(&T);
+            if data.len() >= 64 { long(crc, data, t) } else { short(crc, data, t) }
         } else {
             return tiny(crc, data);
         };

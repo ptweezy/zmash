@@ -227,12 +227,13 @@ fn no_memory() {
         assert!(needs_later("a decompressor", || Some(Decompressor::new()), &mut decompress) > 0);
         let mut d = Decompressor::new();
         decompress(&mut d);
-        // A large stream can be worth larger tables and several lanes, but doesn't need them.
-        for _ in 0..if small() { 1 } else { 8 } {
-            let s = random::large_block(&mut t.rng, if small() { 500 } else { 200_000 });
+        // A large stream can be worth larger tables, several lanes, and a window for them, but doesn't need any of that.
+        for i in 0..if small() { 1 } else { 16 } {
+            let size = [200_000, 40_000, 6000, 1_100_000][i % 4];
+            let s = random::large_block(&mut t.rng, if small() { 500 } else { size });
             let mut out = vec![0; s.out.len()];
             let n = needs("a large stream", || Decompressor::new().decompress(Format::Raw, &s.bytes, &mut out).ok());
-            for more in 0..3 {
+            for more in 0..4 {
                 out.fill(0);
                 zmash::free_unused_memory();
                 with_allocations(n + more, || Decompressor::new().decompress(Format::Raw, &s.bytes, &mut out)).unwrap();
@@ -595,9 +596,9 @@ fn little_memory() {
     let several = several.finish();
     let needs = |format, input: &[u8], read, written| {
         zmash::free_unused_memory();
-        let (before, mut out) = (BYTES.get(), [0; 1000]);
-        let mut d = Decompressor::new();
-        assert_eq!(d.decompress(format, input, &mut out[..written]), Ok(Decompressed { read, written }));
+        let (mut out, mut d) = (vec![0; written], Decompressor::new());
+        let before = BYTES.get();
+        assert_eq!(d.decompress(format, input, &mut out), Ok(Decompressed { read, written }));
         BYTES.get() - before
     };
     let alone = [needs(Format::Zlib, &one, one.len(), 1000), needs(Format::Raw, several, several.len(), 600)];
@@ -617,6 +618,11 @@ fn little_memory() {
         bytes.iter().all(|&n| n <= 22 << 10),
         "{bytes:?} bytes: alone, several blocks, with others behind it, in pieces"
     );
+    // Stored data needs no tables, however long it is, only room for a copy of the input's end.
+    let input = data::make(r, 0, 32_000);
+    let stored = Compressor::new(0).unwrap().compress_to_vec(Format::Zlib, &input);
+    let bytes = needs(Format::Zlib, &stored, stored.len(), input.len());
+    assert!(bytes <= 6 << 10, "{bytes} bytes for a stored block");
 }
 
 /// A decompressor that is kept for a long time sees streams of all kinds, and fails now and then.

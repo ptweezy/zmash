@@ -8,6 +8,7 @@ use super::NoSpace;
 use super::batches::equal;
 use super::block::{Matches, Segment, Stream};
 use crate::common::*;
+use crate::cpu::hidden;
 use crate::mem::clear;
 use core::num::NonZeroU32;
 
@@ -26,7 +27,8 @@ const LONG: usize = 16;
 
 type Found = [u32; 3 * LIST];
 zeroable! {
-    /// If the other finder is [`Middle`](super::middle::Middle), this is in the memory of its tables.
+    /// This is in the memory of the other finder: that of the tables of [`Middle`](super::middle::Middle), or else that of the
+    /// [`Space`](super::batches::Space), which only one of the two needs at a time.
     #[repr(C)]
     #[derive(Clone, Copy)]
     pub(crate) struct Repeats {
@@ -58,9 +60,8 @@ impl Repeats {
         [long, short].map(|last| position.wrapping_sub(last) as usize)
     }
 
-    /// Hands the `count` matches of a piece over to the encoder. Where two of them overlap, the first one ends early. In the loop below,
-    /// the addresses of the lists would take registers away from everything else.
-    #[inline(never)]
+    /// Hands the `count` matches of a piece over to the encoder. Where two of them overlap, the first one ends early.
+    #[inline]
     fn add(&mut self, count: usize, from: usize, to: usize, stream: &mut Stream) -> Result<(), NoSpace> {
         let [starts, ends, _] = self.found.parts::<LIST>();
         for i in 1..=count % LIST {
@@ -98,7 +99,8 @@ impl Repeats {
         }
         loop {
             let own = input.get(at..).and_then(|rest| rest.first_chunk::<{ LONG + 4 }>());
-            let goes_on = at < covered || at < from + PART && at + EARLY >= from + SHORT * count;
+            let done = at.wrapping_sub(from);
+            let goes_on = at < covered || done < PART && done + EARLY >= SHORT * count;
             let Some(own) = own.filter(|_| goes_on) else {
                 if at + LONG + 4 > input.len() {
                     at = input.len();
@@ -127,18 +129,19 @@ impl Repeats {
             if inside {
                 let i = count % LIST;
                 let [starts, _, offsets] = self.found.parts::<LIST>();
-                (through, most) = (from + starts[i] as usize + MIN_MATCH - 1, most.min(1024 * offsets[i] as usize));
+                // If `from` came first, compilers would keep the sum of all that never changes on the stack.
+                (through, most) =
+                    (from + (starts[i] + MIN_MATCH as u32 - 1) as usize, most.min(1024 * offsets[i] as usize));
                 left = if (covered - here).is_multiple_of(4) { tries } else { 1 };
             }
-            // No piece gets much larger, so that a finder that is faster for endless repeats can take over.
-            let limit = from + 4 * PART;
             let (mut found, mut end) = (0, if inside { covered } else { here });
             // One that doesn't go on behind the end is of no use, and most don't. The next bytes show that sooner than all of the match
             // would. Near the end of the input these are others, so there up to 3 bytes can be missed.
             let next = |at: usize| load32(input, at.min(input.len() - 4)) << 8;
             while left > 0 {
                 if offset.wrapping_sub(1) < most.min(through) && next(end) == next(end - offset) {
-                    let to = through + equal(input, limit, through, offset);
+                    // No piece gets much larger, so that a finder that is faster for endless repeats can take over.
+                    let to = through + equal(input, hidden(from) + 4 * PART, through, offset);
                     if to >= end + MIN_MATCH {
                         (found, end) = (offset, to);
                     }
@@ -185,7 +188,7 @@ impl Repeats {
                 offset = offset.min(found);
                 failed = failed << 1 | (offset == found) as u32;
                 if failed % 8 == 7 {
-                    (smallest, period) = (found, found_offset);
+                    smallest = found; // From here on, `failed` stays like that.
                 }
                 count += 1;
                 for (list, x) in [(&mut *starts, start), (&mut *ends, to), (&mut *offsets, offset)] {
@@ -195,6 +198,11 @@ impl Repeats {
                     fixed = from + to as usize;
                 }
                 start = to;
+            }
+            // With this in the loop, 64-bit ARM would keep the period on the stack, and write it there for each token. If that is at the wrong
+            // place, Apple's CPUs take twice as long for all of the input, as in `Passes::walk`.
+            if failed % 8 == 7 {
+                period = found_offset;
             }
             covered = from + start as usize;
         }

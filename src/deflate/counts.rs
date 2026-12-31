@@ -8,11 +8,8 @@ use crate::common::*;
 /// Tokens and literals get counted in groups of this size, of which a sample has whole ones. All of them count in the same table: with
 /// several, a token doesn't have to wait for the same one before it, but adding them up takes as long.
 const TOGETHER: usize = 3;
-/// A sample has one group out of so many tokens, or two more: which of the two changes after each 512 of them. Both are prime numbers, so
-/// in data with records, all their bytes are in it about equally often.
-const STEP: usize = 17;
 /// Each symbol in a sample counts as so many. That's a bit too much, so what hardly shrinks seems to get larger.
-const WEIGHT: u32 = 6;
+pub(crate) const WEIGHT: u32 = 6;
 /// Prices come from the symbols of about so many bytes.
 const MEMORY: usize = 1 << 16;
 
@@ -32,15 +29,24 @@ zeroable! {
 }
 
 impl Counter {
+    /// The counts of an empty piece
+    pub(crate) fn nothing(&self) -> &Counts {
+        self.entries.first_chunk().unwrap()
+    }
+
     #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.entries.iter().all(|&n| n == 0)
     }
 
-    /// Counts all symbols of a piece, or those of a `sample`, each as [`WEIGHT`]. Returns a bit for each row of matches in the table that may
-    /// be needed.
-    pub(crate) fn count(&mut self, words: &[[u8; 4]], input: &[u8], sample: bool, symbols: &mut Counts) -> u32 {
-        let (step, weight) = if sample { (STEP, WEIGHT) } else { (TOGETHER, 1) };
+    /// Counts all symbols of a piece, or those of a sample, each as [`WEIGHT`]. That or 1 is the `weight`. Returns a bit for each row of
+    /// matches in the table that may be needed.
+    ///
+    /// A sample has one group out of 17 or 19 tokens, and of so many literals that aren't tokens: which of the two changes after each 512 of
+    /// them. Both are prime numbers, so in data with records, all their bytes are in it about equally often.
+    pub(crate) fn count(&mut self, words: &[[u8; 4]], input: &[u8], weight: u32, symbols: &mut Counts) -> u32 {
+        let sample = weight > 1;
+        let step = TOGETHER * weight as usize - sample as usize;
         let entries = &mut self.entries;
         // Where the next group of tokens, and of literals, begins. If that's behind the end of a part, it's in the next one.
         let mut next = [0; 2];
@@ -113,7 +119,7 @@ fn collect(entries: &mut [u32; ENTRIES], symbols: &mut Counts, one: u32) -> u32 
 /// The size of all extra bits
 pub(crate) fn extra_size(counts: &Counts) -> u64 {
     // The first 8 lengths don't have any.
-    bits(&counts[LENGTHS + 8..], &EXTRA[8..])
+    bits(&counts[LENGTHS + 8..], &EXTRA[8..SYMBOLS - LENGTHS])
 }
 
 /// The size of a block with a table that is given, without the 3 bits that every block starts with: the lowest bits of an entry say how
@@ -123,7 +129,7 @@ pub(crate) fn size_with(counts: &Counts, table: &Table) -> u64 {
     let mut size = 0;
     for (&count, &entry) in counts[..SYMBOLS].iter().zip(table) {
         no_unrolling();
-        size += count as u64 * (entry & 63);
+        size += count as u64 * entry as u8 as u64;
     }
     size
 }
@@ -177,6 +183,12 @@ fn log_int(x: u32) -> u32 {
     64 * (253 - 4 * a - 2 * b - c) + (x << c >> 25)
 }
 
+/// A number times its own logarithm. This may go around.
+#[inline(never)]
+fn times_log(x: u32) -> u32 {
+    x.wrapping_mul(log(x))
+}
+
 /// About how many bits a block takes that has all symbols of both, times 256: the codewords, as short as they could be at best,
 /// and the header, 2 bits for each symbol and the `price`. The extra bits, which don't depend on where a block ends, are missing.
 #[inline(never)]
@@ -196,19 +208,21 @@ pub(crate) fn estimate(a: &Counts, b: &Counts, price: u32) -> u32 {
         less[i] = less[i].wrapping_add(unused[i] << 9);
     }
     let offsets = sum(&a[OFFSETS..]) + sum(&b[OFFSETS..]);
-    let mut size = 256 * (2 * a.len() as u32 + price);
-    for all in [offsets, sum(&all) - offsets] {
-        size = size.wrapping_add(all.wrapping_mul(log(all)));
-    }
-    size.wrapping_sub(sum(&less))
+    let size = 256 * (2 * a.len() as u32 + price);
+    size.wrapping_add(times_log(offsets)).wrapping_add(times_log(sum(&all) - offsets)).wrapping_sub(sum(&less))
 }
 
 /// Adds the counts of a piece with so many bytes, and forgets as many of the others that are the oldest.
+///
+/// On 64-bit ARM, its caller needs fewer registers if this is a function of its own.
+#[cfg_attr(target_arch = "aarch64", inline(never))]
 pub(crate) fn learn(recent: &mut Counts, counts: &Counts, bytes: usize) {
     let part = (bytes.min(MEMORY) / (MEMORY / 1024)) as u32;
-    for (recent, counts) in recent.as_chunks_mut::<4>().0.iter_mut().zip(counts.as_chunks::<4>().0) {
+    // The compiler makes vectors out of `N` steps. SSE2 can't multiply 4 numbers with 32 bits, and what takes the place of that is long.
+    const N: usize = if cfg!(target_arch = "x86_64") { 1 } else { 4 };
+    for (recent, counts) in recent.as_chunks_mut::<N>().0.iter_mut().zip(counts.as_chunks::<N>().0) {
         no_unrolling();
-        for i in 0..4 {
+        for i in 0..N {
             recent[i] = recent[i] - (recent[i] * part >> 10) + counts[i];
         }
     }
@@ -223,7 +237,8 @@ pub(crate) fn lengths(counts: &[u32], lens: &mut [u8]) -> (u32, u32) {
     let all = log(number) + 128;
     for (&count, to) in counts.iter().zip(lens) {
         no_unrolling();
-        let len = ((all - log(count)) >> 8).clamp(1, 15) * (count != 0) as u32;
+        #[allow(clippy::manual_clamp)] // This way, it takes fewer bytes.
+        let len = ((all - log(count)) >> 8).max(1).min(15) * (count != 0) as u32;
         *to = len as u8;
         size += count * len;
     }

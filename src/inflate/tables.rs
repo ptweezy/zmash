@@ -42,13 +42,14 @@
 //! - `offset`, for the loop that decodes one position at a time. Bits 0–5: bits used by the code and its extra bits, 9–12:
 //!   bits used by the code, 16–31: what to add to the extra bits. [`LONG`] for long and invalid codes, and in the loop for 32-bit CPUs, for
 //!   what uses more than [`OFFSET_MAX`] bits.
-//! - `offset_x`, for the replay: see [`offset_x`]. [`OFFSET_LONG`] for long and invalid codes. The second one of each two is for
+//! - `offset_x`, for the replay: see [`offset_x`]. An offset of 0 for long and invalid codes. The second one of each two is for
 //!   entries with `NO_OFFSET`. If the next code is a literal that fits in these bits, a step takes it, too (see
-//!   [`MORE_LITERALS`]): then bit 24 is set, bits 16–23 are the literal, and the bits used are those of its code. Otherwise,
-//!   these are 0. Taken as an offset, both are harmless: from [`DUMMY_OFFSET`] to twice as much.
+//!   [`MORE_LITERALS`]): then bit 8 of the base is set, bits 0–7 of it are the literal, and the bits used are those of its code. Otherwise,
+//!   these are 0. With [`HAS_X`], both are harmless if they are taken as an offset: from [`DUMMY_OFFSET`] to twice as much. Without it, nobody
+//!   takes the second one as an offset, and there is something else in its other bits (see [`Large::offset_x`]).
 use super::header::{Code, Codes, OFFSETS, REPEATS};
 use super::narrow::OFFSET_MAX;
-use super::step_bits::{Columns, StepBits, literal_column, offset_column};
+use super::step_bits::{Cell, Columns, StepBits, literal_column, offset_column};
 use crate::common::*;
 use crate::mem::{Constant, Once};
 use core::hint::select_unpredictable;
@@ -72,8 +73,6 @@ pub(super) const ROW: u32 = 0x1f00;
 pub(super) const SHORT_MATCH: usize = 30;
 /// Where an entry without an offset copies from
 pub(super) const DUMMY_OFFSET: usize = 1024;
-/// In `offset_x`: the code is too long, or invalid.
-pub(super) const OFFSET_LONG: u32 = 0x20;
 /// Whether the records of the lanes have an `x` (see `replay/mod.rs`). Only the loop for x86-64 is faster without.
 pub(super) const HAS_X: bool = !cfg!(all(target_arch = "x86_64", target_feature = "sse2"));
 /// The size of the tables that the replay needs without `x`
@@ -128,18 +127,17 @@ impl Constants {
             self.first();
         }
     }
-    #[cold]
-    #[inline(never)]
     fn first(&mut self) {
-        for (i, to) in self.rows.as_flattened_mut().iter_mut().enumerate().skip(16) {
+        // Both start with a 0, which is there already.
+        for i in 1..256 {
             no_unrolling();
-            *to = (i as u32 % 16 % (i as u32 / 16)) as u8;
-        }
-        for i in 0..self.reversed.len() / 8 {
-            no_unrolling();
-            // Of eight in a row, the lowest three bits become the highest ones.
-            let same = (self.reversed[i] >> 3) as u64 * 0x0101_0101_0101_0101;
-            put(&mut self.reversed, 8 * i, (0xe060_a020_c040_8000 | same).to_le_bytes());
+            if let Some(to) = self.rows.as_flattened_mut().get_mut(16 + i) {
+                *to = (i as u32 % 16 % (1 + i as u32 / 16)) as u8;
+            }
+            if REVERSED != 0 {
+                // Half of the number has the same bits, but for the lowest one, each one place lower.
+                self.reversed[i] = self.reversed[i / 2] / 2 | (i as u8) << 7;
+            }
         }
         let (mut length, mut offset) = ((MIN_MATCH as u32) << 24, 1 << 16);
         for i in 0..30 {
@@ -180,15 +178,16 @@ impl Constants {
     }
 }
 
-/// How SIMD code gets an offset from an input in which it ends after `total` bits, and before that has `extra` bits: with
-/// 32-bit shifts, `(input << (32 - total)) >> (32 - extra) + base`. Bits 0–7 and 8–15 are what the CPU's shift instructions
-/// need for that, and 16–31 the base. With [`HAS_X`], bits 0–7 are the total itself, because the lanes use them, too.
+/// How SIMD code gets an offset from an input in which it ends after `total` bits, and before that has `extra` bits. Bits 0–15 are its base,
+/// 16–23 the number of extra bits, and 24–31 that of the bits in front of them: `input >> (total - extra)`, with a mask, is what to add. With
+/// [`HAS_X`], this is `(input << (32 - total)) >> (32 - extra) + base`, with 32-bit shifts. Bits 0–7 are the total itself, because the lanes use
+/// them, too, 8–15 are what the CPU's shift instructions need for the other shift, and 16–31 are the base.
 pub(super) const fn offset_x(base: u32, total: u32, extra: u32) -> u32 {
     if HAS_X {
         // NEON shifts to the right by negative numbers.
         total | (extra + 224) << 8 | base << 16
     } else {
-        (32 - total) | (32 - extra) << 8 | base << 16
+        base | extra << 16 | (total - extra) << 24
     }
 }
 
@@ -217,15 +216,15 @@ zeroable! {
     pub(crate) struct Large {
         pub(super) litlen: [u32; 1 << LITLEN_BITS],
         pub(super) step_bits: StepBits,
-        /// Only for records without `x`: the one for matches in the lower half, and the other one in the upper half
+        /// Only for records without `x`: the one for matches in the lower half. The upper half has the base of the other one, and in its bits
+        /// 16–31 the mask for the extra bits of the match: bit 16 + n is set if there are not more than n of them.
         pub(super) offset_x: [u64; REPLAY_CODES],
-        scratch: Scratch,
         /// Bits per symbol * 1024 that a compressor expected when it made the code: every code of n bits is right for a symbol
         /// that comes up once in 2^n. (Up to `build_for_lanes`, these are 64 times as many, without the bits of the offsets.)
         pub(super) symbol_bits: u32,
         /// How many of 2^16 symbols it expected to be matches of up to 16 bytes, of up to 32, and of more
         pub(super) matches: [u32; 3],
-        /// The bits of the shortest litlen code
+        /// The bits of the shortest litlen code, if `HAS_X`
         shortest: usize,
         /// Everything that the lanes need is there.
         pub(super) is_ready: bool,
@@ -241,20 +240,6 @@ impl core::ops::Deref for Tables<'_> {
     #[inline(always)]
     fn deref(&self) -> &Large {
         self.more
-    }
-}
-zeroable! {
-    /// Space for [`build_pairs`](Large::build_pairs)
-    #[repr(C, align(64))]
-    pub(super) struct Scratch {
-        /// What can come second in an entry: all literals, and all lengths up to [`SHORT_MATCH`]. These are where its own
-        /// entry is, in bits 16–23 which literal it is, and what it adds to the entry of a literal in front of it.
-        places: [u32; 512],
-        adds: [u32; 512],
-        /// Where those that use n bits start in both. Literals come first.
-        starts: [u32; 16],
-        /// The codes of all length symbols, and their entries
-        lengths: [[u32; 2]; 32],
     }
 }
 
@@ -294,21 +279,23 @@ pub(super) fn fill(table: &mut [u32], code: Code) {
 /// Makes a table twice as large: for one more bit in the index, which doesn't change the entries so far.
 #[inline(never)]
 fn double(table: &mut [u32], size: usize) {
-    if size < 16 {
-        // What is copied too much gets overwritten later.
-        let low: [u32; 16] = *table.first_chunk().unwrap();
-        *table[size..].first_chunk_mut().unwrap() = low;
-    } else if PLAIN_32 {
-        // Without SIMD, a copy of 64 bytes would be a call.
+    if (PLAIN_32 || cfg!(target_arch = "x86_64")) && size >= 16 {
+        // Without SIMD, a copy of 64 bytes would be a call, and on x86-64, one call for all takes less time than the loop, and less code.
         if let Some((low, high)) = table.split_at_mut_checked(size)
             && let Some(high) = high.get_mut(..size)
         {
             high.copy_from_slice(low);
         }
-    } else if let Some((low, high)) = table.split_at_mut_checked(size) {
-        for (h, l) in high.as_chunks_mut::<16>().0.iter_mut().zip(low.as_chunks::<16>().0) {
-            *h = *l;
-        }
+        return;
+    }
+    // If there are fewer than 16, what is copied too much gets overwritten later.
+    let mut rest = table;
+    for _ in 0..size.div_ceil(16) {
+        no_unrolling();
+        let Some(part) = rest.get_mut(..size + 16) else { break };
+        let low: [u32; 16] = *part.first_chunk().unwrap();
+        *part.last_chunk_mut().unwrap() = low;
+        rest = &mut rest[16..];
     }
 }
 
@@ -326,7 +313,14 @@ pub(super) struct Symbol {
 
 impl View<'_> {
     /// The symbol that starts at the lowest bit of `b`, which needs [`STEP_BITS_MAX`] bits. Its code can be of any length.
+    #[inline(always)]
     pub(super) fn symbol(&self, b: u64) -> Symbol {
+        let (x, y) = self.find(b);
+        Symbol { entry: x as u32, len: (x >> 32) as u32, offset: y as u32, bits: (y >> 32) as u32 }
+    }
+    /// The same as two numbers, which are returned in registers
+    #[inline(never)]
+    fn find(&self, b: u64) -> (u64, u64) {
         let Small { offset, codes, .. } = self.small;
         // An entry can have two symbols. Only literals without another one and what is special have an odd number here, except for a
         // literal and a match.
@@ -344,7 +338,7 @@ impl View<'_> {
             s.offset = (o >> 16) + more;
             s.bits += o & 63;
         }
-        s
+        (s.entry as u64 | (s.len as u64) << 32, s.offset as u64 | (s.bits as u64) << 32)
     }
 }
 
@@ -441,10 +435,13 @@ impl Small {
         let (shortest, longest, symbol_bits, mut lanes_fit) = shape(codes.litlen());
         let mut bits = 0;
         if let Some(more) = large {
-            (more.is_ready, more.shortest, more.symbol_bits) = (false, shortest, symbol_bits);
-            more.build_pairs(codes.litlen());
+            (more.is_ready, more.symbol_bits) = (false, symbol_bits);
+            if HAS_X {
+                more.shortest = shortest;
+            }
+            more.build_pairs(codes.litlen(), litlen);
             // If a length and an offset have codes of one bit, most tokens are probably the same.
-            lanes_fit = lanes_fit && !(codes.litlen().count(1) != 0 && codes.offset().count(1) != 0);
+            lanes_fit &= !(codes.litlen().count(1) != 0 && codes.offset().count(1) != 0);
         } else {
             (bits, lanes_fit) = (longest.clamp(5, SMALL_BITS), false);
             fill(&mut litlen[..1 << bits], codes.litlen());
@@ -478,7 +475,7 @@ impl Small {
 impl Tables<'_> {
     /// See [`View::symbol`].
     pub(super) fn symbol(&self, b: u64) -> Symbol {
-        self.small.view(Some(self.more)).symbol(b)
+        View { litlen: &self.more.litlen, small: self.small }.symbol(b)
     }
 }
 
@@ -488,11 +485,17 @@ impl Large {
     ///
     /// The table doubles with every index bit. Then the entries that need exactly this many bits are added, each of them
     /// once: single symbols, and all pairs of a literal and an entry that has been added before.
-    #[cfg_attr(not(target_arch = "aarch64"), inline(never))]
-    fn build_pairs(&mut self, code: Code) {
+    ///
+    /// `space` can be anything, and is junk after that.
+    fn build_pairs(&mut self, code: Code, space: &mut [u32; 1 << SMALL_BITS]) {
         const MASK: usize = (1 << LITLEN_BITS) - 1;
-        let Large { litlen: table, symbol_bits, matches, scratch: Scratch { places, adds, starts, lengths }, .. } =
-            self;
+        let Large { litlen: table, symbol_bits, matches, .. } = self;
+        let mut space = space.as_chunks_mut::<512>().0.iter_mut();
+        // What can come second in an entry: all literals, and all lengths up to [`SHORT_MATCH`]. `places` are where its own entry is, and
+        // in bits 16–23 which literal it is, and `adds` what it adds to the entry of a literal in front of it.
+        let [places, adds, more, _] = core::array::from_fn(|_| space.next().unwrap());
+        let (starts, more) = more.split_first_chunk_mut::<16>().unwrap(); // where those that use n bits start in both. Literals come first.
+        let lengths = more.as_chunks_mut::<2>().0; // the codes of all length symbols, and their entries
         let c = &code.codes.constants;
         let mut num = 0;
         // Which of `lengths` use n bits with their extra bits. 12 stands for more, too.
@@ -506,11 +509,11 @@ impl Large {
             double(table, 1 << (bits - 1));
             starts[bits] = num as u32;
             for &symbol in code.of_length(bits) {
-                let at = c.reverse8(v) << 8 | c.reverse8(v >> 8);
+                let at = (c.reverse8(v) << 8 | c.reverse8(v >> 8)) & MASK;
                 v += 1 << (16 - bits);
                 if symbol < EOB as u16 {
                     let literal = symbol as u32;
-                    table[at & MASK] = (LITERAL | literal << 16) + uses(bits as u32);
+                    table[at] = (LITERAL | literal << 16) + uses(bits as u32);
                     places[num & 511] = at as u32 | literal << 16;
                     adds[num & 511] = (1 << 6) + uses(bits as u32) + (literal << 24);
                     num += 1;
@@ -518,12 +521,13 @@ impl Large {
                 }
                 let e = c.other(symbol) + uses(bits as u32);
                 if e & NO_OFFSET != 0 {
-                    table[at & MASK] = e & !(15 << 9); // the end of the block
+                    table[at] = e & !(15 << 9); // the end of the block
                     continue;
                 }
                 lengths[num_lengths & 31] = [at as u32, e];
                 let share = 1 << 16 >> bits;
-                matches[(((e >> 24) + (e >> 6 & 3) - 1) / 16).min(2) as usize] += share;
+                // Symbols 268 and 273 are the first ones for more than 16 bytes, and for more than 32.
+                matches[(symbol >= 268) as usize + (symbol >= 273) as usize] += share;
                 *symbol_bits += share * (e & 63);
                 lengths_with[(e as usize & 63).min(LITLEN_BITS)] |= 1 << num_lengths;
                 num_lengths += 1;
@@ -554,11 +558,10 @@ impl Large {
                     e = e.wrapping_add(1 << 24);
                 }
             }
-            starts[bits + 1] = num as u32;
 
             for n in 1..bits {
                 let start = starts[n] as usize;
-                let firsts = places.get(start..start + code.num_literals(n) as usize).unwrap_or_default();
+                let firsts = part(places, start..start + code.num_literals(n) as usize);
                 for second in starts[bits - n]..starts[bits - n + 1] {
                     let at = places[second as usize & 511] << n;
                     let add = adds[second as usize & 511].wrapping_add(LITERAL + uses(n as u32));
@@ -593,13 +596,18 @@ fn set_columns(
     for (i, (e, l)) in offset.iter().zip(literals).enumerate() {
         let (total, code, is_long) = (e & 63, e >> 9 & 15, e & LONG != 0);
         sum += total;
-        let x = offset_x(e >> 16, total, total - code);
-        first[i] = if is_long { 0 } else { offset_column(x, total, code) };
+        let extra = total - code;
+        let x = offset_x(e >> 16, total, extra);
+        // A long or invalid code stops the lane, so bits 0–5 are 0 then. With `HAS_X`, the others have to be 0, too.
+        first[i] = if HAS_X && is_long { 0 } else { offset_column(x, total, code) - ((e & LONG) >> 8) as Cell };
         let (text, n) = if MORE_LITERALS && *l >> 6 & 3 == 1 { (1 << 8 | *l >> 16, *l & 63) } else { (0, 0) };
-        let y = offset_x(DUMMY_OFFSET as u32 | text, n, 0);
+        let y = DUMMY_OFFSET as u32 | text;
+        // (Without `x`, bits 9–15 of this base don't matter. With the number of bits in there, the compiler makes it once, with 32 bits, and
+        // otherwise a second time with 8 bits, which takes 96 bytes more.)
+        let y = if HAS_X { offset_x(y, n, 0) } else { y | n << 9 | u32::MAX << 16 << extra };
         second[i] = literal_column(y, n);
         if let Some(both) = xs.get_mut(i) {
-            *both = if is_long { OFFSET_LONG } else { x } as u64 | (y as u64) << 32;
+            *both = x as u64 | (y as u64) << 32;
         }
     }
     sum
@@ -613,7 +621,8 @@ lanes_fn! {
         let mut moment = Moment { literals: [0; 1 << OFFSET_BITS], columns: [[0; 1 << OFFSET_BITS]; 2] };
         let bits = set_columns(&mut moment, offset, codes, &mut more.offset_x);
         more.symbol_bits = (more.symbol_bits + (bits * more.matches.iter().sum::<u32>() >> 8)) >> 6;
-        more.step_bits.build(&mut moment.columns, more.shortest);
+        // Nothing uses the rows for fewer bits than the shortest code has. Without `x`, it takes hardly any time to make them, too.
+        more.step_bits.build(&mut moment.columns, if HAS_X { more.shortest } else { 1 });
         more.is_ready = true;
     }
 }

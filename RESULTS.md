@@ -22,7 +22,7 @@ This page compares zmash with the fastest other libraries that compress and deco
 | Speed of decompression | 77 of 90 cases | 13 |
 | Speed of compression, sequencing data | 157 of 162 cases | 5 |
 | Speed of decompression, sequencing data | 5 of 54 cases | 49 |
-| Memory | 28 of 74 cases | 46 |
+| Memory | 29 of 73 cases | 44 |
 <!-- end -->
 
 The tables below list all tests, the smallest lead first. "Now" is how many times as fast zmash is as the best other library whose output is at least as small, or at most 0.1% larger. The rows "others are faster, with larger output" make the opposite comparison: they start from a level of another library and take the fastest level of zmash whose output is as small. Where only level 10 is that small, the number is tiny, because level 10 is made for size alone. A row goes away when its goal is reached on all CPUs. The rows with BAM and FASTQ, which are [sequencing data](#sequencing-data), only cover some of the CPUs.
@@ -471,39 +471,39 @@ The numbers above add up the times of 12 files, so the files that take longest c
 This table compares level 10 with the strongest settings of the other libraries, for 1 MB of each file. The smallest other output is the best one from libdeflate + PRs -12, 7-Zip -10, Zultra, Zopfli -15 and ECT -9, -10060 and -30250. ECT -30250 takes about 100 times as long as level 10.
 
 <!-- cpus.py smallest -->
-With 8 of 30 files, no other library's output is smaller. On average, the output is 0.05% larger than the best of all others for each file, and at most 0.56% larger (table.csv). In total over all files, level 10's output is larger than that of ECT -30250 (by 0.02%), and smaller than that of all other settings, by 0.08% (ECT -10060) to 1.38% (Zultra -1).
+With 22 of 30 files, no other library's output is smaller. On average, the output is 0.12% smaller than the best of all others for each file, and at most 0.13% larger (period7). In total over all files, level 10's output is smaller than that of every other setting, by 0.16% (ECT -30250) to 1.56% (Zultra -1).
 
 | File | Ratio | zmash, level 10 | Smallest other output | Made by | Difference |
 |---|---:|---:|---:|---:|---:|
-| dickens | 2.752 | 381,029 | 380,643 | ECT -30250 | **+0.10%** |
-| mozilla | 3.635 | 288,462 | 288,314 | ECT -30250 | **+0.05%** |
-| mr | 2.814 | 372,664 | 371,816 | ECT -30250 | **+0.23%** |
-| nci | 11.668 | 89,871 | 89,843 | ECT -30250 | **+0.03%** |
-| ooffice | 1.952 | 537,188 | 536,678 | ECT -30250 | **+0.10%** |
-| osdb | 2.775 | 377,858 | 377,694 | ECT -10060 | **+0.04%** |
-| reymont | 3.943 | 265,962 | 265,663 | ECT -30250 | **+0.11%** |
-| samba | 8.491 | 123,493 | 123,696 | ECT -10060 | -0.16% |
-| sao | 1.375 | 762,343 | 761,724 | ECT -30250 | **+0.08%** |
-| webster | 3.507 | 298,954 | 298,699 | ECT -9 | **+0.09%** |
-| x-ray | 1.425 | 735,902 | 739,967 | ECT -10060 | -0.55% |
-| xml | 29.030 | 36,120 | 36,062 | ECT -10060 | **+0.16%** |
-| base64 | 1.324 | 791,806 | 791,719 | ECT -30250 | **+0.01%** |
-| csv | 3.524 | 297,589 | 297,243 | ECT -30250 | **+0.12%** |
-| dna | 3.608 | 290,604 | 291,703 | ECT -30250 | -0.38% |
-| hex | 1.956 | 536,007 | 535,809 | libdeflate + PRs -12 | **+0.04%** |
-| html | 12.036 | 87,120 | 87,196 | ECT -30250 | -0.09% |
-| jsonrec | 8.216 | 127,619 | 127,395 | ECT -30250 | **+0.18%** |
-| log | 5.081 | 206,374 | 206,057 | ECT -10060 | **+0.15%** |
-| manual | 8.443 | 124,196 | 123,874 | ECT -30250 | **+0.26%** |
+| dickens | 2.753 | 380,843 | 380,643 | ECT -30250 | **+0.05%** |
+| mozilla | 3.643 | 287,797 | 288,314 | ECT -30250 | -0.18% |
+| mr | 2.825 | 371,126 | 371,816 | ECT -30250 | -0.19% |
+| nci | 11.696 | 89,653 | 89,843 | ECT -30250 | -0.21% |
+| ooffice | 1.955 | 536,417 | 536,678 | ECT -30250 | -0.05% |
+| osdb | 2.775 | 377,883 | 377,694 | ECT -10060 | **+0.05%** |
+| reymont | 3.946 | 265,753 | 265,663 | ECT -30250 | **+0.03%** |
+| samba | 8.505 | 123,289 | 123,696 | ECT -10060 | -0.33% |
+| sao | 1.376 | 761,852 | 761,724 | ECT -30250 | **+0.02%** |
+| webster | 3.510 | 298,755 | 298,699 | ECT -9 | **+0.02%** |
+| x-ray | 1.432 | 732,447 | 739,967 | ECT -10060 | -1.02% |
+| xml | 29.139 | 35,985 | 36,062 | ECT -10060 | -0.21% |
+| base64 | 1.324 | 791,798 | 791,719 | ECT -30250 | **+0.01%** |
+| csv | 3.531 | 296,978 | 297,243 | ECT -30250 | -0.09% |
+| dna | 3.610 | 290,428 | 291,703 | ECT -30250 | -0.44% |
+| hex | 1.956 | 536,008 | 535,809 | libdeflate + PRs -12 | **+0.04%** |
+| html | 12.045 | 87,052 | 87,196 | ECT -30250 | -0.17% |
+| jsonrec | 8.233 | 127,360 | 127,395 | ECT -30250 | -0.03% |
+| log | 5.090 | 206,019 | 206,057 | ECT -10060 | -0.02% |
+| manual | 8.474 | 123,746 | 123,874 | ECT -30250 | -0.10% |
 | period1000 | 171.954 | 6,098 | 6,118 | Zopfli -15 | -0.33% |
-| period256 | 241.552 | 4,341 | 4,351 | ECT -10060 | -0.23% |
-| period7 | 675.194 | 1,553 | 1,553 | ECT -10060 | +0.00% |
-| program | 4.048 | 259,023 | 258,708 | ECT -30250 | **+0.12%** |
-| python | 4.553 | 230,314 | 229,798 | ECT -30250 | **+0.22%** |
-| table.csv | 7.943 | 132,019 | 131,282 | ECT -30250 | **+0.56%** |
-| table.json | 15.807 | 66,336 | 66,228 | ECT -30250 | **+0.16%** |
-| table.xml | 23.641 | 44,354 | 44,247 | ECT -30250 | **+0.24%** |
-| words | 3.073 | 132,355 | 131,930 | ECT -30250 | **+0.32%** |
+| period256 | 241.107 | 4,349 | 4,351 | ECT -10060 | -0.05% |
+| period7 | 674.325 | 1,555 | 1,553 | ECT -10060 | **+0.13%** |
+| program | 4.061 | 258,189 | 258,708 | ECT -30250 | -0.20% |
+| python | 4.568 | 229,557 | 229,798 | ECT -30250 | -0.10% |
+| table.csv | 7.991 | 131,213 | 131,282 | ECT -30250 | -0.05% |
+| table.json | 15.836 | 66,214 | 66,228 | ECT -30250 | -0.02% |
+| table.xml | 23.712 | 44,221 | 44,247 | ECT -30250 | -0.06% |
+| words | 3.086 | 131,795 | 131,930 | ECT -30250 | -0.10% |
 | zeros | 1015.078 | 1,033 | 1,033 | ECT -10060 | +0.00% |
 <!-- end -->
 
@@ -630,17 +630,17 @@ These tables show how much memory a compressor or decompressor has in use while 
 
 | Compression, KB in use | 1 KB | 4 KB | 64 KB | 1 MB | 1 MB in pieces of 64 KB | 100 messages of 100 bytes |
 |---|---:|---:|---:|---:|---:|---:|
-| **zmash -0** | 7 (19) | 7 (27) | 7 (27) | 7 (27) | **239** (67) | **143** (7) |
-| **zmash -1** | **207** (41) | **251** (53) | **523** (183) | **615** (275) | **719** (275) | **363** (123) |
-| **zmash -2** | **207** (99) | **251** (115) | **523** (271) | **615** (275) | **707** (275) | **247** (123) |
-| **zmash -3** | 191 (645) | **251** (115) | **535** (271) | **651** (275) | **727** (275) | **283** (123) |
-| **zmash -4** | 191 (645) | 211 (251) | 663 (1,995) | 687 (855) | 871 (-) | **283** (123) |
-| **zmash -5** | 191 (645) | 359 (575) | 791 (1,995) | 815 (7,443) | 999 (-) | **283** (123) |
-| **zmash -6** | 191 (645) | 359 (575) | 791 (1,995) | 835 (7,443) | 1,003 (-) | **283** (123) |
-| **zmash -7** | 191 (645) | 359 (575) | 903 (1,995) | 947 (7,443) | 1,115 (-) | **283** (123) |
-| **zmash -8** | 191 (645) | 379 (575) | 967 (1,995) | 1,011 (7,443) | 1,179 (-) | **283** (123) |
-| **zmash -9** | 375 (645) | 579 (575) | **3,599** (1,995) | 5,131 (7,467) | 5,267 (-) | **503** (123) |
-| **zmash -10** | 639 (-) | 867 (1,293) | 6,767 (-) | 47,763 (-) | 10,495 (-) | 699 (-) |
+| **zmash -0** | 11 (19) | 11 (27) | 11 (27) | 11 (27) | **147** (67) | **27** (7) |
+| **zmash -1** | **191** (41) | **219** (53) | **435** (183) | **511** (275) | **631** (275) | **347** (123) |
+| **zmash -2** | **191** (99) | **219** (115) | **435** (271) | **511** (275) | **627** (275) | **239** (123) |
+| **zmash -3** | 151 (645) | **219** (115) | **435** (271) | **535** (275) | **647** (275) | **259** (123) |
+| **zmash -4** | 151 (645) | 155 (251) | 547 (1,995) | 571 (855) | 747 (-) | **159** (123) |
+| **zmash -5** | 151 (645) | 315 (575) | 623 (1,995) | 691 (7,443) | 827 (-) | **159** (123) |
+| **zmash -6** | 151 (645) | 315 (575) | 667 (1,995) | 703 (7,443) | 887 (-) | **159** (123) |
+| **zmash -7** | 151 (645) | 335 (575) | 803 (1,995) | 839 (7,443) | 1,023 (-) | **159** (123) |
+| **zmash -8** | 151 (645) | 347 (575) | 859 (1,995) | 895 (7,443) | 1,079 (-) | **159** (123) |
+| **zmash -9** | 275 (645) | 491 (575) | **3,083** (1,995) | 4,411 (7,467) | 4,507 (-) | **331** (123) |
+| **zmash -10** | 507 (-) | 727 (-) | 4,691 (-) | 10,375 (-) | 7,619 (-) | 927 (-) |
 | libslz -1 | 66 | 66 | 66 | 66 | 67 | 7 |
 | ISA-L -0 | 19 | 27 | 27 | 27 | 87 | 39 |
 | ISA-L -1 | 41 | 53 | 173 | 297 | 361 | 57 |
@@ -667,7 +667,7 @@ These tables show how much memory a compressor or decompressor has in use while 
 
 | Decompression, KB in use | 1 KB | 4 KB | 64 KB | 1 MB | 1 MB in pieces of 64 KB |
 |---|---:|---:|---:|---:|---:|
-| **zmash** | **27** (7) | **247** (7) | **343** (7) | **219** (7) | **411** (51) |
+| **zmash** | **31** (7) | **143** (7) | **279** (7) | **115** (7) | **347** (51) |
 | libslz | 7 | 7 | 7 | 7 | - |
 | libdeflate + PRs | 51 | 51 | 51 | 51 | - |
 | zlib | 19 | 19 | 19 | 19 | 51 |

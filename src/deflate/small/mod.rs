@@ -4,4 +4,4 @@
 //! Each becomes one block. [`find`] looks for matches and chooses among them.
 mod find;
 
-pub(super) use find::{Finder, LIMIT, MOST};
+pub(super) use find::{First, LIMIT, MOST, Small};

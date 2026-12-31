@@ -2,11 +2,13 @@
 //! each, and the encoder gets the matches of each batch.
 use super::NoSpace;
 use super::block::{BLOCK_MAX, HISTORY, Matches, PADDING, Segment, Stream};
+use super::repeats::Repeats;
 use super::table::Constants;
 use crate::common::*;
 use crate::cpu::hidden;
+use crate::mem::seen_as;
 #[cfg(test)]
-use crate::mem::{Junk, Zeroable, is_zero, spoil};
+use crate::mem::{Junk, is_zero, spoil};
 
 /// The part of the input that the passes see. Places in it have 16 bits, so accesses don't need a check.
 pub(super) type Window = [u8; (1 << 16) + 192];
@@ -82,21 +84,55 @@ impl Batch<'_> {
 
 /// The matches of a batch, with places in the window. The first entry stands for what is in front of the batch: it ends at 0
 /// and has the offset of the last match, so that there always is one. For its start, the driver adds up how many bytes no batch
-/// had because a match went on there. A finder that wants to know that sets it back to 0.
+/// had because a match went on there. A finder that wants to know that sets it back to 0. Until it has the matches, a finder can use the
+/// memory behind these entries for something else.
 pub(super) type Found = Matches<[u32; 3 * ROOM]>;
-pub(super) const ROOM: usize = MATCHES + 1 + Matches::SLACK;
+/// This is more than the matches need, because the lists that the fast finders have in this memory before are longer.
+pub(super) const ROOM: usize = MATCHES + 256;
+const _: () = assert!(ROOM > MATCHES + Matches::SLACK);
 zeroable! {
     /// Memory for [`compress`]
     #[repr(C)] // What comes first needs less code.
     pub(super) struct Space {
         /// How long the last copy was
         used: usize,
-        /// What [`strings`] said about the last batch, and memory for it
+        /// What [`strings`] said about the last batch
         kept: u32,
-        places: [u8; 256],
+        /// With this, the lists of `found` begin 32 bytes behind the start, whatever the size of a pointer is.
+        _gap: [u32; (28 - 3 * size_of::<usize>()) / 4],
+        pub(super) memory: Memory,
+    }
+}
+zeroable! {
+    /// What two finders share, see [`Space::repeats`]
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub(super) struct Memory {
         pub(super) found: Found,
+        /// Memory for [`strings`]
+        places: [u8; 256],
+        /// With this, the copy starts where a page does, or a few bytes behind that. So 1 KB of it is in one page: vectors that lie in two
+        /// of them take longer.
+        gap: [u8; GAP],
         /// A copy of the end of the input. In front of it and behind it, there are only zeros.
-        copy: [u8; FRONT + size_of::<Window>()],
+        copy: [u8; FRONT + COPY],
+    }
+}
+plain_struct! { Found { base: usize, count: usize, lists: [u32; 3 * ROOM] } }
+plain_struct! { Memory { found: Found, places: [u8; 256], gap: [u8; GAP], copy: [u8; FRONT + COPY] } }
+
+/// The last windows of an input begin less than [`PADDING`] bytes behind the first one that needs a copy. So they can all be in the same.
+const COPY: usize = size_of::<Window>() + PADDING;
+/// What is in front of it: 32 bytes, the lists of [`Found`], and `places`
+const GAP: usize = 4096 - (32 + size_of::<[u32; 3 * ROOM]>() + 256) % 4096;
+const _: () = assert!(core::mem::offset_of!(Space, memory.found.lists) == 32);
+const _: () = assert!((core::mem::offset_of!(Space, memory.copy)).is_multiple_of(4096));
+
+impl Space {
+    /// The finder for long matches gets the memory. The two take turns, and this one begins anew when it takes over again.
+    pub(super) fn repeats(&mut self) -> &mut Repeats {
+        self.used = COPY;
+        seen_as(&mut self.memory)
     }
 }
 
@@ -104,17 +140,13 @@ zeroable! {
 impl Space {
     /// Puts junk into all that an earlier stream may have changed.
     pub(super) fn spoil(&mut self, junk: &mut Junk) {
-        let Space { found, copy, used, places, kept } = self;
-        let (front, copy) = copy.split_at_mut(FRONT);
-        assert!(found.parts::<ROOM>()[1][0] == 0 && *front == [0; FRONT] && is_zero(&copy[*used..]));
-        spoil(found, junk);
-        Zeroable::spoil(copy, junk);
+        let Space { memory, used, kept, .. } = self;
+        assert!(is_zero(&memory.copy[FRONT + *used..]));
+        spoil(memory, junk);
         spoil(used, junk);
-        spoil(places, junk);
         spoil(kept, junk);
-        found.parts::<ROOM>()[1][0] = 0;
-        *used %= copy.len() + 1;
-        copy[*used..].fill(0);
+        *used %= COPY + 1;
+        memory.copy[FRONT + *used..].fill(0);
     }
 }
 
@@ -174,7 +206,7 @@ pub(super) fn compress(
     passes: &mut dyn FnMut(&Batch, &mut Found, &mut Stream) -> usize,
 ) -> Result<(), NoSpace> {
     let Segment { input, from, closed, .. } = stream.segment;
-    let Space { found, copy, used, places, kept } = space;
+    let Space { memory: Memory { found, places, copy, .. }, used, kept, .. } = space;
     let whole = (from == 0) & closed;
     let new = input.len() - from;
     let mut copied = input.len() + 1; // where the part of the input in `copy` starts
@@ -183,17 +215,22 @@ pub(super) fn compress(
     let mut step = if stream.few { 1 + (new > ALL) as usize } else { step };
     let mut at = from.max(FRONT - ahead).min(input.len());
     if from == 0 {
-        (found.parts::<ROOM>()[2][0], *kept) = (1, 0);
+        // The finder for long matches may have used this memory.
+        let [_, ends, offsets] = found.parts::<ROOM>();
+        (ends[0], offsets[0], *kept) = (0, 1, 0);
+        copy[..FRONT].fill(0);
     }
     // Eight bytes in 1..128 look like text, but not behind a table, whose rows can have letters, too. For small texts, looking for a table
     // would take 2 to 3% of the time.
     if let Some(&bytes) = input.get(at..).and_then(|rest| rest.first_chunk()) {
         let bytes = u64::from_le_bytes(bytes);
-        if ((bytes.wrapping_sub(!0 / 255) | bytes) & (!0 / 255 << 7) == 0) & (*kept == 0) | stream.few {
+        // The highest bit of each byte. The others come from it, because x86-64 takes 10 bytes for such a constant.
+        let high = hidden(!0u64 / 255 << 7);
+        if ((bytes.wrapping_sub(high >> 7) | bytes) & high == 0) & (*kept == 0) | stream.few {
             stream.table = 0;
         }
         // Capital letters, such as those of a sequence of DNA. Matches are short there, so every position counts.
-        if stream.few & (bytes & (!0 / 255 * 0xe0) == !0 / 255 * 0x40) {
+        if stream.few & (bytes & (!0 / 255 * 0xe0) == high >> 1) {
             step = 1;
         }
     }
@@ -220,9 +257,10 @@ pub(super) fn compress(
             let window = match part(padded, start..).first_chunk() {
                 Some(window) if ahead == 0 => window,
                 _ => {
-                    // One copy is enough for the last few batches.
-                    if copied != start {
-                        copied = start;
+                    // One copy is enough for the last few batches, see [`COPY`].
+                    let mut skip = start.wrapping_sub(copied);
+                    if skip > PADDING {
+                        (copied, skip) = (start, 0);
                         let (rest, copy) = (&input[start..], &mut copy[FRONT..]);
                         part_mut(copy, ..rest.len()).copy_from_slice(rest);
                         // The passes may look at all of it, but that must not make a difference.
@@ -231,7 +269,7 @@ pub(super) fn compress(
                         }
                         *used = rest.len();
                     }
-                    copy[FRONT - ahead..].first_chunk().unwrap()
+                    copy[FRONT - ahead + skip..].first_chunk().unwrap()
                 }
             };
             // Where the window begins
@@ -244,7 +282,8 @@ pub(super) fn compress(
                 stream.table = 0;
             }
             let constants = stream.constants;
-            let hash = !0 >> if whole { (limit as u32).leading_zeros().saturating_sub(18) } else { 0 };
+            // As many as the size of the input has, but at most 14
+            let hash = (!0 >> (if whole { limit } else { REACH } as u32).leading_zeros()) << 18;
             let base = before.wrapping_add(origin);
             let step = if strings == 0 { step } else { 1 };
             // x86-64 has no registers left for this here, so its finder does it.
@@ -304,7 +343,7 @@ fn strings(window: &Window, [from, limit]: [usize; 2], places: &mut [u8; 256], c
         let differs = string ^ load(old);
         if differs != 0 && differs << 8 == 0 && old < i {
             let before = core::mem::replace(&mut distance, i - old);
-            count += if distance == before || distance & 7 >> care == 0 { 1 } else { other };
+            count += if (distance == before) | (distance & 7 >> care == 0) { 1 } else { other };
         }
     }
     if wide > 52 {

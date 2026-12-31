@@ -8,7 +8,7 @@
 //! right from the input: their position, whose bits from 32 to 47 are above the number of tokens, and how many there are. That is
 //! for long runs only, because each new part costs a few mispredicted branches. The literals of a part, as well as the tokens in
 //! front of them, are whole groups of what gets counted and written at once.
-use super::block::Matches;
+use super::block::{BLOCK_MAX, Matches};
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 use super::simd::spread_avx2;
 use super::simd::{AT_ONCE, VECTORS, spread};
@@ -46,8 +46,13 @@ pub(crate) const fn most_words(bytes: usize) -> usize {
     (BATCH + 2) * MOST_WORDS + bytes / 128
 }
 
-/// The tokens in a list end before this.
-pub(crate) const CAPACITY: usize = 1 << 16;
+/// The most words in a list: before there are more, blocks get written. Twice as many would hardly make the output any smaller, but with
+/// fewer, there are more blocks in data with few matches, and their codes take time.
+pub(crate) const CAPACITY: usize = 64 << 10;
+const _: () = assert!(most_words(BLOCK_MAX) <= CAPACITY / 2);
+/// More tokens than a part can have, because no list has more words. The lowest 16 bits of a part's first word are their number.
+const COUNT: usize = 1 << 16;
+const _: () = assert!(CAPACITY <= COUNT);
 zeroable! {
     /// The tokens of some pieces. The words are in little-endian order, because some of them are read across their borders.
     #[repr(C)]
@@ -57,15 +62,35 @@ zeroable! {
         pub(crate) words: L,
     }
 }
+/// The words of a list that is long enough for a segment with few new bytes: no token has less than one, and only the ends of parts have
+/// more words.
+pub(crate) type Few = [[u8; 4]; SHORT + VIEW - 1];
+/// More than the words that there can be in such a list, and not more than [`most_words`] says for anything
+const SHORT: usize = super::small::MOST + 129;
+const _: () = assert!(SHORT <= most_words(0));
+impl List {
+    /// Whether so many words fit. It has to be a number that [`most_words`] is a part of.
+    #[inline(always)]
+    pub(crate) fn has_room(&self, words: usize) -> bool {
+        words.wrapping_sub(SHORT) <= self.words.more()
+    }
+}
+trait More {
+    /// How many words there may be after the first [`SHORT`] ones. If the list has fewer, then it has room for all that it ever gets: so this
+    /// wraps around, and is larger than any number of words.
+    fn more(&self) -> usize;
+}
+impl More for [[u8; 4]] {
+    #[inline(always)]
+    fn more(&self) -> usize {
+        self.len().wrapping_sub(VIEW + SHORT)
+    }
+}
 /// The part of the list where the tokens of a batch go, up to 16 words at once. It has room for all matches and the literals between
 /// them, except for long ones.
-type View = [[u8; 4]; BATCH * LONG_RUN + AT_ONCE];
-/// How long the list has to be at least for so many bytes. No token has less than one byte, and only the ends of parts have more
-/// words.
-pub(crate) const fn list_len(bytes: usize) -> usize {
-    let most = bytes + 128;
-    (if most < CAPACITY { most } else { CAPACITY }) + size_of::<View>() / 4
-}
+type View = [[u8; 4]; VIEW];
+/// A list has so many words more than there may be in it.
+pub(crate) const VIEW: usize = BATCH * LONG_RUN + AT_ONCE;
 
 /// Matches are looked at in batches of this size.
 pub(super) const BATCH: usize = 64;
@@ -132,7 +157,7 @@ pub(crate) fn parts<'a>(words: &'a [[u8; 4]], input: &'a [u8]) -> impl Iterator<
     core::iter::from_fn(move || {
         let [count, start, literals]: [_; HEAD] = rest.first_chunk()?.map(u32::from_le_bytes);
         let tokens;
-        (tokens, rest) = rest.split_at_checked(HEAD + count as usize % CAPACITY)?;
+        (tokens, rest) = rest.split_at_checked(HEAD + count as usize % COUNT)?;
         let start = (start as u64 | (count as u64) >> 16 << 32) as usize;
         Some((tokens, input.get(start..start.wrapping_add(literals as usize))?))
     })
@@ -141,9 +166,9 @@ pub(crate) fn parts<'a>(words: &'a [[u8; 4]], input: &'a [u8]) -> impl Iterator<
 /// Goes through a piece of the input and makes its tokens.
 #[repr(C)] // What comes first needs less code.
 pub(crate) struct Maker<'a> {
-    /// How far the tokens go, and where the piece ends
+    /// Where the piece ends, and how far the tokens go
+    pub(crate) end: usize,
     pub(crate) at: usize,
-    end: usize,
     /// The next match to look at
     pub(crate) next: usize,
     pub(crate) matches: &'a Matches,
@@ -173,24 +198,25 @@ impl<'a> Maker<'a> {
         }
     }
 
-    /// Makes tokens until all are done or the list is full. They begin at the word `start` of the list, behind which there has
-    /// to be some room. Returns where they end, and how many of the literals in the list's parts aren't tokens.
+    /// Makes tokens until all are done or the list is nearly full. They begin at the word `start` of the list, behind which there
+    /// has to be some room. Returns where they end, and how many of the literals in the list's parts aren't tokens.
     /// [`is_done`](Self::is_done) tells whether that was all.
     #[inline(never)]
     pub(crate) fn fill(&mut self, list: &mut List, start: usize) -> (usize, usize) {
         let List { batch, words: list } = list;
+        let more = list.more();
         let mut words = Words { list, input: self.input, at: start + HEAD, part: start, direct: 0 };
         words.literals(self.at, self.next_match() - self.at);
         let m = self.matches;
         let room = most_words(self.end - self.at);
-        while self.next <= m.count && words.at + room <= CAPACITY + MOST_WORDS {
+        while self.next <= m.count && words.at + room - (MOST_WORDS + SHORT) <= more {
             let part = |list: usize| batch_of(m, list, self.next);
             let (start, end, offset) = (part(0), part(1), part(2));
             let last = (m.count - self.next).min(BATCH - 1);
             self.next += last + 1;
             let literals = self.next_match() - (m.base + end[last] as usize);
             next_matches(&mut words, batch, &Next { start, end, offset, last, literals, base: m.base });
-            debug_assert!(words.at + MOST_WORDS <= CAPACITY);
+            debug_assert!(words.at + MOST_WORDS + VIEW <= words.list.len());
         }
         words.close(0, 0);
         self.at = self.next_match();
@@ -274,7 +300,8 @@ pub(crate) fn pairs(list: &mut [[u8; 4]], mut at: usize, mut left: u32) -> usize
         let all = left as usize;
         let len = if all > MAX_MATCH { MAX_MATCH.min(all - MIN_MATCH) } else { all };
         left -= len as u32;
-        // As in `length_slot`, where length 258 counts as 259. Its extra bits are too high for the token.
+        // As in `length_slot`, where length 258 counts as 259. Its extra bits are too high for the token. (With a call for each of them, data
+        // with many long matches takes 1% more time at levels 1 and 2.)
         let x = (len - MIN_MATCH) as u32 + (len == MAX_MATCH) as u32;
         let extra = (x | 4).ilog2() - 2;
         let slot = 4 * extra + (x >> extra);

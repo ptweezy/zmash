@@ -4,13 +4,15 @@ use super::super::lanes::{LANES, State};
 use super::super::lanes_plain::{Loop, Window, take_steps};
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 use super::super::lanes_x86::{Loop, Window, take_steps};
-use super::super::store::{BATCH, GROUP, Store, help};
+use super::super::store::{BATCH, GROUP, MOST, NUMBERS, Store, get, help};
 use super::*;
 use crate::mem::zeroed;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 type Replay = fn(&Large, Records, &mut Output) -> usize;
+/// The most numbers that a round has
+const SIZE: usize = NUMBERS;
 /// No lane has a record in the last place that has all parts in the store.
 const LAST: usize = SIZE - (PARTS - 1) * STRIDE - 1;
 
@@ -115,10 +117,11 @@ impl<'a> Block<'a> {
         build_for_lanes(cpu, &mut tables);
 
         let data: Vec<u8> = (0..3000).map(|_| r.next() as u8).collect();
-        let (mut store, mut window): (Box<Store>, _) = (zeroed().unwrap(), Vec::from([0; size_of::<Window>()]));
+        let mut memory: Box<[Number; SIZE]> = zeroed().unwrap();
+        let (mut store, mut window): (Store, _) = (&mut *memory, alloc::vec![0; size_of::<Window>()]);
         let steps = Loop::new(cpu, &data, data.len() as u32 * 8 - 64, window.first_chunk_mut().unwrap()).unwrap();
         let mut state = State::NEW;
-        state.spread(STRIDE as u32);
+        state.spread(MOST as u32);
         for pos in state.pos.iter_mut().take(LANES) {
             *pos = r.below(8000) as u32;
         }
@@ -130,7 +133,7 @@ impl<'a> Block<'a> {
             }
         }
         let steps = |k: usize| state.begin[k] as usize..state.step[k] as usize;
-        let records = (0..LANES).flat_map(steps).map(|i| store.get(i)).collect();
+        let records = (0..LANES).flat_map(steps).map(|i| get(&store, i as u32)).collect();
         Some(Block { tables, records })
     }
 
@@ -194,21 +197,21 @@ impl<'a> Block<'a> {
 }
 
 /// Records in the order of the output, as the last ones of the store
-struct List(Vec<u32>, usize);
+struct List(Vec<Number>, usize);
 impl List {
     /// Behind these records, there can be some without any output, so that they are whole groups.
     fn new(records: &[[u32; 3]]) -> List {
         let from = LAST - records.len().next_multiple_of(GROUP);
-        let mut all = alloc::vec![0; SIZE];
+        let mut all = alloc::vec![[0; 4]; SIZE];
         for (i, record) in records.iter().enumerate() {
             for (part, v) in all[from + i..].iter_mut().step_by(STRIDE).zip(record) {
-                *part = *v;
+                *part = v.to_ne_bytes();
             }
         }
         List(all, from)
     }
     fn records(&mut self) -> Records<'_> {
-        Records { all: self.0.first_chunk_mut().unwrap(), from: self.1, to: LAST }
+        Records { all: self.0.first_chunk_mut::<SIZE>().unwrap(), from: self.1, to: LAST }
     }
 }
 
@@ -220,7 +223,7 @@ fn compare(t: &Large, records: &[[u32; 3]], before: &[u8], room: usize, what: &s
     // What the caller of a version sees: how many records are done, and where the output ends
     let run = |replay: Replay, n: usize| {
         let mut data = start.clone();
-        let mut out = Output { data: &mut data, at: before.len(), max };
+        let mut out = Output::new(&mut data, before.len(), max);
         let n = replay(t, List::new(&records[..n]).records(), &mut out);
         let at = out.at;
         ((n, at), data)

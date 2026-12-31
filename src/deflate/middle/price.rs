@@ -7,8 +7,8 @@ use super::find::*;
 use super::simd::*;
 use super::*;
 
-/// Stands for 0 where numbers can be negative
-pub(super) const NOTHING: u8 = 16;
+/// Stands for 0 where numbers can be negative, but not less than -7
+pub(super) const NOTHING: u8 = 8;
 
 zeroable! {
     #[repr(C)] // What comes first needs less code.
@@ -30,8 +30,10 @@ zeroable! {
         pub(super) above: u8,
         /// Which look-ups are the best ones: a number for [`Effort`]
         pub(super) effort: u8,
+        /// The next two begin at a multiple of 16 bytes, where a NEON register takes one instruction instead of two.
+        _room: [u8; 10],
         /// The price of each offset symbol with its extra bits
-        offset: [u8; 32],
+        pub(super) offset: [u8; 32],
         /// The price of each literal, which is less than 16: the upper half of a byte is for one that is 128 more
         literal: [u8; 128],
     }
@@ -41,7 +43,8 @@ impl Prices {
     /// What everything has cost lately. If the data isn't known yet, that says little about the look-ups that it needs.
     #[inline(never)]
     pub(super) fn update(&mut self, stream: &mut Stream, unsure: bool) {
-        let (lens, average, literals) = stream.lengths();
+        let (average, literals) = stream.lengths();
+        let lens = stream.typical();
         // Random bytes that come again somewhere else cost little on average, but their literals are never cheap.
         let mut cost = literals + average.max(48);
         if self.effort == 0 || lens.litlen[EOB + 1] == 1 {
@@ -51,7 +54,7 @@ impl Prices {
         self.set(lens, (average + 8) / 16);
     }
 
-    #[inline(never)]
+    #[inline]
     pub(super) fn set(&mut self, lens: &Lengths, average: u32) {
         // Symbols that weren't used get typical prices, and lengths that were rare, too. If they were expensive, they would never be
         // used again.
@@ -59,12 +62,13 @@ impl Prices {
         // From 11 bytes on, two lengths share a symbol and need one more bit.
         let price = |len: usize| {
             let slot = (len - MIN_MATCH).min((len + 5) / 2);
-            bits(lens.litlen[EOB + 1 + slot % 16], 7).min(7) + (len > 10) as i32
+            // 7 is the most, and what a symbol gets that wasn't used.
+            (lens.litlen[EOB + 1 + slot % 16] as u32).wrapping_sub(1).min(6) as i32 + 1 + (len > 10) as i32
         };
         let each = average.min(4) as i32;
-        // Nothing is better than the longest one, unless a byte costs next to nothing. Then this is good enough.
+        // Nothing is better than the longest one, unless a byte costs next to nothing. Then a literal is as good.
         let gain = LONG as i32 * each - price(LONG);
-        let best = gain.max(each);
+        let best = gain.max(0);
         let mut longer = (best - gain) as u8;
         self.long = longer + LONG as u8 * each as u8;
         for len in (MIN_MATCH..=LONG).rev() {
@@ -87,7 +91,7 @@ impl Prices {
             *to = (bits(len, 5) + offset_extra(i) as i32) as u8;
         }
         (self.no_literal, self.best, self.average) = ((best - each) as u8, best as u8, each as u8);
-        self.above = average.saturating_sub(4).min(4) as u8;
+        self.above = average.min(8) as u8 - each as u8;
     }
 }
 
@@ -99,23 +103,23 @@ const _: () = assert!(15 + 13 <= PRICE);
 simd! {
     /// Finds out what a literal loses at each position of a chunk, and what there is to know about the match.
     pub(super) fn price(cpu, work: &mut Middle) {
-        let Middle { longs: Longs { bytes: losses, .. }, matches: known, found, prices, chunk, .. } = work;
+        let Middle { found: Found { bytes: [matches, _, losses], offset, window, .. }, prices, chunk, .. } = work;
         let no_literal = cpu.all(prices.no_literal);
         let parts: &[[u8; 16]; 8] = prices.literal.as_chunks().0.first_chunk().unwrap();
         let mut literals = [no_literal; 8];
         for (to, part) in literals.iter_mut().zip(parts) {
             *to = cpu.table(part);
         }
-        let two = cpu.all(2);
+        let (two, numbers) = (cpu.known(2), cpu.numbers_for_symbols());
         let mut matches = |at| {
-            let len = cpu.times_32(cpu.minus(cpu.load(&found.len, at), two));
-            let price = cpu.look_up_32(&prices.offset, cpu.symbols(cpu.load_16(&found.offset, at)));
-            cpu.store(known, at, cpu.or(price, len));
+            let len = cpu.times_32(cpu.minus(cpu.load(matches, at), two));
+            let price = cpu.look_up_32(&prices.offset, cpu.symbols(cpu.load_16(offset, at), numbers));
+            cpu.store(matches, at, cpu.or(price, len));
         };
         // A CPU with 16 registers has none left for the numbers that the matches need.
         let together = S::N < LANES;
         for at in every(S::N, chunk.end()) {
-            let bytes = cpu.row(bytes_at(&found.window, (chunk.position + FRONT + at) as u16), 0);
+            let bytes = cpu.row(bytes_at(window, (chunk.position + FRONT + at) as u16), 0);
             cpu.store(losses, at, cpu.add(cpu.look_up(literals, bytes), no_literal));
             if together {
                 matches(at);

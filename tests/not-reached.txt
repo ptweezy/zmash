@@ -4,9 +4,11 @@ checksum/adler_x86.rs $name: adler32() only calls it with 16 bytes or more
 checksum/adler_x86.rs Vnni: for CPUs with AVX-VNNI, which GitHub's machines don't have
 checksum/adler_x86.rs adler_avx512: for CPUs with AVX-512, which only some of GitHub's machines have
 checksum/adler_x86.rs adler_sse: adler32() only calls it with 16 bytes or more
+checksum/adler_x86.rs adler_to_64: adler32() only calls it with 16 to 64 bytes, and GitHub's machines don't have AVX-VNNI
 checksum/adler_x86.rs finish512: for CPUs with AVX-512, which only some of GitHub's machines have
 checksum/adler_x86.rs long: 256 bytes always are four times 64
 checksum/adler_x86.rs splat: for CPUs with AVX-VNNI, which GitHub's machines don't have
+checksum/adler_x86.rs to_64_vnni: for CPUs with AVX-VNNI, which GitHub's machines don't have
 checksum/crc_arm.rs blocks: crc32() only calls it with 225 bytes or more, and each round has both of its parts
 checksum/crc_arm.rs chain: blocks() only calls it with 33 bytes or more
 checksum/crc_arm.rs long: crc32() only calls it with 16 KB or more, and each round has both of its parts
@@ -26,6 +28,7 @@ checksum/plain.rs words: on x86-64, the plain code takes one byte at a time, bec
 cpu.rs detect: for CPUs from before 2013
 cpu.rs detect_now: for CPU_FEATURES, which isn't set here
 cpu.rs get: only x86-64 asks like this
+cpu.rs have: only 64-bit ARM asks like this
 deflate/batches.rs cost: x86-64 has no use for this
 deflate/best/find.rs same: a match begins in the input and ends there, with more than TOP bytes
 deflate/best/lens.rs find: from each of the first 512 steps on, there are at least 9
@@ -35,29 +38,32 @@ deflate/best/path.rs any: one way is for vectors of 32 bytes, and the other one 
 deflate/best/segment.rs lay: one way is for CPUs without vectors, and the other one for all others
 deflate/block.rs are_in_vain: a segment begins inside of its input, and all matches have their place in the lists
 deflate/block.rs are_right: only a debug assertion calls it
-deflate/block.rs gain: join() only asks for pieces with another one behind them
-deflate/block.rs join: `best` is a piece with two others behind it
-deflate/block.rs take: add() writes blocks as soon as only one piece is free
+deflate/block.rs gain: write() only asks for pieces with another one behind them
+deflate/block.rs take: it writes blocks as soon as only one piece is free
 deflate/middle/find.rs is_match: only a debug assertion calls it
+deflate/middle/long.rs schedule: there is room for all events, see EVENTS
 deflate/middle/path.rs find: one way is for vectors of 32 bytes, and the other one for all others
 deflate/middle/path.rs turn: one way is for vectors of 32 bytes, and the other one for all others
 deflate/middle/price.rs price: one way is for CPUs with 16 registers for vectors, and the other one for those with more
 deflate/middle_plain/mod.rs look_up: on x86-64, there is only one table, because hardly any CPU needs it
 deflate/mod.rs of: this CPU has all finders with SIMD
+deflate/mod.rs run: the finder for long matches only takes over from another one, whose memory is there
 deflate/mod.rs segment: one of the limits is for CPUs without SIMD
 deflate/stream.rs whole: for the interface for C, which has tests of its own
 deflate/tokens.rs float: for CPUs without vectors
-deflate/write.rs write_each: only for x86 CPUs without AVX2
-deflate/write.rs write_part: x86 CPUs without AVX2 take write_each() instead
+deflate/write.rs write_part: one way is for CPUs other than x86
 inflate/header.rs read: one way is for 32-bit CPUs without SIMD
+inflate/input.rs new: 64-bit ARM always asks for the end
 inflate/lanes.rs in_lanes: on ARM servers, the room for the output would have to end just where a block turns out to be a long one
 inflate/lanes.rs round: no address has more than 60 bits
+inflate/lanes.rs widen: only x86-64 has the smaller memory for records
 inflate/lanes_plain.rs run: some CPUs only have five lanes
 inflate/mod.rs decompress: only for CPUs whose loop doesn't always ask for the end of the input, see ASKS
 inflate/narrow.rs: for CPUs with 32 bits
 inflate/replay/groups.rs drive: in_lanes() only starts if the output is at least as large as a window
 inflate/replay/groups.rs one_by_one: one way is for 64-bit ARM, and the other one for all others
 inflate/replay/neon.rs look_ahead: only for Apple's CPUs, where nobody looks for this
+inflate/replay/plain.rs offset: this CPU's records have a number for the offset, see HAS_X
 inflate/replay/plain.rs one: this CPU's records have a number for the offset, see HAS_X
 inflate/replay/plain.rs x_of: this CPU's records have a number for the offset, see HAS_X
 inflate/replay/simple.rs fields: this CPU's records have a number for the offset, see HAS_X
@@ -66,11 +72,12 @@ inflate/single.rs copy_plain: no offset is larger than what there is in front of
 inflate/single.rs decode: all tables have entries
 inflate/single.rs fast_loop: `near` is in the input, 8 bytes in front of its end, and all tables have entries
 inflate/single.rs repeat: this CPU has SIMD instructions for it
+inflate/step_bits.rs build: one way is for cells of one byte, and the other one for all others
 inflate/store.rs finished_bits: all records of this CPU say how many bits they have used, see HAS_X
 inflate/store.rs get: all records of this CPU have three parts, see HAS_X
 inflate/store.rs walk: all records of this CPU say how many bits they have used, see HAS_X
 inflate/stream.rs whole: for the interface for C, which has tests of its own
-inflate/tables.rs double: one way is for 32-bit CPUs without SIMD
+inflate/tables.rs double: one way is only for x86-64, and for 32-bit CPUs without SIMD
 inflate/tables.rs extra_narrow: for CPUs with 32 bits
 inflate/tables.rs first: this CPU has an instruction that turns the bits of a number around
 inflate/tables.rs set_columns: this CPU has no table of offsets for the replay, see HAS_X
@@ -80,5 +87,4 @@ mem.rs last4x512: for CPUs with AVX-512, which only some of GitHub's machines ha
 mem.rs last512: for CPUs with AVX-512, which only some of GitHub's machines have
 mem.rs plain: only the compiler needs it, to check the types
 mem.rs table: only the code for x86-64 needs it
-mem.rs take: every type has a place of its own among SPARES
 mem.rs zeroable: only the compiler needs it, to check the types

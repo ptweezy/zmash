@@ -2,7 +2,7 @@
 #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
 use crate::cpu::Neon;
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
-use crate::cpu::Sse2;
+use crate::cpu::{Sse2, hidden};
 #[cfg(any(
     all(target_arch = "x86_64", target_feature = "sse2"),
     all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
@@ -55,14 +55,16 @@ fn masks_in(counts: &[u32], used: &mut [[u16; 2]], far: &mut [[u16; 2]], masks: 
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 simd_fn! { Sse2 = "sse2";
 fn masks_sse2(counts: &[u32], used: &mut [[u16; 2]], far: &mut [[u16; 2]]) {
+    // If the compiler knew them, both would be in memory.
+    let near = _mm_set1_epi32(hidden(NEAR as u32 * 0x1_0001) as i32);
+    let twice = _mm_add_epi16(near, near);
     masks_in(counts, used, far, |counts| {
         let load = |i: usize| load128(counts[i..].first_chunk::<4>().unwrap());
         let eight = |i: usize| _mm_packs_epi32(load(i), load(i + 4));
         let others = |a, b| !_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_packs_epi16(a, b), _mm_setzero_si128())) as u16;
         let far = |i: usize| {
             let differ = |i: usize| _mm_sub_epi32(load(i), load(i + 1));
-            let more = _mm_add_epi16(_mm_packs_epi32(differ(i), differ(i + 4)), _mm_set1_epi16(NEAR as i16));
-            _mm_subs_epu16(more, _mm_set1_epi16(2 * NEAR as i16))
+            _mm_subs_epu16(_mm_add_epi16(_mm_packs_epi32(differ(i), differ(i + 4)), near), twice)
         };
         [others(eight(0), eight(8)), others(far(0), far(8))]
     });
