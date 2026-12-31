@@ -7,6 +7,7 @@
 use super::find::List;
 use super::path::{Column, Turned, turn};
 use super::simd::*;
+use super::ways::GROUP;
 use super::*;
 use crate::cpu::hidden;
 use crate::deflate::batches::equal;
@@ -42,8 +43,10 @@ const WALK: u32 = 32;
 const SOON: usize = 64;
 /// What [`fill_in`] makes at once is for so many positions.
 pub(super) const PART: usize = 2 * ROWS;
-/// So many parts of a region are there at the same time: each of the first ones, and the last one of all others that has been made
-pub(super) const PARTS: usize = 4;
+/// So many numbers have room behind those of a part, for the last ones that [`fill_in`] writes and reads.
+const MORE: usize = 32;
+/// So many parts of a region have room at the same time: half of all, which are the most that both passes need, and half of a group
+pub(super) const PARTS: usize = (REGION + GROUP) / PART / 2;
 
 pub(super) type Table = [[u32; 4]; 64 << SETS];
 /// What the tables have found, a row for each of them. The first one is that of the last table, and has the positions in front of the
@@ -58,10 +61,10 @@ zeroable! {
     #[repr(C, align(64))]
     pub(super) struct Part {
         /// How far away the nearest match of each position is - 1, or a larger number if there is none: a row for each length from 3 to
-        /// [`LONGEST`], and two that nothing is in. Behind the positions of the part come a few more.
-        pub(super) near: [[u16; PART + 64]; 16],
+        /// [`LONGEST`]. Behind the positions of the part come a few more.
+        pub(super) near: [[u16; PART + MORE]; LONGEST - 2],
         /// The symbols of all of them, those of each position together. The two halves of the lowest byte of its place change places.
-        pub(super) symbols: [Turned; PART / (2 * ROWS)],
+        pub(super) symbols: Turned,
     }
 }
 
@@ -144,21 +147,23 @@ simd! {
     ///
     /// So a length needs to know that with one byte less for one more position. That's why all of this is done for 16 positions more. What
     /// comes behind them only changes their own numbers, and at the end of a region, no match goes that far.
-    pub(super) fn fill_in(cpu, rows: &mut Rows, input: &[u8], from: usize, start: usize) {
+    ///
+    /// `part` says which of the [`PARTS`] gets all of it.
+    pub(super) fn fill_in(cpu, rows: &mut Rows, input: &[u8], from: usize, start: usize, part: usize) {
         let Rows { bytes, parts, found, unsure, places: list, stride, most, sizes, .. } = rows;
-        let Part { near, symbols } = &mut parts[(start / PART).min(PARTS - 1)];
+        let Part { near, symbols } = &mut parts[part.min(PARTS - 1)];
         let at = start % REGION;
         // What a table has found for the part, so many numbers behind the row of the last table
-        let table = |row: usize| -> &[u16; PART + 64] {
-            found[(WINDOW_SIZE + at).wrapping_add(row).min(size_of::<Found>() / 2 - PART - 64)..].first_chunk().unwrap()
+        let table = |row: usize| -> &[u16; PART + MORE] {
+            found[(WINDOW_SIZE + at).wrapping_add(row).min(size_of::<Found>() / 2 - PART - MORE)..].first_chunk().unwrap()
         };
         let mut row = *most;
         // The first length and the last one only come from their tables.
         for (k, row) in [(0, row), (LONGEST - 3, 0)] {
             no_unrolling();
-            near[k][..PART + 64].copy_from_slice(table(row));
+            near[k][..PART + MORE].copy_from_slice(table(row));
         }
-        let bytes: &[u8; PART + 64] = bytes[FRONT + at..].first_chunk().unwrap();
+        let bytes: &[u8; PART + MORE] = bytes[FRONT + at..].first_chunk().unwrap();
         // Not farther than the input
         let count = input.len().wrapping_sub(from + start).min(PART + 16);
         for k in 1..LONGEST - 3 {
@@ -169,7 +174,7 @@ simd! {
             let table = table(row);
             for i in every(16, count) {
                 no_unrolling();
-                let of = |k: usize, i: usize| -> [u16; 16] { *near[k % 16][i..].first_chunk().unwrap() };
+                let of = |k: usize, i: usize| -> [u16; 16] { *near[k][i..].first_chunk().unwrap() };
                 let (here, behind) = (of(k - 1, i), of(k - 1, i + 1));
                 let more: [u16; 16] = *table[i..].first_chunk().unwrap();
                 let new: [u16; 16] = core::array::from_fn(|i| if here[i] == behind[i] { here[i] } else { more[i] });
@@ -202,8 +207,8 @@ simd! {
             }
         }
         let numbers = cpu.numbers_for_symbols();
-        for (half, symbols) in symbols.as_flattened_mut().iter_mut().enumerate().take(hidden(count.div_ceil(ROWS))) {
-            for (near, column) in near[..LONGEST - 2].iter().zip(symbols) {
+        for (half, symbols) in symbols.iter_mut().enumerate().take(hidden(count.div_ceil(ROWS))) {
+            for (near, column) in near.iter().zip(symbols) {
                 no_unrolling();
                 let near: &[u16; ROWS] = near[half * ROWS..].first_chunk().unwrap();
                 for part in 0..ROWS / S::N {
@@ -213,9 +218,7 @@ simd! {
                 }
             }
         }
-        for symbols in symbols.iter_mut().take(hidden(count.div_ceil(2 * ROWS))) {
-            turn(cpu.into(), CHUNK, symbols);
-        }
+        turn(cpu.into(), CHUNK, symbols);
     }
 }
 

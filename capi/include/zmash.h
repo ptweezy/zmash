@@ -58,10 +58,10 @@ typedef struct zmash_compressor zmash_compressor;
 /* Returns NULL if the level doesn't exist or memory runs out. A new one is
  * small and costs next to nothing. It gets its memory when it first needs it,
  * and keeps it for the next buffers: up to 0.8 MB at levels 1 to 3, and 1.2 MB
- * at levels 4 to 8. Level 9 asks for 4.5 MB at once, but only uses 0.1 MB of them
- * and 20 to 70 bytes for each one of the input, up to 4.1 MB. Level 10 asks for
+ * at levels 4 to 8. Level 9 asks for 5.3 MB at once, but only uses 0.1 MB of them
+ * and 20 to 80 bytes for each one of the input, up to 4.3 MB. Level 10 asks for
  * 56 MB, and uses 0.4 MB and 20 to 100 bytes for each one of the input. After
- * zmash_compressor_free(), all but these 4.5 or 56 MB wait for the next one.
+ * zmash_compressor_free(), all but these 5.3 or 56 MB wait for the next one.
  *
  * Level 0 stores the data. Levels 1 to 3 are the fastest ones. Up to 4 KB at
  * once, or between two flushes of a stream, level 1 is for speed alone, and

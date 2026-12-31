@@ -2,12 +2,12 @@
 //! all of them, in two passes
 //!
 //! 1. [`rows`] looks up all positions of a region in the tables that some of the lengths have, and finds the long matches. The other
-//!    lengths follow when the ways get there, for [`PART`] positions at a time, so that they take little memory.
+//!    lengths follow when the ways get there, for [`PART`] positions at a time. What the first pass has of them stays for the last one.
 //! 2. [`ways`] finds the cheapest way through each group of 4096 positions. The first pass goes backward through the groups, and only
 //!    through a part of each, to see which symbols come. The last pass goes forward. Its prices come from the symbols of the groups around,
 //!    above all of the next few, and it knows what it costs to go on behind each group.
 //! 3. The last pass gives its matches to the stream, which makes blocks of them.
-use super::rows::{self, FRONT, PART, PARTS, REGION, Rows};
+use super::rows::{self, FRONT, LONGEST, PART, PARTS, REGION, Rows};
 use super::simd::*;
 use super::ways::{self, BEHIND, GROUP, PLACES};
 use super::*;
@@ -50,8 +50,8 @@ zeroable! {
         bits: u32,
         /// The matches of a group
         matches: Matches<[u32; 3 * LIST]>,
-        /// How many bytes the step from each position of a group has, or 1 for a literal, and the offset of the match - 1
-        pub(super) steps: [[u16; 2]; GROUP],
+        /// How many bytes the step from each position of a group has, or 1 for a literal
+        pub(super) steps: [u16; GROUP],
         /// What it costs from there on up to the end of the region, with a [`LITERAL`](ways::LITERAL)
         pub(super) costs: [u16; PLACES],
         pub(super) rows: Rows,
@@ -69,8 +69,6 @@ zeroable! {
     }
 }
 
-// The first pass sees at most half of a group, and then the last pass can have all of its parts but one.
-const _: () = assert!(GROUP / 2 == PARTS * PART);
 // On the heap, a structure of at least 4 MB begins where a page of memory does. So in 64-bit programs, these lists do that, too.
 const _: () = assert!(size_of::<Passes>() >= 1 << 22);
 const _: () =
@@ -118,11 +116,13 @@ simd! {
                         // The first pass is only there for the prices, so a part of each group is enough: an eighth of it if the input has
                         // more than 64 KB, a quarter above 32 KB, and otherwise half. In the two smaller ones, each symbol counts twice.
                         let less = work.bits.max(5) - 4;
-                        // It ends with the first group, where the last pass begins. So there, that one finds the first parts: one, two, or
-                        // three of the four that are half of it.
-                        let made = if last { 4 - less as usize } else { 0 } * PART;
-                        let less = if last { 0 } else { less };
-                        let end = size.min(start + (GROUP >> less));
+                        // The parts of a group have places from this one on down. The first pass has those that it makes one group after the
+                        // other, so that the last one finds them there. What only that one makes takes the places of the groups before,
+                        // which it doesn't need any more.
+                        let first = (start + (start >> less)) / PART + GROUP / PART - 1;
+                        let half = start + (GROUP >> less);
+                        let (made, end, one) = if last { (half, start + GROUP, ONE) } else { (0, half, ONE << (less / 2)) };
+                        let end = size.min(end);
                         let behind = &mut work.behind[group];
                         let counts = if last {
                             for (behind, counts) in behind.as_chunks_mut::<8>().0.iter_mut().zip(work.counts.as_chunks::<8>().0) {
@@ -131,7 +131,6 @@ simd! {
                             }
                             behind
                         } else {
-
                             &work.counts
                         };
                         let table = (end < SHORT).then_some(&stream.constants.table);
@@ -141,13 +140,14 @@ simd! {
                         while to > start {
                             no_unrolling();
                             let part = (to - 1) / ROWS * ROWS;
+                            let place = first.wrapping_sub(part / PART);
                             if (to == end || to % PART == 0) && part >= made {
-                                prof!(offsets, rows::fill_in(cpu.into(), &mut work.rows, input, from, part / PART * PART));
+                                prof!(offsets, rows::fill_in(cpu.into(), &mut work.rows, input, from, part / PART * PART, place));
                             }
-                            cut = prof!(find, ways::find(cpu.into(), work, part, to, cut));
+                            cut = prof!(find, ways::find(cpu.into(), work, part, to, cut, place));
                             to = part;
                         }
-                        at = prof!(walk, work.walk(input, at.max(start), end, ONE << (less / 2)));
+                        at = prof!(walk, work.walk(input, at.max(start), end, one, first));
                         i += 1;
                         if last {
                             prof!(join, stream.add(&work.matches, from + at))?;
@@ -196,9 +196,9 @@ impl Passes {
     }
 
     /// Goes on along the way from a position until it comes to the end of a group or behind it. Counts the symbols of that group, each
-    /// as `one`, and lists its matches. Returns where that is.
+    /// as `one`, and lists its matches. `first` is where the group has its first part. Returns where the way is.
     #[inline(always)]
-    fn walk(&mut self, input: &[u8], mut at: usize, to: usize, one: u32) -> usize {
+    fn walk(&mut self, input: &[u8], mut at: usize, to: usize, one: u32, first: usize) -> usize {
         let Passes { rows, steps, counts, matches, .. } = self;
         for count in counts.iter_mut() {
             no_unrolling();
@@ -209,11 +209,13 @@ impl Passes {
             no_unrolling();
             let (here, place) = (matches.base + at, at % REGION);
             let mut symbol = rows.bytes[FRONT + place] as usize;
-            let [len, by] = steps[at % GROUP].map(|x| x as usize);
+            let len = steps[at % GROUP] as usize;
             // Whatever the steps say, this ends. For literals, the CPU doesn't wait for their length.
             let mut next = at + 1;
             if len > 1 {
-                let by = by + 1;
+                let part = &rows.parts[first.wrapping_sub(at / PART).min(PARTS - 1)];
+                let near = part.near[(len - MIN_MATCH).min(LONGEST - MIN_MATCH)][at % PART] as usize;
+                let by = pick(len > LONGEST, rows.hash[place] as usize >> 16, near) + 1;
                 // Now and then, two strings have the same hash value, or one has that of an empty entry. One that is too far away never
                 // comes here, because of its price, but this doesn't have to rely on that. Up to 16 bytes are one comparison.
                 if by <= here && by <= WINDOW_SIZE && equal(input, here + len.max(16), here, by) >= len {

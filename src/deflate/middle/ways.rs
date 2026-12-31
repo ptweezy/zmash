@@ -33,12 +33,12 @@ const BASE: u16 = 17 * 15 << 4 | LITERAL;
 const NEVER: u16 = 1 << 14;
 
 simd! {
-    /// Finds the best step from each of up to [`ROWS`] positions. The ways behind them are known, and so is what the rows have for the
-    /// [`PART`] with these positions. `cut` is where the best long match ends that may also end earlier. Returns the one for the positions
-    /// in front of these.
-    pub(super) fn find(cpu, work: &mut Passes, from: usize, to: usize, cut: usize) -> usize {
+    /// Finds the best step from each of up to [`ROWS`] positions. The ways behind them are known, and `part` is the number of the one that
+    /// has the matches of these positions. `cut` is where the best long match ends that may also end earlier. Returns the one for the
+    /// positions in front of these.
+    pub(super) fn find(cpu, work: &mut Passes, from: usize, to: usize, cut: usize, part: usize) -> usize {
         let Passes { steps, costs, prices, rows: Rows { bytes, parts, hash: longest, .. }, .. } = work;
-        let Part { near, symbols } = &parts[(from / PART).min(PARTS - 1)];
+        let Part { symbols, .. } = &parts[part.min(PARTS - 1)];
         let offsets = prices[OFFSETS..].first_chunk().unwrap();
         // Longer matches have smaller numbers, so they win if the cost is the same. The rows have no matches of the last two lengths.
         let lens: [u16; 16] = core::array::from_fn(|i| {
@@ -48,7 +48,7 @@ simd! {
         let lens = [0, 1].map(|half| cpu.row_16(&lens, half));
         // After the symbols of each position, those of 16 others come before those of the next one.
         let (mut cut, mut row) = (cut, (to as u8).wrapping_sub(1).rotate_left(4));
-        let symbols: &[[u8; 16]; ROWS] = symbols.as_flattened()[from / ROWS % (PART / ROWS)].as_flattened().first_chunk().unwrap();
+        let symbols: &[[u8; 16]; ROWS] = symbols[from / ROWS % (PART / ROWS)].as_flattened().first_chunk().unwrap();
         let last: &[u16; 18] = costs[to % PLACES..].first_chunk().unwrap();
         let base = last[0].wrapping_sub(BASE);
         let [mut next, mut behind] = [last[0], last[1]].map(|cost| cost.wrapping_sub(base) as u32);
@@ -64,8 +64,9 @@ simd! {
                 *x = cpu.plus_16(cpu.add_16(*x, len), rest);
             }
             let mut cost = (next + prices[bytes[FRONT + i] as usize] as u32 * 16).min(cpu.least_16(all) as u32);
-            let (most, by, mut best) = (longest[i] as u16 as usize, longest[i] >> 16, 0);
+            let (most, mut best) = (longest[i] as u16 as usize, 0);
             if most > LONGEST {
+                let by = longest[i] >> 16;
                 // It may also end earlier. Of all these places, only one is kept: another one when it comes into reach, if it's better
                 // than the last one then. As far as the nearest match goes, that's the cheapest.
                 let mut least = 1 << 20;
@@ -84,11 +85,7 @@ simd! {
                 cost = cost.min(least + offsets[offset_symbol(by) % 32] as u32 * 16 - (LITERAL - LONG) as u32);
             }
             let step = LONGEST - cost as usize % 16;
-            steps[i % GROUP] = if step == 2 {
-                [best.wrapping_sub(i) as u16, by as u16]
-            } else {
-                [step as u16, near[step.wrapping_sub(MIN_MATCH) % 16][i % PART]]
-            };
+            steps[i % GROUP] = if step == 2 { best.wrapping_sub(i) } else { step } as u16;
             rest = cpu.pushed_16(rest, cpu.one_16(behind as u16));
             (behind, next) = (next, cost | LITERAL as u32);
             costs[i] = (next as u16).wrapping_add(base);

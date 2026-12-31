@@ -140,9 +140,9 @@ impl From<NoSpace> for CompressError {
 /// Compresses any number of buffers with one level.
 ///
 /// It gets its memory when it first needs it, and keeps it for the next buffers. That is up to 0.8 MB at levels 1 to 3, and 1.2 MB at
-/// levels 4 to 8. If no input has more than 512 bytes (128 at level 1), it's 0.15 MB. Level 9 asks the system for 4.5 MB at once, but only
-/// uses 0.1 MB of them and 20 to 70 bytes for each one of the input, up to 4.1 MB. Level 10 asks for 56 MB, and uses 0.4 MB and 20 to 100
-/// bytes for each one of the input. All but these 4.5 or 56 MB wait for the next compressor when this one is gone, until
+/// levels 4 to 8. If no input has more than 512 bytes (128 at level 1), it's 0.15 MB. Level 9 asks the system for 5.3 MB at once, but only
+/// uses 0.1 MB of them and 20 to 80 bytes for each one of the input, up to 4.3 MB. Level 10 asks for 56 MB, and uses 0.4 MB and 20 to 100
+/// bytes for each one of the input. All but these 5.3 or 56 MB wait for the next compressor when this one is gone, until
 /// [`free_unused_memory`] gives them back. So up to level 8, a new one for each buffer is as fast as one for all of them. At level 10, it
 /// takes about 0.05 ms more.
 #[repr(C)] // What comes first needs less code.

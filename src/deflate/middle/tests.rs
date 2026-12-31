@@ -443,11 +443,11 @@ fn passes_find_the_cheapest_way() {
             let mut known = vec![[0; 17]; len];
             for (part, known) in known.chunks_mut(rows::PART).enumerate() {
                 let start = part * rows::PART;
-                rows::fill_in(cpu, rows, &input, 0, start);
+                rows::fill_in(cpu, rows, &input, 0, start, 0);
                 for (i, known) in known.iter_mut().enumerate() {
                     known[MIN_MATCH..]
                         .iter_mut()
-                        .zip(&rows.parts[part.min(rows::PARTS - 1)].near)
+                        .zip(&rows.parts[0].near)
                         .for_each(|(known, near)| *known = near[i] as usize + 1);
                 }
             }
