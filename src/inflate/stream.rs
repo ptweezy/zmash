@@ -275,7 +275,8 @@ impl StreamDecompressor {
         // There can be many small streams in a piece, one behind the other. The decoder would take what is behind the next one for a part of
         // it, and get ready for a long block. So behind a small one, this starts with less.
         let mut starts_with_less = out.at == 0 && replace(read, 0).wrapping_sub(1) < TAIL && piece.len() > TAIL;
-        let mut rest = Rest::Unknown;
+        // If the output of a small piece has filled the window, what is left of it isn't enough to be worth other tables.
+        let mut rest = if self.stop == Err(NoSpace) && piece.len() <= TAIL { Rest::Last } else { Rest::Unknown };
         let stop = loop {
             no_unrolling();
             // So many bytes of the last piece are left. They go to the start of the bridge.

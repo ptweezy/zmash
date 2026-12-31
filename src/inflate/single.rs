@@ -56,6 +56,7 @@ pub(super) fn decode(t: &Small, large: Option<&Large>, s: &mut Input, out: &mut 
     if t.litlen.is_empty() {
         return Err(BadData); // It never is. If `fast` had to find that out, there would be two loops here.
     }
+    let full = out.max + s.past;
     loop {
         if !ASKS {
             s.before = (out.at, s.pos);
@@ -66,7 +67,7 @@ pub(super) fn decode(t: &Small, large: Option<&Large>, s: &mut Input, out: &mut 
         if s.pos > s.end {
             // From the last place that is known not to be past the end, only what is there as a whole counts.
             ((out.at, s.pos), s.near) = (s.before, 0);
-        } else if out.at > out.max + s.past {
+        } else if out.at > full {
             return Err(NoSpace);
         } else if pos & ENDED != 0 {
             return Ok(());

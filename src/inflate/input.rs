@@ -38,7 +38,7 @@ pub(super) struct Input<'a> {
 pub(super) enum Rest {
     /// This is a piece of a stream, and nobody knows how much.
     Unknown,
-    /// This is the last part of such a piece. What it has isn't enough to be worth other tables.
+    /// This is what is left of such a piece, which isn't enough to be worth other tables.
     Last,
     /// Not enough to be worth other tables
     Short,
