@@ -141,8 +141,8 @@ impl Segment {
     }
 
     /// Puts the first rows of each lane behind the end of the lane before it, with what they cost in the last pass, compared to the row right behind
-    /// it. Behind the last lane is the first one of the next segment, or nothing. At the end of the input, it doesn't matter what is there, because
-    /// no match goes on.
+    /// it. Behind the last lane is the first one of the next segment. At the end of the input, there have to be zeros: what an earlier input has left
+    /// in the next segment would change the way.
     #[inline(always)]
     pub(super) fn behind(&mut self, next: Option<&Segment>, on: &Row) -> bool {
         let far = self.part.min(ROWS) * LANES;

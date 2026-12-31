@@ -124,7 +124,8 @@ impl Lens {
                     } else {
                         self.find(stream, i)
                     }
-                    shortest(&mut self.weights, &mut self.above, i, 31 * (tries as usize % 2));
+                    // Sorting takes no more than about half a step for each byte that the block has with the static codes.
+                    shortest(&mut self.weights, &mut self.above, i, 31 * (tries as usize % 2), most as u32 / 16);
                     if i == 0 {
                         break chunk(&self.above, TREE);
                     }
@@ -321,15 +322,13 @@ impl Lens {
 ///
 /// Symbols with nearly the same weight are in one class, which is a sorted list, unless there are so many of them that sorting takes too long. The
 /// pairs get heavier and heavier, so they are in order without one: they count down from the first symbol. If symbols weigh the same, they are in
-/// order, too, or with a `turn` of 31, each 32 are the other way round.
+/// order, too, or with a `turn` of 31, each 32 are the other way round. For sorting, at most so many `steps` pass other symbols.
 #[inline(never)]
-fn shortest(weights: &mut [f32; TREE + 512], above: &mut [u32; 1024 + 9], i: usize, turn: usize) {
+fn shortest(weights: &mut [f32; TREE + 512], above: &mut [u32; 1024 + 9], i: usize, turn: usize, mut steps: u32) {
     let i = hidden(i * COLUMNS);
     let end = TREE + OFFSETS + i;
     // The first class that has a symbol
     let (mut next, mut class) = (end, LAST);
-    // How many symbols can still be passed for sorting
-    let mut steps = 512;
     loop {
         no_unrolling();
         next = (next - 1) % 1024;

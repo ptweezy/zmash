@@ -19,8 +19,8 @@ zeroable! {
         pub(super) ways: [[u8; WAY]; WAYS + 1],
     }
 }
-/// There is room for one more length than [`path`](path()) needs. So the tables that [`plain`](plain()) needs for the entries of a row are 32 bytes apart, modulo 512,
-/// and the one for literals is the first.
+/// There is room for one more length than [`path`](path()) needs. So the tables that [`plain`](plain()) needs for the entries of a row are 32
+/// bytes apart, modulo 512, and the one for literals is the first.
 pub(super) const SINGLE: usize = 15 * 32;
 pub(super) const WAY: usize = SINGLE + SYMBOLS;
 

@@ -239,7 +239,9 @@ impl Finder {
             }
             (links, bytes, from, to) = (chunk(lists, 1), chunk(text, FRONT - 2 - k), front.wrapping_add(1), middle);
         }
-        text.copy_within(count..count + FRONT + NEW, 0);
+        // What's in front of the input doesn't matter, so for a small one, this doesn't touch all of the window.
+        let start = (first + FRONT as i64).clamp(count as i64, (count + FRONT + NEW) as i64) as usize;
+        text.copy_within(start..count + FRONT + NEW, start - count);
         self.at += count;
         self.count = self.count.wrapping_add(count as u16);
         self.first -= count as i64;
@@ -359,7 +361,8 @@ fn enter(
         let place = number.wrapping_add(at as u16);
         let link = place.wrapping_sub(*slot).wrapping_sub(1);
         *slot = place;
-        // Where that string begins, and what is there. If it's too far away or has another hash, the table has had junk, or a number from another time.
+        // Where that string begins, and what is there. If it's too far away or has another hash, the table has had junk, or a number from another
+        // time.
         let before = load32(text, FRONT + (at as u16).wrapping_sub(3).wrapping_sub(link) as usize);
         let limit = (at as i64 - 2 - first).min(WINDOW as i64);
         let real = ((link as i64) < limit) & (hash(before) == hash(string));

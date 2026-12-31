@@ -461,6 +461,27 @@ fn reuse() {
     });
 }
 
+/// At level 10, inputs of these sizes have only full lanes, and behind the last one is what a larger input has left. A run that goes on to the end
+/// must not depend on that.
+#[test]
+fn runs_to_the_end() {
+    random_cases(200, |t| {
+        let level = subject::levels().end() - (t.case % 4 == 0) as u32;
+        let (mut used, mut out) = (Compressor::new(level).unwrap(), [vec![1; 60_000], vec![2; 60_000]]);
+        let size = t.rng.range(17_000, 50_000);
+        used.compress(Format::Raw, &data::any(&mut t.rng, size), &mut out[0]).unwrap();
+        for _ in 0..8 {
+            let n = 64 * t.rng.range(32, 256);
+            let mut plain = data::any(&mut t.rng, n);
+            let end = t.rng.below(n);
+            plain[end..].fill(0);
+            let n = used.compress(Format::Raw, &plain, &mut out[0]).unwrap();
+            let wanted = Compressor::new(level).unwrap().compress(Format::Raw, &plain, &mut out[1]).unwrap();
+            assert!(out[0][..n] == out[1][..wanted], "level {level}, {} bytes: {n} bytes, not {wanted}", plain.len());
+        }
+    });
+}
+
 /// Some data and what a new compressor makes of them
 struct Sample {
     format: Format,

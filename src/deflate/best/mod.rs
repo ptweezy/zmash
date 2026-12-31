@@ -5,7 +5,7 @@
 //!    with the same size, one behind the other. What belongs to the same place in each lane is side by side in memory.
 //! 2. Some passes over the region find the shortest [`path`](path()) with the prices of each block, and [`walk`] counts the symbols on it. The next
 //!    prices come from these, and the [`borders`] of blocks change between some of the passes. Trials with other prices find out which ones
-//!    lead to a smaller output. Before the last pass, neighbors become one block if that takes less.
+//!    lead to a smaller output. Before the last pass, neighbors become one block if that takes less, but not in the largest regions.
 //! 3. The blocks that end in the region are written. The last one goes on in the next region.
 mod borders;
 mod find;
@@ -58,9 +58,12 @@ const MOST: usize = 8;
 const BLOCKS: usize = MOST * LANES + 4;
 /// This one has the sample and the prices for trials. The one before it ends where the sample begins.
 const TRIAL: usize = BLOCKS - 1;
-/// A block that goes on ends when it has more tokens than that. With those of a region, there are never more than 2^20, and up to twice that number,
-/// the logarithm is the same on all CPUs.
-const LARGE: usize = (1 << 20) - MOST * SEGMENT;
+/// A block that goes on ends when it has more tokens than that. Trials count some of them three times, and with those of a region, that's never
+/// more than 2^21: up to there, the logarithm is the same on all CPUs.
+const LARGE: usize = (1 << 21) / 3 - MOST * SEGMENT;
+/// With glibc, the structure for this level is larger than it has to be: blocks of more than 32 MB always come from the system there, which has
+/// zeros for free. If a smaller one has been in use before, glibc clears all of it, and that takes longer than a small input.
+const PADDED: usize = if cfg!(all(target_env = "gnu", target_pointer_width = "64")) { 33 << 20 } else { 0 };
 
 /// Inputs with fewer bytes try other first prices, and the static codes. They need fewer passes with even less.
 const SMALL: usize = 1 << 14;
@@ -81,11 +84,21 @@ const TRIES: usize = 1 << 5 | 1 << 6 | 1 << PASSES;
 /// If matches are longer than a lane, these have a turn for each one. In small inputs, the first two are those with the static codes.
 const TURNS: usize = 1 << 0 | 1 << 1 | 1 << 5 | 1 << 6;
 
-/// The laps of trials that begin with other prices
-const JUMPS: u32 = 1 | 1 << 1 | 1 << 4;
-/// At the last one of these, these symbols of matches get cheaper, and all others dearer. The first bit is for the shortest length, and bit 31 for
-/// the nearest offset.
+/// The laps of trials, with a digit for each one, the first one last: for small inputs, and for all others. Those with a 0 go on with the prices
+/// from the lap before, and the others begin with prices of their own.
+const LAPS: [u32; 2] = [FEW << 12 | DEARER << 8 | STATIC << 4 | OWN, OTHERS << 16 | FEW << 4 | OWN];
+/// Those of the symbols that the block has
+const OWN: u32 = 1;
+/// The same with only a few matches
+const FEW: u32 = 2;
+/// The same with other lengths, and with nearer offsets: these symbols of matches get cheaper, and all others dearer. The first bit is for the
+/// shortest length, and bit 31 for the nearest offset.
+const OTHERS: u32 = 3;
 const CHEAPER: u64 = !0 << 32 | 0x0faf_2357;
+/// Those of the symbols on the best way with the static codes
+const STATIC: u32 = 4;
+/// The best ones so far, but each match costs 1.5 bits more
+const DEARER: u32 = 5;
 
 zeroable! {
     /// The final way, up to where it is known
@@ -117,9 +130,8 @@ zeroable! {
     pub(crate) struct Best {
         finder: Finder,
         passes: Passes,
-        /// With this, it's more than 32 MB. Such blocks always come from the system, which has zeros for free. If a smaller one has been in use
-        /// before, glibc clears all of it, and that takes longer than a small input.
-        spare: [u8; (33 << 20) - size_of::<(Passes, Finder)>()],
+        /// Only glibc needs this: see [`PADDED`].
+        spare: [u8; PADDED.saturating_sub(size_of::<(Passes, Finder)>())],
     }
 }
 
@@ -285,6 +297,7 @@ impl Region<'_, '_, '_> {
         (passes.which, passes.ends[1]) = (1, source.lanes);
         // Each digit is the number of a pass: those of level 10, and those of level 9
         let mut all = [0x654_3210u32, 0x6210];
+        let mut fixed = u64::MAX;
         if size < SMALL {
             all = if size < LEAST { [0x632, 0x62] } else { [0x6_5432, 0x620] };
             // The prices of the static codes are known from the start, so a single pass with many turns finds the smallest output with them.
@@ -292,24 +305,26 @@ impl Region<'_, '_, '_> {
             self.pass(1, 1);
             self.passes.count(1, 1);
             // No other codes would be better if the best ones for its symbols take much more.
-            let (size, fixed) = self.price(TRIAL - 1, 48, 0);
+            let size;
+            (size, fixed) = self.price(TRIAL - 1, 48, 0);
             if 35 * fixed / 32 + 16 <= size {
                 return self.source.lanes;
             }
         }
         // The first prices come from all symbols that are known by now and from some bytes of the region. Those of matches are equally likely.
         self.literals(5);
-        let (mut count, mut left) = (1, all[self.source.less() as usize]);
+        let (mut count, mut left, mut total) = (1, all[self.source.less() as usize], 0);
         while left != 0 {
             let number = left as usize % 16;
             left >>= 4;
-            if number == PASSES - 1 && count > 1 && self.source.lanes <= (MOST - 1) * LANES && !self.source.less() {
+            if number == PASSES - 1 && count > 1 && size <= (MOST - 1) * SEGMENT && !self.source.less() {
                 // In the largest regions, this would take 1% of the time for 0.01% of the size.
                 count = self.join(count);
             }
             let mut b = count;
+            total = 0;
             loop {
-                self.block(b, number);
+                total += self.block(b, number);
                 b -= 1;
                 if b == 0 {
                     break;
@@ -318,12 +333,19 @@ impl Region<'_, '_, '_> {
             self.passes.which += 1;
             if if self.source.less() { 1 << CUT } else { BORDERS } >> number & 1 != 0 {
                 count = prof!(ends, self.cut());
-                self.many = count >= (size / 2048).max(2);
+                self.many = count >= (size / 1024).max(4);
                 if self.many {
                     // After the last cut, only the last pass is left.
                     left = if number == 1 { 0x643 } else { 0x6 };
                 }
             }
+        }
+        if fixed <= total {
+            // The static codes are the best ones after all.
+            (count, self.passes.which) = (1, 1);
+            self.passes.ends[1] = self.source.lanes;
+            mix(&self.passes.counts, &self.stream.constants.table, 0, &mut self.passes.bits[1]);
+            self.pass(1, 1);
         }
         // If the input goes on, the last lane is done again in the next region, as what comes behind it isn't known. So is the last block if it's
         // short: the one before goes on, too.
@@ -412,6 +434,11 @@ impl Region<'_, '_, '_> {
         }
         if number < PASSES {
             self.pass(b, number);
+        } else {
+            // The stream stores the bytes of a block if they take less. 65,535 of them have a header with 5 bytes.
+            let ([from, end], source) = (self.passes.lanes(b), &self.source);
+            let bytes = (end * source.rows).min(source.end - source.base) - from * source.rows;
+            size = size.min(8 * (bytes + 5 * (bytes / 65535 + 1)) as u64);
         }
         size
     }
@@ -447,7 +474,7 @@ impl Region<'_, '_, '_> {
         b
     }
 
-    /// Counts some of the bytes in these lanes, up to about 32,768. Each symbol of a match comes as often as 1/2^`few` of them.
+    /// Counts some of the bytes in the region, up to about 32,768. Each symbol of a match comes as often as 1/2^`few` of them.
     #[inline(always)]
     fn literals(&mut self, few: u32) {
         let Region { passes, source, .. } = self;
@@ -465,8 +492,8 @@ impl Region<'_, '_, '_> {
         }
     }
 
-    /// Gives a block the prices for the counted symbols, and returns its size with them and with the static codes. So many 64ths of the prices are the
-    /// best possible ones, and the rest are those of codewords. With some `tries`, these are nearly the ones that it will have in the stream.
+    /// Gives a block the prices for the counted symbols, and returns its size with them and with the static codes. So many 64ths of the prices are
+    /// the best possible ones, and the rest are those of codewords. With some `tries`, these are nearly the ones that it will have in the stream.
     #[inline(never)]
     fn price(&mut self, b: usize, mut part: u32, tries: usize) -> (u64, u64) {
         let Region { passes: Passes { counts, bits, lens, .. }, stream, .. } = self;
@@ -497,21 +524,40 @@ impl Region<'_, '_, '_> {
         *chunk_mut(&mut self.passes.ends, TRIAL - 1) = lanes;
         let all = (size * rows) as u32;
         let some = ((lanes[1] - lanes[0]) as u32).max(1);
-        // If that's more than a third of it, the last rows of each lane are enough.
-        self.source.few = ((all / (3 * some)) as usize).max(128).min(rows);
+        // If that's more than a third of it, the last rows of each lane are enough, except in small inputs.
+        let small = self.source.end - self.source.base < SMALL;
+        if !small {
+            self.source.few = ((all / (3 * some)) as usize).max(128).min(rows);
+        }
         let times = 256 * all / (some * self.source.few as u32).max(1);
-        // If the part is small, some of the symbols that the block had before stay in it.
-        let more = 16 * (times > 512) as i32;
-        let [least_laps, most_laps] = if self.source.less() { [1, 2] } else { [2, 7] };
-        let mut least = u64::MAX;
         // Blocks with only a few KB are worth fewer laps.
-        for lap in 0..(all >> 10).clamp(least_laps, most_laps) {
+        let [least_laps, most_laps] = if self.source.less() {
+            [1, 2]
+        } else if small {
+            [4, 4]
+        } else {
+            [2, 7]
+        };
+        let mut left = (all >> 10).clamp(least_laps, most_laps);
+        let mut laps = LAPS[!small as usize];
+        let mut least = u64::MAX;
+        while left != 0 {
             no_unrolling();
-            if JUMPS >> lap & 1 != 0 {
-                // The symbols that the block has, first as they are, then with only a few matches, and then with other lengths
+            let lap = laps % 16;
+            if lap >= STATIC {
+                let from = if lap == STATIC { TRIAL - 1 } else { b };
+                let bits = &mut self.passes.bits;
+                bits[TRIAL] = bits[from % BLOCKS];
+                if lap == DEARER {
+                    for bits in &mut bits[TRIAL][LENGTHS..OFFSETS] {
+                        no_unrolling();
+                        *bits += 3 * UNIT as u16;
+                    }
+                }
+            } else if lap > 0 {
                 self.passes.counts = self.passes.old;
-                if lap > 0 {
-                    let mut cheaper = if lap == 1 { 0 } else { CHEAPER };
+                if lap > OWN {
+                    let mut cheaper = if lap == FEW { 0 } else { CHEAPER };
                     for count in &mut self.passes.counts[LENGTHS..SYMBOLS] {
                         no_unrolling();
                         *count = if cheaper & 1 != 0 { 3 * *count } else { *count >> 7 };
@@ -521,15 +567,17 @@ impl Region<'_, '_, '_> {
                 self.price(TRIAL, 32, 0);
             }
             self.pass(TRIAL, CUT);
-            // The symbols of the block if all of it is like this part
+            // The symbols of the block if all of it is like this part. Some of those that it had before stay in it.
             self.passes.count(TRIAL, 1);
-            self.passes.blend(times as i32, more);
+            self.passes.blend(times as i32, 16);
             let sizes = prof!(prices, self.price(TRIAL, 32, 0));
             let size = sizes.0.min(sizes.1);
             if size < least {
                 least = size;
                 self.passes.bits[b % BLOCKS] = self.passes.bits[TRIAL];
             }
+            laps >>= 4;
+            left -= 1;
         }
         self.source.few = self.source.rows;
     }

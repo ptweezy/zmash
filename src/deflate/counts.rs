@@ -153,7 +153,7 @@ pub(crate) fn add_all(to: &mut [u32], counts: &[u32]) {
     }
 }
 
-/// 256 times the binary logarithm of a number below 2^21, plus a constant. For 0, it's 0.
+/// 256 times the binary logarithm of a number up to 2^21, plus a constant. For 0, it's 0.
 ///
 /// The highest bits of a float are its logarithm, with straight lines between the powers of two. Those lines are short here,
 /// because the float is the fourth power of the number.
@@ -252,7 +252,7 @@ mod tests {
         // Without SSE2, x86 rounds twice, and then a few are different. There, the one with floats isn't used.
         let exact = cfg!(any(not(target_arch = "x86"), target_feature = "sse2"));
         assert_eq!((log_float(0), log_int(0)), (0, 0));
-        for x in (1..1 << 21).step_by(if cfg!(miri) { 12345 } else { 1 }) {
+        for x in (1..=1 << 21).step_by(if cfg!(miri) { 12345 } else { 1 }) {
             assert!(!exact || log_float(x) == log_int(x), "{x}");
             assert!(((x as f64).log2() * 256.0 + 127.0 * 64.0 - log_int(x) as f64).abs() < 6.6, "{x}");
         }
