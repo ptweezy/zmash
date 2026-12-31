@@ -42,7 +42,7 @@ Compression on four of these CPUs:
 <!-- end -->
 
 <!-- cpus.py sizes -->
-<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ptweezy/zmash/main/docs/sizes-dark.svg"><img alt="Binary size of zmash and other libraries: the whole library, and what it adds to a program" src="docs/sizes.svg"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ptweezy/zmash/main/docs/sizes-dark.svg"><img alt="Binary size of zmash and other libraries" src="docs/sizes.svg"></picture>
 <!-- end -->
 
 "libdeflate + PRs" is libdeflate with all open pull requests that make it faster.

@@ -854,22 +854,17 @@ def size_bars(name, sizes, theme):
 def binary_sizes(theme):
     files, sizes = {"isal": "isa-l", "libdeflate-prs": "libdeflate+PRs"}, defaultdict(dict)
     for kind, lib, *numbers in (line.split("\t") for line in (ROOT / "bench/sizes.tsv").read_text().splitlines()[1:]):
-        for what, n in zip(("whole", "compresses", "decompresses", "both"), numbers):
-            if n != "-":
-                sizes[what, kind][files.get(lib, lib)] = int(n)
-    rows = {"whole": "The whole library", "both": "Added to a program that does both", "compresses": "Added to a program that only compresses", "decompresses": "Added to a program that only decompresses"}
+        if numbers[0] != "-":
+            sizes[kind][files.get(lib, lib)] = int(numbers[0])
     out = [text(LEFT, 25, "Size in KB (1,000 bytes): smaller is better", kind="bold")]
     out.append(text(LEFT, 47, "Each library with its own compiler settings, on Linux. A bar with a cut is longer than the scale.", kind="soft"))
-    y = 62
-    for what, name in rows.items():
-        for i, (kind, cpu) in enumerate(KINDS.items()):
-            out.append(f'<g transform="translate({i * W} {y})">{"".join(size_bars(f"{name}, {cpu}", sizes[what, kind], theme))}</g>')
-        y += 77 + BAR * max(len(sizes[what, kind]) for kind in KINDS)
-    return svg(2 * W, y, SIZE_WORDS, theme, out)
+    for i, (kind, cpu) in enumerate(KINDS.items()):
+        out.append(f'<g transform="translate({i * W} 62)">{"".join(size_bars(f"The whole library, {cpu}", sizes[kind], theme))}</g>')
+    return svg(2 * W, 139 + BAR * max(len(sizes[kind]) for kind in KINDS), SIZE_WORDS, theme, out)
 
 
 MEMORY_WORDS = "Memory in use of every level and of decompression, for zmash and other libraries"
-SIZE_WORDS = "Binary size of zmash and other libraries: the whole library, and what it adds to a program"
+SIZE_WORDS = "Binary size of zmash and other libraries"
 AVERAGE = "Average of all CPUs: speed and ratio of every level, and speed of decompression for each size, of zmash and other libraries"
 
 
