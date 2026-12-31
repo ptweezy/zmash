@@ -51,7 +51,7 @@ use super::header::{Code, Codes, OFFSETS, REPEATS};
 use super::narrow::OFFSET_MAX;
 use super::step_bits::{Cell, Columns, StepBits, literal_column, offset_column};
 use crate::common::*;
-use crate::mem::{Constant, Once};
+use crate::mem::{Constant, Once, Plain, seen_as};
 use core::hint::select_unpredictable;
 
 /// 32-bit CPUs without SIMD mostly have small caches, too, and each bit makes the table twice as large.
@@ -228,7 +228,8 @@ zeroable! {
         shortest: usize,
         /// Everything that the lanes need is there.
         pub(super) is_ready: bool,
-        pub(super) joint: super::joint::Joint,
+        /// See [`Large::joint`].
+        joint: [[u32; size_of::<super::joint::Bytes>() / 4]; (super::joint::WORKS && !HAS_X) as usize],
     }
 }
 /// All tables of a large block
@@ -431,15 +432,18 @@ impl Small {
 
     /// Builds the tables from the codes. For the lanes, that still leaves [`build_for_lanes`].
     pub(super) fn build(&mut self, large: Option<&mut Large>) {
+        self.build_for(large, false);
+    }
+    /// The same, or if `is_joint`, instead of that the table for joint.rs, if that pays off for this block
+    pub(super) fn build_for(&mut self, large: Option<&mut Large>, is_joint: bool) {
         let Small { litlen, offset, codes, .. } = self;
         fill(offset, codes.offset());
         let (shortest, longest, symbol_bits, mut lanes_fit) = shape(codes.litlen());
         let mut bits = 0;
         codes.has_joint = false;
-        if super::joint::WORKS && super::lanes::no_lanes() && let Some(more) = large {
-            more.joint.build(codes);
-            codes.has_joint = true;
-            lanes_fit = false;
+        if is_joint && let Some(more) = large {
+            super::joint::build(more, codes, super::joint::index_bits());
+            (codes.has_joint, lanes_fit) = (true, false);
         } else if let Some(more) = large {
             (more.is_ready, more.symbol_bits) = (false, symbol_bits);
             if HAS_X {
@@ -465,7 +469,7 @@ impl Small {
 
     /// Whether there could be better ones for a large block
     pub(super) fn are_small(&self) -> bool {
-        self.codes.bits != 0 && !self.codes.has_joint
+        self.codes.bits != 0
     }
 
     /// The tables that have been built last, with the same `large` as then
@@ -486,6 +490,16 @@ impl Tables<'_> {
 }
 
 impl Large {
+    /// The memory for joint.rs, which has bytes of any kind in it. That for the lanes is large enough, but on x86-64, an unsafe loop relies on what
+    /// is there. So the tests get more of it.
+    #[inline(always)]
+    pub(super) fn joint<T: Plain>(&mut self) -> (&mut [u32; 1 << LITLEN_BITS], &mut T) {
+        #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+        return (&mut self.litlen, seen_as(&mut self.joint[0]));
+        #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+        (&mut self.litlen, seen_as(&mut self.step_bits))
+    }
+
     /// Builds the litlen table for the lanes, with two symbols per entry where they fit, and with the extra bits of the
     /// lengths in the index.
     ///

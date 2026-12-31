@@ -21,6 +21,7 @@ use super::DecompressError::{self, NoSpace};
 use super::SMALL_LANES;
 use super::header::Codes;
 use super::input::Input;
+use super::joint;
 #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
 use super::lanes_plain::{Cpu, Loop, Window, take_steps};
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
@@ -563,12 +564,13 @@ impl Parallel {
                 let size = if is_rest { left } else { expected.max(self.size.wrapping_add(s.pos)) };
                 let is_long = size >= BLOCK_MIN;
                 let large_min = LARGE_MIN << (PLAIN_32 || ARM_SERVER && Loop::cpu().is_none()) as u32;
-                let more = if size >= large_min && (!no_lanes() || !super::joint::WORKS || out.data.len() >= super::joint::START) { Reused::find(large) } else { None };
+                let more = if size >= large_min { Reused::find(large) } else { None };
                 if is_new || more.is_some() && t.are_small() {
-                    prof!(tables, t.build(more));
+                    let is_joint = joint::WORKS && no_lanes() && out.data.len() >= joint::START;
+                    prof!(tables, t.build_for(more, is_joint));
                     is_new = false;
                 }
-                if is_enough && !(super::joint::WORKS && no_lanes()) {
+                if is_enough && (t.are_small() || !joint::WORKS || !no_lanes()) {
                     if !is_long {
                         // See first whether it is as short as expected.
                         out.max = max.min(out.at + PART);
@@ -590,11 +592,11 @@ impl Parallel {
             }
             let result = prof!(
                 single,
-                if super::joint::WORKS
+                if joint::WORKS
                     && t.codes.has_joint
-                    && let Some(large) = large.as_deref()
+                    && let Some(large) = large.as_deref_mut()
                 {
-                    super::joint::decode(t, &large.joint, s, out)
+                    joint::decode(t, large, s, out)
                 } else {
                     single::decode(t, large.as_deref(), s, out)
                 }

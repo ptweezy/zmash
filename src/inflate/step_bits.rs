@@ -45,11 +45,17 @@ pub(super) fn literal_column(x: u32, bits: u32) -> Cell {
 }
 
 zeroable! {
-    #[repr(transparent)]
+    #[repr(C)]
+    #[derive(Clone, Copy)]
     pub(super) struct StepBits {
         cells: [Cell; 32 * COLUMNS],
+        /// See [`super::joint`], which has another use for all of this, if there are no lanes.
+        rest: [Cell; REST],
     }
 }
+const REST: usize = if HAS_X { 4 } else { 0 };
+#[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+plain_struct! { StepBits { cells: [Cell; 32 * COLUMNS], rest: [Cell; REST] } }
 
 impl StepBits {
     /// Puts junk into all that earlier blocks may have changed. The rows for entries with 0 bits always stay zeros.
