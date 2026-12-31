@@ -303,8 +303,8 @@ impl Region<'_, '_, '_> {
         if size < SMALL {
             all = [0x632, 0x62];
         }
-        // With matches that are longer than several lanes, there isn't much else than repetitions.
-        let repeats = passes.segments[0].longest as usize + 3 > 4 * self.source.rows;
+        // With a match over several lanes or half of the input, there isn't much else than repetitions.
+        let repeats = 2 * (passes.segments[0].longest as usize + 3) > size.min(8 * self.source.rows);
         if size < SMALL || repeats {
             // The prices of the static codes are known from the start, so a single pass with many turns finds the smallest output with them.
             mix(&passes.counts, &self.stream.constants.table, 0, &mut passes.bits[1]);
