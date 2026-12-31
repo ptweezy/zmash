@@ -317,8 +317,9 @@ impl Region<'_, '_, '_> {
         while left != 0 {
             let number = left as usize % 16;
             left >>= 4;
-            if number == PASSES - 1 && count > 1 && size <= (MOST - 1) * SEGMENT && !self.source.less() {
-                // In the largest regions, this would take 1% of the time for 0.01% of the size.
+            // In the largest regions, this would take 1% of the time for 0.01% of the size, but not if they become less than 4 KB.
+            let join = size <= (MOST - 1) * SEGMENT || total < 8 << 12;
+            if number == PASSES - 1 && count > 1 && join && !self.source.less() {
                 count = self.join(count);
             }
             let mut b = count;
@@ -558,7 +559,7 @@ impl Region<'_, '_, '_> {
                 self.passes.counts = self.passes.old;
                 if lap > OWN {
                     let mut cheaper = if lap == FEW { 0 } else { CHEAPER };
-                    for count in &mut self.passes.counts[LENGTHS..SYMBOLS] {
+                    for count in &mut self.passes.counts[LENGTHS..ALL] {
                         no_unrolling();
                         *count = if cheaper & 1 != 0 { 3 * *count } else { *count >> 7 };
                         cheaper >>= 1;

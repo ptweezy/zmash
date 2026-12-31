@@ -387,7 +387,11 @@ fn half_row(
             let few = if VECTORS {
                 room.rows[slot % 32][lane]
             } else {
-                (11..bit / 16 * slot).fold(HIGH, |few, k| few.min(cost(k, lane)))
+                // In an emulator, code for Hexagon that goes up here finds a wrong number.
+                (11..bit / 16 * slot).rev().fold(HIGH, |few, k| {
+                    no_unrolling();
+                    few.min(cost(k, lane))
+                })
             };
             room.rows.as_flattened_mut()[4 * HALF + bit] = few + offset;
         }

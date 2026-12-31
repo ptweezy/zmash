@@ -49,8 +49,10 @@ pub(super) fn mix(counts: &Counts, table: &Table, part: u32, to: &mut Bits) {
             // Those of the two offsets that no block has are cut, so that all sums of prices fit.
             let extra = 256 * (if i > EOB { EXTRA[i - EOB - 1] } else { 0 } & 95) as i32;
             let (ideal, mut part) = (all - log(counts[i]) as i32, part as i32);
-            // An unused symbol costs as much as if it came once, 3 bits more for the header, and at most 16. The static codes have codewords for all.
-            let mut price = (ideal - 127 * 64 + 768).min(4096) + extra;
+            // An unused symbol costs as much as if it came once, 3 bits more for the header, and at most 16. An offset costs no more than 9 at first:
+            // many of them can still get used, and they are cheaper together. The static codes have codewords for all.
+            let most = if i >= OFFSETS && part >= 32 { 9 } else { 16 };
+            let mut price = (ideal - 127 * 64 + 768).min(256 * most) + extra;
             if counts[i] > 0 || part == 0 {
                 let ideal = ideal.max(77);
                 // With only a few symbols, it matters which ones get the shorter codewords.

@@ -120,7 +120,7 @@ impl Lens {
                 loop {
                     no_unrolling();
                     if hidden(least) == !0 {
-                        self.list(counts, i)
+                        self.list(counts, i, most as u32 >> 17)
                     } else {
                         self.find(stream, i)
                     }
@@ -153,9 +153,11 @@ impl Lens {
         }
     }
 
-    /// Lists the symbols of an alphabet that a block has, and those in short gaps between them. Each symbol weighs as much as it is there.
+    /// Lists the symbols of an alphabet that a block has, and those in short gaps between them. Each symbol weighs as much as it is there, and so
+    /// much `more`. Otherwise, rare ones in large blocks would often get codewords with more than 14 bits, and what makes codes without these takes
+    /// up to 15% more for the others.
     #[inline(never)]
-    fn list(&mut self, counts: &Counts, i: usize) {
+    fn list(&mut self, counts: &Counts, i: usize, more: u32) {
         let Lens { prices, ends, weights, steps, .. } = self;
         let i = i % 2;
         let (mut symbol, last) = (i * OFFSETS, OFFSETS + i * COLUMNS - 1);
@@ -170,6 +172,7 @@ impl Lens {
             weights[TREE + symbol] = times;
             if times.to_bits() != 0 {
                 no_unrolling();
+                weights[TREE + symbol] = times - more as f32;
                 if used > end + GAP {
                     end = used;
                 }
