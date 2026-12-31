@@ -364,26 +364,6 @@ impl Long {
     }
 }
 
-/// Are all bytes from one place up to another one the same as those that are `offset` bytes in front of them? The last ones come first, 8 at a
-/// time, so the ones in front of the first place have to be the same, too.
-#[inline(always)]
-pub(super) fn same(input: &[u8], from: usize, to: usize, offset: usize) -> bool {
-    let mut to = hidden(to);
-    while to > from {
-        no_unrolling();
-        let Some(now) = input.get(..to) else { return false };
-        let Some(start) = to.checked_sub(offset) else { return false };
-        let Some(before) = now.get(..start) else { return false };
-        let Some(now) = now.last_chunk::<8>() else { return false };
-        let Some(before) = before.last_chunk::<8>() else { return false };
-        if now != before {
-            return false;
-        }
-        to = hidden(to - 8);
-    }
-    true
-}
-
 /// The hash of the first 3 of 4 bytes. If the first two are the same, it has at least 8 bits that are only the same if the third one is, too.
 #[inline(always)]
 fn hash(string: u32, shift: u32) -> usize {

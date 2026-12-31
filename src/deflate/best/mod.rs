@@ -18,6 +18,7 @@ mod tests;
 mod walk;
 
 use super::NoSpace;
+use super::batches::equal;
 use super::block::Stream;
 use super::counts::{Counts, log, size_with, sum};
 use super::middle::Cpu;
@@ -65,7 +66,7 @@ const LARGE: usize = (1 << 21) / 3 - MOST * SEGMENT;
 /// zeros for free. If a smaller one has been in use before, glibc clears all of it, and that takes longer than a small input.
 const PADDED: usize = if cfg!(all(target_env = "gnu", target_pointer_width = "64")) { 33 << 20 } else { 0 };
 
-/// Inputs with fewer bytes also try the static codes, and they need fewer passes.
+/// Inputs with fewer bytes need fewer passes. Those with less than twice as many also try the static codes.
 const SMALL: usize = 1 << 9;
 
 /// So many passes go over the whole region.
@@ -80,13 +81,13 @@ const OFFERS: usize = 1 << 3 | 1 << 4;
 const MOMENTUM: usize = 1 << 4 | 1 << 5;
 /// Prices for these come from codes that are nearly those of the stream.
 const TRIES: usize = 1 << 5 | 1 << 6 | 1 << PASSES;
-/// If matches are longer than a lane, these have a turn for each one: the last pass, and the one with the static codes, which has the number
-/// `PASSES`.
-const TURNS: usize = 1 << 6 | 1 << PASSES;
+/// If matches are longer than so many lanes, a pass has a turn for each lane of a segment. There is a digit for each pass, the first one last, and
+/// one for the static codes in front of them. No match is longer than 15 lanes.
+const TURNS: u32 = 0x112f_2f2f;
 
-/// The laps of trials, with a digit for each one, the first one last: for level 10, and for level 9. Those with a 0 go on with the prices from
-/// the lap before, and the others begin with prices of their own.
-const LAPS: [u32; 2] = [OTHERS << 28 | EVEN << 16 | LONGER << 4 | OWN, FEW << 4 | OWN];
+/// The laps of trials, with a digit for each one, the first one last: for level 10, for its blocks that only get five, and for level 9. Those with
+/// a 0 go on with the prices from the lap before, and the others begin with prices of their own. The first of these need more than one lap.
+const LAPS: [u32; 3] = [OTHERS << 28 | EVEN << 16 | LONGER << 4 | OWN, EVEN << 12 | LONGER << 4 | OWN, FEW << 4 | OWN];
 /// Those of the symbols that the block has
 const OWN: u32 = 1;
 /// The same with only a few matches
@@ -303,9 +304,9 @@ impl Region<'_, '_, '_> {
         if size < SMALL {
             all = [0x632, 0x62];
         }
-        // With a match over several lanes or half of the input, there isn't much else than repetitions.
+        // With a match over more than two lanes or a quarter of the input, there may not be much else than repetitions.
         let repeats = 2 * (passes.segments[0].longest as usize + 3) > size.min(8 * self.source.rows);
-        if size < SMALL || repeats {
+        if size < 2 * SMALL || repeats {
             // The prices of the static codes are known from the start, so a single pass with many turns finds the smallest output with them.
             mix(&passes.counts, &self.stream.constants.table, 0, &mut passes.bits[1]);
             self.pass(1, PASSES);
@@ -318,7 +319,11 @@ impl Region<'_, '_, '_> {
                 return self.source.lanes;
             }
         }
-        // The first prices come from all symbols that are known by now and from some bytes of the region. Those of matches are equally likely.
+        // The first prices come from all symbols that are known by now and from some bytes of the region. Those of matches are equally likely. In
+        // larger inputs, the symbols of the way with the static codes don't count, because they would lead to others like it.
+        if size >= SMALL {
+            self.passes.counts = self.passes.fronts[0];
+        }
         self.literals();
         let (mut count, mut left, mut total) = (1, all[self.source.less() as usize], 0);
         while left != 0 {
@@ -341,7 +346,7 @@ impl Region<'_, '_, '_> {
             self.passes.which += 1;
             if if self.source.less() { 1 << CUT } else { BORDERS } >> number & 1 != 0 {
                 count = prof!(ends, self.cut());
-                self.many = count >= (size / 1024).max(4);
+                self.many = count >= (size / 1024).max(32);
                 if self.many {
                     // After the last cut, only the last pass is left.
                     left = if number == 1 { 0x643 } else { 0x6 };
@@ -546,7 +551,7 @@ impl Region<'_, '_, '_> {
         let less = self.source.less();
         let [least_laps, most_laps] = if less { [1, 2] } else { [5, 10] };
         let mut left = (all >> 10).clamp(least_laps, most_laps);
-        let mut laps = LAPS[less as usize];
+        let mut laps = LAPS[if less { 2 } else { (left < 6) as usize }];
         let mut least = u64::MAX;
         while left != 0 {
             no_unrolling();
@@ -610,9 +615,10 @@ impl Region<'_, '_, '_> {
             }
             // The best steps depend on what's behind each lane, and a turn only knows what the last one has found there. The lanes of a single
             // segment can be short, so that matters more: there, it has to be from a turn with the same prices. If matches are longer than a lane,
-            // each turn only makes one more lane right. As long as prices still change, that isn't worth its time.
+            // each turn only makes one more lane right. As long as prices still change, that's only worth its time if they are longer than two.
             let Region { source, passes, .. } = &*self;
-            let turns = if TURNS >> number & 1 != 0 && part(&passes.segments, k).longest as usize + 3 > source.rows {
+            let least = (TURNS >> (4 * number)) as usize % 16 * source.rows;
+            let turns = if part(&passes.segments, k).longest as usize + 3 > least {
                 LANES
             } else {
                 1 + (!source.less() && (2..=LANES).contains(&source.lanes)) as usize
@@ -738,7 +744,21 @@ impl Source<'_> {
     /// The first offset of a match that costs as little as its symbol says, or the cheapest one of `steps` if there may be one that costs less
     #[inline(never)]
     fn cheapest(&self, at: usize, len: usize, bits: &Bits, symbol: usize, steps: usize) -> usize {
-        let links: &[u16; WINDOW_SIZE + 1] = self.finder.back(len.min(find::TOP), self.finder.place(at));
+        // The lists only know strings of 17 bytes. A longer match has several of them, and it can only be where the rarest one is, too: that's the one
+        // whose next place is the farthest one. The others can have thousands of places in a run of zeros.
+        let (mut place, mut most, mut i) = (0, 0, 0);
+        let start = self.finder.place(at);
+        let links: &[u16; 256] = self.finder.back(find::TOP, start + WINDOW_SIZE);
+        loop {
+            no_unrolling();
+            let link = links[i % 256];
+            (place, most) = choose(link >= most, (start + i, link), (place, most));
+            i += 1;
+            if i + find::TOP > len {
+                break;
+            }
+        }
+        let links: &[u16; WINDOW_SIZE + 1] = self.finder.back(len.min(find::TOP), place);
         // What each symbol of an offset costs, and what the cheapest one farther away does. All of them are less than 32.
         let (prices, further): (&[u16; 32], &[u16; 32]) = (chunk(bits, OFFSETS), chunk(bits, SYMBOLS));
         let symbol = symbol % 32;
@@ -748,12 +768,12 @@ impl Source<'_> {
         loop {
             no_unrolling();
             far += links[WINDOW_SIZE - far] as usize + 1;
-            if far > WINDOW_SIZE {
+            // The match can't begin in front of the input.
+            if far > WINDOW_SIZE.min(at) {
                 break;
             }
             let new = prices[offset_symbol(far as u32 - 1) % 32];
-            // The lists only know the first bytes of longer ones.
-            if new < price && find::same(self.input, at + find::TOP, at + len, far) {
+            if new < price && (len <= find::TOP || equal(self.input, at + len + 16, at, far) >= len) {
                 (price, best) = (new, far);
             }
             left -= 1;
