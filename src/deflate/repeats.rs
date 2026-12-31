@@ -188,7 +188,7 @@ impl Repeats {
                 offset = offset.min(found);
                 failed = failed << 1 | (offset == found) as u32;
                 if failed % 8 == 7 {
-                    (smallest, period) = (found, found_offset);
+                    smallest = found; // From here on, `failed` stays like that.
                 }
                 count += 1;
                 for (list, x) in [(&mut *starts, start), (&mut *ends, to), (&mut *offsets, offset)] {
@@ -198,6 +198,11 @@ impl Repeats {
                     fixed = from + to as usize;
                 }
                 start = to;
+            }
+            // With this in the loop, 64-bit ARM would keep the period on the stack, and write it there for each token. If that is at the wrong
+            // place, Apple's CPUs take twice as long for all of the input, as in `Passes::walk`.
+            if failed % 8 == 7 {
+                period = found_offset;
             }
             covered = from + start as usize;
         }
