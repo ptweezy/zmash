@@ -4,7 +4,7 @@ What is new in each version, for people who use the library.
 
 ## Unreleased
 
-- Needs less memory. For 1 MB of data on x86-64, levels 1 to 8 ask for 28 to 50% less and have 11 to 30% less of it in use, and level 9 asks for 4.8 MB instead of 12.4. Decompression in one go has half as much in use there, and in pieces, 17% less.
+- Needs less memory. For 1 MB of data on x86-64, levels 1 to 8 ask for 22 to 42% less and have 11 to 18% less of it in use, and level 9 asks for 5.6 MB instead of 12.4. Decompression in one go has half as much in use there, and in pieces, 17% less.
 
 ## 0.0.3 (2026-12-27)
 
