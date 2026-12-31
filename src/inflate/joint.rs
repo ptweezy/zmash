@@ -7,6 +7,7 @@ use super::DecompressError;
 use super::single::{Output, PAST, careful};
 use super::tables::{Rows, Small, View, double};
 use crate::common::*;
+use crate::cpu::hidden;
 use core::hint::select_unpredictable;
 
 /// Whether this is there at all
@@ -44,10 +45,10 @@ zeroable! {
     }
 }
 
-/// The code v (highest of 16 bits first) with n bits, as it is in the inverted input
+/// The code v (highest of 16 bits first), as it is in the input
 #[inline(always)]
-fn inverted(v: u32, n: usize) -> usize {
-    !(v as u16).reverse_bits() as usize & ((1 << n) - 1)
+fn reversed(v: u32) -> usize {
+    (v as u16).reverse_bits() as usize
 }
 
 impl Joint {
@@ -71,13 +72,10 @@ impl Joint {
             for &symbol in codes.offset().of_length(n) {
                 let e = c.other(symbol);
                 let (base, extra) = (e >> 16, e & 15);
-                let code = inverted(v, n);
+                let code = reversed(v);
                 v += 1 << (16 - n);
-                let (add, shift) = if extra == 0 {
-                    ((base + (code >> (n - 1)) as u32).wrapping_neg(), 31)
-                } else {
-                    ((base + (1 << extra) - 1).wrapping_neg(), 32 - extra)
-                };
+                let (add, shift) =
+                    if extra == 0 { ((base - 1).wrapping_sub((code >> (n - 1)) as u32), 31) } else { (base - 1, 32 - extra) };
                 let entry = n as u32 + extra | shift << 6 | add << 16;
                 if n <= OFFSET_BITS {
                     offsets[code & ((1 << OFFSET_BITS) - 1)] = entry;
@@ -102,11 +100,11 @@ impl Joint {
             literal_start[bits] = num_literals;
             length_start[bits] = num_lengths;
             for &symbol in codes.litlen().of_length(bits) {
-                let code = inverted(v, bits);
+                let code = reversed(v);
                 v += 1 << (16 - bits);
                 if symbol < EOB as u16 {
-                    let at = BYTES + symbol as usize - (code >> (bits - 1));
-                    entries[code & MASK] = bits as u32 | 31 << 6 | 1 << 11 | (at as u32) << 16;
+                    let at = BYTES + symbol as usize + (code >> (bits - 1));
+                    entries[code & MASK] = bits as u32 | 31 << 6 | 1 << 11 | !(at as u32) << 16;
                     singles[num_literals & 255] = [code as u16, symbol];
                     num_literals += 1;
                 } else if symbol == EOB as u16 {
@@ -129,7 +127,7 @@ impl Joint {
                 some &= some - 1;
                 let (n, extra, base) = (code >> 16, length >> 16, length & 0xffff);
                 for i in 0..1u32 << extra {
-                    let at = code & 0xffff | (!i & ((1 << extra) - 1)) << n;
+                    let at = code & 0xffff | i << n;
                     let len = base + i;
                     entries[at as usize & MASK] = trap(MATCH, bits, len as usize - 3);
                     lengths[num_lengths & 511] = [at as u16, len as u16];
@@ -146,7 +144,7 @@ impl Joint {
                         let at = (code1 as usize | (code2 as usize) << n1) & MASK;
                         place -= 2;
                         put(literals, place, (literal1 | literal2 << 8).to_le_bytes());
-                        entries[at] = (bits as u32 | 31 << 6 | 2 << 11).wrapping_add((place as u32).wrapping_sub((at >> (bits - 1)) as u32) << 16);
+                        entries[at] = bits as u32 | 31 << 6 | 2 << 11 | !(place as u32 + (at >> (bits - 1)) as u32) << 16;
                     }
                 }
                 let second = &seconds[offset_start[n2]..offset_start[n2 + 1]];
@@ -201,16 +199,23 @@ pub(super) fn run(t: &Joint, rows: &Rows, s: &Input, out: &mut Output) -> (u64, 
     let Some(last_at) = limit.checked_sub(TRAP_ROOM) else { return nothing };
     let Joint { entries, offsets, literals } = t;
     let look = |b: u64| entries[b as usize & MASK];
-    let mut buf = !first >> (s.pos & 7);
+    let mut buf = first >> (s.pos & 7);
     let mut left = 56 - (s.pos & 7) as u32;
     next += 7;
     let mut e = look(buf);
 
     macro_rules! refill {
         ($data:expr, $next:expr) => {
-            buf |= !load64($data, $next) << (left & 63);
+            buf |= load64($data, $next) << (left & 63);
             $next += (!left >> 3 & 7) as usize;
             left |= 56;
+        };
+        // The same, but the compiler doesn't know how far this goes, only the CPU does. That takes one instruction less.
+        (last $data:expr, $next:expr) => {
+            buf |= load64($data, $next) << (left & 63);
+            let more = hidden(left | 56);
+            $next += (more.wrapping_sub(left) >> 3) as usize;
+            left = more;
         };
     }
     macro_rules! place {
@@ -226,12 +231,12 @@ pub(super) fn run(t: &Joint, rows: &Rows, s: &Input, out: &mut Output) -> (u64, 
             }
             let m = e >> 6 & 15;
             let more = e >> 24 & 7;
-            let len = (e >> 16 & 255) as usize + 3 + ((!buf >> m) as usize & ((1 << more) - 1));
+            let len = (e >> 16 & 255) as usize + 3 + ((buf >> m) as usize & ((1 << more) - 1));
             let b = buf >> (m + more);
             let o = offsets[b as usize % (1 << OFFSET_BITS)];
             let used = m + more + (o & 31);
             let x = place!(b, o);
-            let offset = x.wrapping_neg() as usize;
+            let offset = x as usize + 1;
             if e >> 29 != MATCH || o == 0 || offset > $at {
                 break $all true;
             }
@@ -291,8 +296,8 @@ pub(super) fn run(t: &Joint, rows: &Rows, s: &Input, out: &mut Output) -> (u64, 
                             break 'steps;
                         }
                         let x = place!(b, now) as i32;
-                        let i = select_unpredictable(x < 0, at, 0).wrapping_add(x as usize);
-                        let from = select_unpredictable(x < 0, &first[..], &literals[..]);
+                        let i = select_unpredictable(x < 0, 0, at).wrapping_sub(x as usize).wrapping_sub(1);
+                        let from = select_unpredictable(x < 0, &literals[..], &first[..]);
                         if unlikely(i > START - 16) {
                             left = left.wrapping_add(now);
                             next += used;
@@ -311,12 +316,12 @@ pub(super) fn run(t: &Joint, rows: &Rows, s: &Input, out: &mut Output) -> (u64, 
                 refill!(input, used);
                 step!();
                 step!();
-                refill!(input, used);
+                refill!(last input, used);
                 step!();
                 next += used;
                 continue 'all;
             }
-            trap!('all, out, chunk_mut::<START, _>(out, 0), at, |x: u32| at.wrapping_add(x as i32 as usize), at);
+            trap!('all, out, chunk_mut::<START, _>(out, 0), at, |x: u32| at - 1 - x as usize, at);
         };
         if is_symbol || at < HISTORY {
             return (position(next, left), at, is_symbol);
@@ -348,8 +353,8 @@ pub(super) fn run(t: &Joint, rows: &Rows, s: &Input, out: &mut Output) -> (u64, 
                         break 'steps;
                     }
                     let x = place!(b, now);
-                    let i = x as usize % HISTORY;
-                    let from = select_unpredictable((x as i32) < 0, &$history[..HISTORY + 16], &literals[..HISTORY + 16]);
+                    let i = !x as usize % HISTORY;
+                    let from = select_unpredictable((x as i32) < 0, &literals[..HISTORY + 16], &$history[..HISTORY + 16]);
                     let part: [u8; 16] = *chunk(from, i);
                     put($history, HISTORY, part);
                     if unlikely(now & 1 << 15 != 0) {
@@ -366,7 +371,7 @@ pub(super) fn run(t: &Joint, rows: &Rows, s: &Input, out: &mut Output) -> (u64, 
             let history: &mut [u8; HISTORY + ROUND - 64] = chunk_mut(history, n);
             let n = step!(history);
             let history: &mut [u8; HISTORY + ROUND - 96] = chunk_mut(history, n);
-            refill!(input, used);
+            refill!(last input, used);
             let n = step!(history);
             let history: &mut [u8; HISTORY + ROUND - 128] = chunk_mut(history, n);
             from = history.as_ptr().addr() - base;
@@ -374,7 +379,7 @@ pub(super) fn run(t: &Joint, rows: &Rows, s: &Input, out: &mut Output) -> (u64, 
             continue 'all;
         }
         at = from + HISTORY;
-        trap!('all, out, chunk_mut::<{ HISTORY + TRAP_ROOM }, _>(out, from), HISTORY, |x: u32| x as usize % HISTORY, at);
+        trap!('all, out, chunk_mut::<{ HISTORY + TRAP_ROOM }, _>(out, from), HISTORY, |x: u32| !x as usize % HISTORY, at);
         from = at - HISTORY;
     };
     (position(next, left), from + HISTORY, is_symbol)
