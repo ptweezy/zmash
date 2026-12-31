@@ -204,10 +204,12 @@ impl Passes {
             no_unrolling();
             *count -= *count >> 3;
         }
-        matches.count = 0;
+        // `matches.count` is only written at the end. Apple's CPUs seem to take a place for another one that is a multiple of 16 KB away: if the
+        // loop wrote it for each match, and what it reads from the stack were at such a place, level 9 would take up to 55% more time.
+        let (mut count, base) = (0, matches.base);
         while at < to {
             no_unrolling();
-            let (here, place) = (matches.base + at, at % REGION);
+            let (here, place) = (base + at, at % REGION);
             let mut symbol = rows.bytes[FRONT + place] as usize;
             let len = steps[at % GROUP] as usize;
             // Whatever the steps say, this ends. For literals, the CPU doesn't wait for their length.
@@ -221,8 +223,8 @@ impl Passes {
                 if by <= here && by <= WINDOW_SIZE && equal(input, here + len.max(16), here, by) >= len {
                     symbol = LENGTHS + length_slot(len.wrapping_sub(MIN_MATCH)).0;
                     counts[(OFFSETS + offset_symbol(by as u32 - 1)) % 512] += one;
-                    matches.count += 1;
-                    let i = matches.count % LIST;
+                    count += 1;
+                    let i = count % LIST;
                     let [starts, ends, offsets] = matches.parts::<LIST>();
                     next = at + len;
                     (starts[i], ends[i], offsets[i]) = (at as u32, next as u32, by as u32);
@@ -231,6 +233,7 @@ impl Passes {
             counts[symbol % 512] += one;
             at = next;
         }
+        matches.count = count;
         at
     }
 }
