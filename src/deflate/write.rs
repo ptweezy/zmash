@@ -9,18 +9,13 @@ use crate::cpu::hidden;
 #[inline(never)]
 pub(crate) fn write(table: &Table, words: &[[u8; 4]], input: &[u8], out: &mut BitWriter) {
     for part in parts(words, input) {
-        write_one(table, part, out);
+        #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+        if let Some(cpu) = crate::cpu::Avx2::of(crate::cpu::Features::so_far()) {
+            write_avx2(cpu, table, &part, out);
+            continue;
+        }
+        write_part(table, &part, out);
     }
-}
-
-/// Appends the tokens behind a head, and then some literals.
-#[inline(never)]
-pub(crate) fn write_one(table: &Table, part: Part, out: &mut BitWriter) {
-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
-    if let Some(cpu) = crate::cpu::Avx2::of(crate::cpu::Features::so_far()) {
-        return write_avx2(cpu, table, &part, out);
-    }
-    write_part(table, &part, out);
 }
 
 /// The words of a part, with the tokens behind its head, and the literals that follow them

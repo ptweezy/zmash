@@ -14,7 +14,7 @@ use super::header::Header;
 use super::table::{self, Constants, Table};
 use super::tables::{EXTRA, PRECODE_PLACE, SYMBOLS, length_slot};
 use super::tokens::*;
-use super::write::{write, write_one};
+use super::write::write;
 #[cfg(test)]
 use super::{Parts, table::CONSTANTS};
 use crate::common::*;
@@ -408,8 +408,9 @@ impl<'a, 'o> Stream<'a, 'o> {
 
     /// Writes everything up to `end` as a block of its own, with the codes that [`size`](Self::size) has made last. It takes so many bits
     /// with them, and with the static ones. In front of its tokens, there are [`HEAD`] other words. No token is for a length and an offset
-    /// together. Only what [`add`](Self::add) gets is joined with other pieces, and the two don't mix.
-    pub(crate) fn block(&mut self, end: usize, tokens: &[[u8; 4]], sizes: [u64; 2]) -> Result<(), NoSpace> {
+    /// together. Afterwards, there can be anything in all of these words. Only what [`add`](Self::add) gets is joined with other pieces, and the
+    /// two don't mix.
+    pub(crate) fn block(&mut self, end: usize, tokens: &mut [[u8; 4]], sizes: [u64; 2]) -> Result<(), NoSpace> {
         debug_assert!(are_right(&tokens[HEAD..], &self.segment.input[..end], self.at()), "a match that isn't one");
         let [piece, next] = self.first();
         (piece.rows, next.at) = (0, end);
@@ -592,7 +593,7 @@ impl<'a, 'o> Stream<'a, 'o> {
 
     /// Writes the first piece as a block that takes so many bits with the codes in memory and with the static ones, or stores it. Its tokens are in
     /// the list, or they are given. Returns `false`, and nothing is written, if the block turns out to be too large.
-    fn write_as(&mut self, given: Option<&[[u8; 4]]>, [dynamic, fixed]: [u64; 2]) -> bool {
+    fn write_as(&mut self, mut given: Option<&mut [[u8; 4]]>, [dynamic, fixed]: [u64; 2]) -> bool {
         let [Piece { at: from, word, rows, .. }, Piece { at: end, word: next, .. }] = *self.first();
         let (at, words) = (word as usize, next.wrapping_sub(word) as usize);
         let done = end == self.segment.input.len();
@@ -629,13 +630,18 @@ impl<'a, 'o> Stream<'a, 'o> {
             self.out.put(last as u64 | (BLOCK_STATIC as u64) << 1, 3);
             &self.constants.table
         };
-        prof!(
-            write,
-            match given {
-                Some(tokens) => write_one(table, (tokens, &[]), self.out),
-                None => write(table, part(part(&self.list.words, at..), ..words), self.segment.input, self.out),
+        if let Some(given) = &mut given {
+            let mut tokens = &mut **given;
+            while tokens.len() > HEAD {
+                // A head can't be for all of them. It takes the place of tokens that are written already.
+                let count = (tokens.len() - HEAD).min(COUNT - 1);
+                *there(tokens.first_chunk_mut()) = [count as u32, 0, 0].map(u32::to_le_bytes);
+                prof!(write, write(table, part(tokens, ..HEAD + count), &[], self.out));
+                tokens = part_mut(tokens, count..);
             }
-        );
+        } else {
+            prof!(write, write(table, part(part(&self.list.words, at..), ..words), self.segment.input, self.out));
+        }
         self.out.append(table[EOB]);
         // With counts of samples, the size was only an estimate until now.
         let size = self.out.position();

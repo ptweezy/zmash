@@ -248,7 +248,7 @@ impl Case {
                 stream.add(&matches, *end)?;
             } else {
                 let sizes = block_sizes(&mut stream, &counts, *end);
-                stream.block(*end, &tokens_of([from, *end], &self.input, &matches), sizes)?;
+                stream.block(*end, &mut tokens_of([from, *end], &self.input, &matches), sizes)?;
             }
             from = *end;
         }
@@ -565,7 +565,7 @@ fn never_larger_than_stored() {
                 for end in (block..size).step_by(block).chain([size]) {
                     let counts = counts([from, end], &input, &[]);
                     let sizes = block_sizes(&mut stream, &counts, 1);
-                    stream.block(end, &tokens_of([from, end], &input, &list_of(0, &[], 0)), sizes).unwrap();
+                    stream.block(end, &mut tokens_of([from, end], &input, &list_of(0, &[], 0)), sizes).unwrap();
                     from = end;
                 }
                 let n = stream.finish();

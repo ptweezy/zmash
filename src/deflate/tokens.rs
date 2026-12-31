@@ -51,7 +51,7 @@ pub(crate) const fn most_words(bytes: usize) -> usize {
 pub(crate) const CAPACITY: usize = 64 << 10;
 const _: () = assert!(most_words(BLOCK_MAX) <= CAPACITY / 2);
 /// More tokens than a part can have, because no list has more words. The lowest 16 bits of a part's first word are their number.
-const COUNT: usize = 1 << 16;
+pub(crate) const COUNT: usize = 1 << 16;
 const _: () = assert!(CAPACITY <= COUNT);
 zeroable! {
     /// The tokens of some pieces. The words are in little-endian order, because some of them are read across their borders.

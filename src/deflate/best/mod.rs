@@ -413,9 +413,9 @@ impl Region<'_, '_, '_> {
         let count = self.passes.tally();
         let tries = if self.many { 4 } else { 24 };
         let sizes = prof!(codes, self.price(b, 4, tries));
-        let way = &self.passes.way;
+        let way = &mut self.passes.way;
         // Whether all of this fits is known at the end of the region.
-        _ = prof!(write, self.stream.block(way.to, part(&way.tokens, ..HEAD + count), [sizes.0, sizes.1]));
+        _ = prof!(write, self.stream.block(way.to, part_mut(&mut way.tokens, ..HEAD + count), [sizes.0, sizes.1]));
     }
 
     /// One pass over a block, with prices from the symbols on its last way. Returns the size of that. No pass has the number `PASSES`, so this one
