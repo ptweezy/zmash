@@ -72,7 +72,7 @@ inflate/store.rs finished_bits: all records of this CPU say how many bits they h
 inflate/store.rs get: all records of this CPU have three parts, see HAS_X
 inflate/store.rs walk: all records of this CPU say how many bits they have used, see HAS_X
 inflate/stream.rs whole: for the interface for C, which has tests of its own
-inflate/tables.rs double: one way is for 32-bit CPUs without SIMD
+inflate/tables.rs double: one way is only for x86-64, and for 32-bit CPUs without SIMD
 inflate/tables.rs extra_narrow: for CPUs with 32 bits
 inflate/tables.rs first: this CPU has an instruction that turns the bits of a number around
 inflate/tables.rs set_columns: this CPU has no table of offsets for the replay, see HAS_X

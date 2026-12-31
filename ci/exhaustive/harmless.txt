@@ -9,8 +9,8 @@ src/inflate/tables.rs  continue;  (no. 2)  ->  break;
 src/inflate/tables.rs  num += 1;  (no. 2)  ->  (nothing)
 
 # The fast loops stop too early. The slow way does the rest.
-src/inflate/single.rs  if at > limit {  (no. 1)  ->  if true || (at > limit) {
-src/inflate/single.rs  if at > limit {  (no. 2)  ->  if true || (at > limit) {
+src/inflate/single.rs  if at > literal_limit {  (no. 1)  ->  if true || (at > literal_limit) {
+src/inflate/single.rs  if at > literal_limit {  (no. 2)  ->  if true || (at > literal_limit) {
 
 # The decoder only takes longer: it goes back farther near the end of the input, starts with less of it, tries the lanes at the wrong time or
 # with worse guesses, uses the tables for short blocks too long, or doesn't know that literals can come several at once.

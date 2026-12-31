@@ -18,6 +18,7 @@
 //! Nobody knows in advance where the block ends, so the lanes start with a guess (see [`Parallel::block`]). One of them will then
 //! come to the end. The ones behind it have worked for nothing. If the block is longer than expected, more rounds follow.
 use super::DecompressError::{self, NoSpace};
+use super::SMALL_LANES;
 use super::header::Codes;
 use super::input::Input;
 #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
@@ -53,7 +54,7 @@ const IN_STEP: u32 = 32;
 /// up to 3 for some. If lanes go on for long without meeting the next one, it is over earlier.
 const COST_MAX: u32 = 4;
 /// Less than this isn't worth it, in bits of the input. (On Neoverse N2, it takes six times as much as elsewhere.)
-const INPUT_MIN: u64 = if ARM_SERVER { 48 << 10 } else { 8 << 10 };
+pub(super) const INPUT_MIN: u64 = if ARM_SERVER { 48 << 10 } else { 8 << 10 };
 /// The same if the input comes in pieces. Then many rounds can be as short as that, and on x86-64, the other loop is 5 to 18% faster there.
 const PIECE_MIN: u64 = if cfg!(target_arch = "x86_64") { 10 << 10 } else { INPUT_MIN };
 /// Neither are blocks that probably have less bits than this. They start without lanes, which take over if a block turns out to
@@ -457,7 +458,11 @@ fn widen((lanes, less): Stores, out: &mut Output) -> Option<()> {
     };
     let window = &mut Reused::find(window)?.window;
     part_mut(window, ..out.at).copy_from_slice(part(out.data, ..out.at));
-    out.to = Some(replace(&mut out.data, window));
+    let data = replace(&mut out.data, window);
+    // (Behind a small output, the caller's buffer is there already.)
+    if !SMALL_LANES || out.to.is_none() {
+        out.to = Some(data);
+    }
     Some(())
 }
 

@@ -150,8 +150,16 @@ pub struct Decompressor {
 /// The end of the input that is copied: a block's header that isn't complete has up to 287 bytes, and nothing else that has to be there as
 /// a whole is longer.
 const TAIL: usize = 1024;
-/// Outputs of up to so many bytes are made in the smaller buffer: at the very end of the caller's, each symbol takes much longer.
-const SMALL_OUTPUT: usize = stream::SMALL - single::ROOM;
+/// Outputs of up to so many bytes are made in the smaller buffer: at the very end of the caller's, each symbol takes much longer. On 64-bit
+/// ARM, where the loop doesn't go on up to that end (see `STAYS` in single.rs), those of 4 KB are, too.
+const SMALL_OUTPUT: usize = if cfg!(target_arch = "aarch64") { stream::SMALL } else { WITHOUT_LANES };
+/// Up to so many never get lanes.
+const WITHOUT_LANES: usize = stream::SMALL - single::ROOM;
+/// Whether the other small ones can be worth them
+const SMALL_LANES: bool = SMALL_OUTPUT > WITHOUT_LANES && lanes::INPUT_MIN < 8 * SMALL_OUTPUT as u64;
+/// So much of that buffer is for the end of the input. Behind the largest small output, the rest has 64 bytes or more: a round of the loop
+/// needs [`ROUND`](single::ROUND), and the fast way to copy a match 63.
+const END: usize = size_of::<End>() - (SMALL_OUTPUT + 64).saturating_sub(stream::SMALL);
 
 impl Decompressor {
     /// Where the two structs with parts are
@@ -183,11 +191,11 @@ impl Decompressor {
         } else {
             let max = output.len();
             let Buffers { few, many } = &mut self.buffers;
-            let (tail, small) = Reused::get(few)
-                .and_then(|few| few.all.split_first_chunk_mut::<{ size_of::<End>() }>())
-                .ok_or(NoMemory)?;
+            let (tail, small) =
+                Reused::get(few).and_then(|few| few.all.split_first_chunk_mut::<END>()).ok_or(NoMemory)?;
             let mut out = if max <= SMALL_OUTPUT {
-                Output { to: Some(output), ..Output::new(small, 0, max) }
+                let window = if SMALL_LANES && max > WITHOUT_LANES { Some(&mut **many) } else { None };
+                Output { to: Some(output), window, ..Output::new(small, 0, max) }
             } else {
                 Output { window: Some(many), ..Output::new(output, 0, max) }
             };

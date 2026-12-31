@@ -12,9 +12,9 @@ use zmash::DecompressError::{BadData, NoSpace, Truncated};
 use zmash::{Decompressed, Format};
 
 /// Up to so many bytes of output go through a buffer of the decoder's own (`SMALL_OUTPUT` in src/inflate/mod.rs), and so do
-/// the last bytes of the input (`TAIL` in the same file).
-const OWN_OUTPUT: usize = 3769;
-const OWN_INPUT: usize = 1024;
+/// the last bytes of the input (`END` in the same file, and `TAIL` for a stream).
+const OWN_OUTPUT: usize = if cfg!(target_arch = "aarch64") { 4096 } else { 3769 };
+const OWN_INPUT: usize = if cfg!(target_arch = "aarch64") { 960 } else { 1024 };
 
 /// Small offsets, and the first and the last one of every symbol
 fn offsets() -> Vec<usize> {
@@ -102,7 +102,7 @@ fn around_own_buffers() {
 
         // A stored block in front makes up for what is missing. That changes a bit what comes behind it, so it takes several
         // steps.
-        let (size, format) = (OWN_INPUT - 8 + near, t.rng.pick(&FORMATS));
+        let (size, format) = (t.rng.pick(&[OWN_INPUT, 1024]) - 8 + near, t.rng.pick(&FORMATS));
         let (seed, max, mut front) = (t.rng.next64(), t.rng.range(300, 6000), vec![0; 2 * OWN_INPUT]);
         t.rng.fill(&mut front);
         let mut before = 0;
