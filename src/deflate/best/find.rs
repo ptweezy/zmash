@@ -77,6 +77,8 @@ zeroable! {
         table: [u16; 1 << 16],
         /// The number of the next string
         count: u16,
+        /// The hash has so many bits less than 32.
+        shift: u32,
         /// The lists. The first one has the nearest strings with the same hash of 3 bytes instead, one place earlier than where they end.
         near: [u16; (TOP - 1) * ROOM + PLACES + 32],
     }
@@ -92,11 +94,13 @@ zeroable! {
 }
 
 impl Finder {
-    /// Before an input of which it has `seen` so many bytes. If it's 0, this one has nothing to do with the one before.
+    /// Before an input of which it has `seen` so many bytes. If it's 0, this one has nothing to do with the one before. If it's `small`, 4096 places
+    /// of the table are enough. With all of them, a few strings would already need each page of it.
     #[inline(always)]
-    pub(super) fn start(&mut self, seen: usize) {
+    pub(super) fn start(&mut self, seen: usize, small: bool) {
         if seen == 0 {
             (self.at, self.first) = (KEEP, NEW as i64);
+            self.shift = if small { 20 } else { 16 };
         }
         self.origin = self.at.wrapping_sub(seen);
     }
@@ -164,7 +168,7 @@ impl Finder {
         debug_assert!(new.len() <= PART && self.at + new.len() + BEHIND <= ROOM);
         let count = there((new.len() <= PART).then_some(new.len()));
         let (origin, first, number) = (self.at - KEEP, self.first, self.count.wrapping_sub(NEW as u16));
-        let Finder { near, text, table, strings, .. } = self;
+        let Finder { near, text, table, strings, shift, .. } = self;
         let strings: &mut [u16; PLACES] = chunk_mut(strings, 0);
         part_mut(text, FRONT + NEW..FRONT + NEW + count).copy_from_slice(new);
         // Behind the new bytes, no string has a match yet.
@@ -177,10 +181,12 @@ impl Finder {
         // `middle` on those whose match has to go on behind it, and from `behind` on those of either kind that need a farther one. At first, all
         // strings of 3 bytes are in front of `behind`, and those whose hash has led to another string come after them.
         let (mut k, mut front, mut middle, mut behind) = (0, u16::MAX, 0u16, count as u16);
-        let (mut from, mut to) = (behind, enter(count, text, table, lists, strings, number, first));
-        // The next match for each place where one ends, the byte that is compared, and the first place where a match that begins in the input can end
+        let (mut from, mut to) = (behind, enter(count, text, table, lists, strings, number, first, *shift));
+        // The next match for each place where one ends, the byte that is compared, and the first place where a match that begins in the input can end.
+        // It's compared together with a byte next to it, which is always the same, except in strings of 3 bytes: there, these are the first two, and
+        // the third one is the same if those are, because the hash is.
         let mut links: &List = chunk(lists, 0);
-        let mut bytes: &[u8; PLACES] = chunk(text, FRONT - 2);
+        let mut bytes: &[u8; PLACES + 1] = chunk(text, FRONT - 2);
         let mut low = first + 2;
         loop {
             let next: &List = chunk(lists, ROOM + 1);
@@ -199,7 +205,7 @@ impl Finder {
                     }
                     let more = link + links[place as usize].get() as u32 + 1;
                     let more = choose(more < WINDOW as u32, more, NONE as u32);
-                    let differs = bytes[at as usize] != bytes[place as usize];
+                    let differs = load16(bytes, at as usize) != load16(bytes, place as usize);
                     next[at as usize].set(choose(differs, more, link) as u16);
                     strings[rest as usize] = at;
                     rest = rest.wrapping_add(differs as u16);
@@ -207,7 +213,7 @@ impl Finder {
                 (from, to) = (behind, rest);
             }
             if !core::ptr::eq(links.as_ptr(), lists.as_ptr()) {
-                (links, bytes, from, to) = (chunk(lists, 0), chunk(text, FRONT), middle, behind);
+                (links, bytes, from, to) = (chunk(lists, 0), chunk(text, FRONT - 1), middle, behind);
                 continue;
             }
             // The match of the last string in front of the new bytes may go on in them.
@@ -335,15 +341,16 @@ pub(super) fn same(input: &[u8], from: usize, to: usize, offset: usize) -> bool 
     true
 }
 
-/// The hash of the first 3 of 4 bytes
+/// The hash of the first 3 of 4 bytes. If the first two are the same, it has at least 8 bits that are only the same if the third one is, too.
 #[inline(always)]
-fn hash(string: u32) -> usize {
-    (string.wrapping_mul(0x9E37_79B1 << 8) >> 16) as usize
+fn hash(string: u32, shift: u32) -> usize {
+    (string.wrapping_mul(0x9E37_79B1 << 8) >> (shift % 32)) as u16 as usize
 }
 
 /// Links each string of 3 new bytes to the last one with the same hash. Mostly that's a match. This makes a list of all these strings and, behind it,
 /// one of those that need another match. Returns where that one ends.
 #[inline(always)]
+#[allow(clippy::too_many_arguments)]
 fn enter(
     new: usize,
     text: &Text,
@@ -352,12 +359,13 @@ fn enter(
     strings: &mut [u16; PLACES],
     number: u16,
     first: i64,
+    shift: u32,
 ) -> u16 {
     let mut searched = new as u16;
     for at in NEW..NEW + new {
         no_unrolling();
         let string = load32(text, FRONT - 2 + at);
-        let slot = &mut table[hash(string)];
+        let slot = &mut table[hash(string, shift)];
         let place = number.wrapping_add(at as u16);
         let link = place.wrapping_sub(*slot).wrapping_sub(1);
         *slot = place;
@@ -365,12 +373,11 @@ fn enter(
         // time.
         let before = load32(text, FRONT + (at as u16).wrapping_sub(3).wrapping_sub(link) as usize);
         let limit = (at as i64 - 2 - first).min(WINDOW as i64);
-        let real = ((link as i64) < limit) & (hash(before) == hash(string));
+        let real = ((link as i64) < limit) & (hash(before, shift) == hash(string, shift));
         let link = choose(real, link, NONE);
         lists[at].set(link);
         lists[ROOM + 1 + at].set(link);
-        // With the same hash, two strings only differ if their first bytes do.
-        let differs = real & (before as u8 != string as u8);
+        let differs = real & (before as u16 != string as u16);
         strings[at - NEW] = at as u16;
         strings[searched as usize] = at as u16;
         searched = searched.wrapping_add(differs as u16);

@@ -60,7 +60,7 @@ typedef struct zmash_compressor zmash_compressor;
  * and keeps it for the next buffers: up to 1 MB at levels 1 to 3, and 1.4 MB
  * at levels 4 to 8. Level 9 asks for 12 MB at once, but only uses 0.2 MB of them
  * and 40 to 100 bytes for each one of the input, up to 5.1 MB. Level 10 asks for
- * 12 MB, too, or for 33 MB with glibc, and uses 0.5 MB and about 65 bytes for each
+ * 12 MB, too, or for 33 MB with glibc, and uses 0.4 MB and about 65 bytes for each
  * one of the input, up to 10.4 MB. After zmash_compressor_free(), all but these 12
  * or 33 MB wait for the next one.
  *

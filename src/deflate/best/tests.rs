@@ -47,11 +47,13 @@ fn finds_the_nearest_matches() {
     let same = |input: &[u8], i: usize, offset: usize, end: usize| {
         (i..end.min(i + MAX_MATCH)).take_while(|&k| input[k] == input[k - offset]).count()
     };
-    for (seed, input) in cases().step_by(if cfg!(miri) { 1 } else { 3 }) {
+    // The size of the table only matters for the time.
+    let both = |(seed, input): (u64, Vec<u8>)| [(seed, input.clone(), true), (seed, input, false)];
+    for (seed, input, small) in cases().step_by(if cfg!(miri) { 1 } else { 3 }).flat_map(both) {
         let mut r = Random::new(seed);
         let mut junk = Random::new(seed + 1000);
         finder.spoil(&mut |bytes| bytes.fill_with(|| junk.next() as u8));
-        finder.start(0);
+        finder.start(0, small);
         let real: Vec<Vec<u16>> = (3..=TOP).map(|l| nearest(&input, l)).collect();
         // The input comes in parts. Each region begins a bit in front of the end of the last one, where strings weren't complete.
         let (mut from, mut done) = (0, 0);
@@ -73,7 +75,7 @@ fn finds_the_nearest_matches() {
             }
             // A part of a stream begins with up to a window of what came before it.
             let start = from.saturating_sub(WINDOW_SIZE + r.below(100));
-            finder.start(end - start);
+            finder.start(end - start, false);
             for first in (from..end).step_by(find::CHUNK) {
                 long.find(finder.nearest(first - start), &input[start..end], first - start, find::CHUNK);
                 for i in first..first + find::CHUNK {
@@ -92,7 +94,7 @@ fn finds_the_nearest_matches() {
                     assert!(far + 3 <= same(&input, i, offset, end), "case {seed}: the longest one at {i}");
                 }
             }
-            finder.start(end);
+            finder.start(end, false);
             from = if end == input.len() { end } else { end - r.below(end - from).min(600) };
         }
     }
