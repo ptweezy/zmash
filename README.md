@@ -7,11 +7,11 @@ The fuzzers make inputs that nobody would think of, and check after each one tha
 | | |
 |---|---|
 | Inputs that failed | 6, of which 0 still fail |
-| Inputs tested | 436.2 million |
-| CPU time | 618 hours, with all cores counted |
-| Runs | 15, since 2026-12-27 |
+| Inputs tested | 466.1 million |
+| CPU time | 659 hours, with all cores counted |
+| Runs | 16, since 2026-12-27 |
 | Versions tested | 8, the newest is [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) |
-| Last record | 2026-12-30 23:07:43 UTC |
+| Last record | 2026-12-31 04:22:15 UTC |
 
 ## Places in the code that they reach
 
@@ -45,6 +45,16 @@ fuzz/build/TARGET/fuzz input
 
 | Time (UTC) | Run | Version | CPU | Fuzzer | Minutes | Inputs | Places | Corpus | Result |
 |---|---|---|---|---|---:|---:|---:|---:|---|
+| 2026-12-31 04:22 | [52859120301](https://github.com/ptweezy/zmash/actions/runs/52859120301/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | Neoverse-N2 | checksum | 10 | 5.0 million | 1,018 | 64 | passed |
+| 2026-12-31 04:16 | [52859120301](https://github.com/ptweezy/zmash/actions/runs/52859120301/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | AMD EPYC 9V45 96-Core Processor | checksum | 10 | 5.8 million | 5,172 | 80 | passed |
+| 2026-12-31 04:12 | [52859120301](https://github.com/ptweezy/zmash/actions/runs/52859120301/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | Neoverse-N2 | flushes | 71 | 2.5 million | 21,485 | 1,387 | passed |
+| 2026-12-31 04:06 | [52859120301](https://github.com/ptweezy/zmash/actions/runs/52859120301/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | AMD EPYC 9V45 96-Core Processor | flushes | 71 | 2.1 million | 31,704 | 1,562 | passed |
+| 2026-12-31 03:01 | [52859120301](https://github.com/ptweezy/zmash/actions/runs/52859120301/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | Neoverse-N2 | compress | 79 | 512,753 | 21,056 | 1,232 | passed |
+| 2026-12-31 02:55 | [52859120301](https://github.com/ptweezy/zmash/actions/runs/52859120301/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | AMD EPYC 9V45 96-Core Processor | compress | 75 | 554,392 | 28,330 | 1,283 | passed |
+| 2026-12-31 01:42 | [52859120301](https://github.com/ptweezy/zmash/actions/runs/52859120301/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | Neoverse-N2 | pieces | 70 | 3.1 million | 7,755 | 622 | passed |
+| 2026-12-31 01:40 | [52859120301](https://github.com/ptweezy/zmash/actions/runs/52859120301/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | AMD EPYC 9V45 96-Core Processor | pieces | 70 | 2.5 million | 11,618 | 649 | passed |
+| 2026-12-31 00:31 | [52859120301](https://github.com/ptweezy/zmash/actions/runs/52859120301/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | Neoverse-N2 | decompress | 81 | 3.9 million | 8,291 | 640 | passed |
+| 2026-12-31 00:30 | [52859120301](https://github.com/ptweezy/zmash/actions/runs/52859120301/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | AMD EPYC 9V45 96-Core Processor | decompress | 81 | 3.9 million | 12,736 | 658 | passed |
 | 2026-12-30 23:07 | [52806758416](https://github.com/ptweezy/zmash/actions/runs/52806758416/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | Neoverse-N2 | checksum | 10 | 4.4 million | 1,018 | 64 | passed |
 | 2026-12-30 23:01 | [52806758416](https://github.com/ptweezy/zmash/actions/runs/52806758416/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | AMD EPYC 9V45 96-Core Processor | checksum | 10 | 11.2 million | 5,172 | 80 | passed |
 | 2026-12-30 22:57 | [52806758416](https://github.com/ptweezy/zmash/actions/runs/52806758416/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | Neoverse-N2 | flushes | 72 | 3.3 million | 21,483 | 1,379 | passed |
@@ -75,16 +85,6 @@ fuzz/build/TARGET/fuzz input
 | 2026-12-30 09:54 | [52702142190](https://github.com/ptweezy/zmash/actions/runs/52702142190/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | Intel(R) Xeon(R) 6975P-C | pieces | 70 | 2.2 million | 11,911 | 658 | passed |
 | 2026-12-30 08:44 | [52702142190](https://github.com/ptweezy/zmash/actions/runs/52702142190/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | Neoverse-N2 | decompress | 81 | 5.3 million | 8,321 | 640 | passed |
 | 2026-12-30 08:44 | [52702142190](https://github.com/ptweezy/zmash/actions/runs/52702142190/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | Intel(R) Xeon(R) 6975P-C | decompress | 81 | 2.4 million | 12,820 | 639 | passed |
-| 2026-12-30 07:20 | [52659891411](https://github.com/ptweezy/zmash/actions/runs/52659891411/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | AMD EPYC 7763 64-Core Processor | checksum | 10 | 5.4 million | 1,019 | 69 | passed |
-| 2026-12-30 07:19 | [52659891411](https://github.com/ptweezy/zmash/actions/runs/52659891411/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | Neoverse-N2 | checksum | 10 | 5.5 million | 1,018 | 64 | passed |
-| 2026-12-30 07:09 | [52659891411](https://github.com/ptweezy/zmash/actions/runs/52659891411/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | AMD EPYC 7763 64-Core Processor | flushes | 71 | 1.3 million | 24,003 | 1,494 | passed |
-| 2026-12-30 07:09 | [52659891411](https://github.com/ptweezy/zmash/actions/runs/52659891411/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | Neoverse-N2 | flushes | 72 | 3.1 million | 21,463 | 1,377 | passed |
-| 2026-12-30 05:58 | [52659891411](https://github.com/ptweezy/zmash/actions/runs/52659891411/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | AMD EPYC 7763 64-Core Processor | compress | 78 | 195,610 | 22,125 | 1,223 | passed |
-| 2026-12-30 05:57 | [52659891411](https://github.com/ptweezy/zmash/actions/runs/52659891411/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | Neoverse-N2 | compress | 79 | 491,670 | 21,067 | 1,226 | passed |
-| 2026-12-30 04:40 | [52659891411](https://github.com/ptweezy/zmash/actions/runs/52659891411/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | AMD EPYC 7763 64-Core Processor | pieces | 70 | 1.4 million | 8,772 | 625 | passed |
-| 2026-12-30 04:39 | [52659891411](https://github.com/ptweezy/zmash/actions/runs/52659891411/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | Neoverse-N2 | pieces | 70 | 3.2 million | 7,541 | 615 | passed |
-| 2026-12-30 03:30 | [52659891411](https://github.com/ptweezy/zmash/actions/runs/52659891411/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | AMD EPYC 7763 64-Core Processor | decompress | 81 | 2.2 million | 8,901 | 616 | passed |
-| 2026-12-30 03:29 | [52659891411](https://github.com/ptweezy/zmash/actions/runs/52659891411/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | Neoverse-N2 | decompress | 81 | 3.9 million | 8,219 | 638 | passed |
 
 ## How to check this
 
