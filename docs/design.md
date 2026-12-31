@@ -36,27 +36,27 @@ Higher is faster, and further to the right is smaller output. The scale for the 
 | zlib-ng, level 1 | 2.429 | 406 | 267 | 286 | 270 | 402 | 293 | 174 |
 | ISA-L, level 1 | 2.450 | 890 | 569 | 662 | 650 | 385 | 244 | 131 |
 | libdeflate + PRs, level 1 | 2.490 | 913 | 577 | 684 | 646 | 859 | 550 | 295 |
-| **zmash, level 1** | 2.509 | **1,285** | **751** | **923** | **852** | **1,309** | **578** | **327** |
+| **zmash, level 1** | 2.509 | **1,295** | **754** | **943** | **851** | **1,326** | **581** | **327** |
 | ISA-L, level 3 | 2.537 | 543 | 306 | 323 | 446 | 243 | 146 | 79 |
-| **zmash, level 2** | 2.611 | **1,114** | **652** | **804** | **741** | **1,115** | **509** | **288** |
+| **zmash, level 2** | 2.611 | **1,119** | **659** | **814** | **744** | **1,134** | **512** | **288** |
 | libdeflate + PRs, level 2 | 2.677 | 265 | 173 | 186 | 183 | 264 | 169 | 97 |
-| **zmash, level 3** | 2.743 | **801** | **459** | **571** | **526** | **806** | **358** | **204** |
+| **zmash, level 3** | 2.743 | **810** | **462** | **580** | **529** | **818** | **360** | **204** |
 | zlib, level 6 | 2.780 | 44 | 28 | 33 | 31 | 52 | 34 | 20 |
 | libdeflate + PRs, level 5 | 2.782 | 206 | 136 | 144 | 140 | 204 | 132 | 75 |
 | libdeflate + PRs, level 6 | 2.813 | 182 | 120 | 128 | 124 | 181 | 118 | 68 |
 | libdeflate + PRs, level 7 | 2.827 | 149 | 97 | 106 | 102 | 146 | 100 | 59 |
 | libdeflate + PRs, level 9 | 2.844 | 88 | 57 | 64 | 60 | 88 | 61 | 38 |
-| **zmash, level 4** | 2.844 | **477** | **289** | **328** | **307** | **426** | **183** | **106** |
-| **zmash, level 5** | 2.857 | **411** | **247** | **280** | **262** | **360** | **152** | **88** |
-| **zmash, level 6** | 2.875 | **371** | **221** | **245** | **232** | **316** | **131** | **76** |
-| **zmash, level 7** | 2.883 | **302** | **177** | **194** | **186** | **252** | **101** | **59** |
-| **zmash, level 8** | 2.889 | **241** | **142** | **160** | **149** | **203** | **80** | **47** |
+| **zmash, level 4** | 2.844 | **486** | **296** | **338** | **313** | **435** | **185** | **106** |
+| **zmash, level 5** | 2.857 | **418** | **253** | **289** | **267** | **368** | **154** | **88** |
+| **zmash, level 6** | 2.875 | **376** | **226** | **254** | **235** | **322** | **133** | **76** |
+| **zmash, level 7** | 2.883 | **305** | **181** | **205** | **189** | **254** | **103** | **59** |
+| **zmash, level 8** | 2.889 | **245** | **146** | **164** | **152** | **204** | **82** | **47** |
 | libdeflate + PRs, level 10 | 2.928 | 31 | 20 | 20 | 20 | 33 | 20 | 11 |
-| **zmash, level 9** | 2.931 | **75** | **43** | **42** | **40** | **71** | **31** | **13** |
+| **zmash, level 9** | 2.931 | **77** | **44** | **46** | **43** | **75** | **32** | **13** |
 | libdeflate + PRs, level 12 | 2.934 | 19 | 12 | 12 | 12 | 20 | 11 | 6.0 |
 | Zopfli, level 15 | 2.940 | 0.51 | 0.33 | 0.36 | 0.33 | 0.54 | 0.33 | 0.17 |
 | ECT, level 9 | 2.943 | 0.92 | 0.62 | 0.61 | 0.58 | 0.77 | 0.59 | 0.28 |
-| **zmash, level 10** | 2.947 | **3.0** | **2.0** | **2.2** | **2.0** | **3.5** | **1.8** | **1.0** |
+| **zmash, level 10** | 2.952 | **23** | **14** | **16** | **13** | **22** | **9.6** | **1.0** |
 <!-- end -->
 
 The ratios are those on the first CPU that has the level. On ARM, those of ISA-L and of levels 1 to 3 of zmash differ by up to 1.5%, because they have different code there. ECT reaches 2.946 with its strongest settings (-30250), at 0.03 MB/s. The results have [the smallest output for each file](../RESULTS.md#smallest-output).
@@ -66,7 +66,7 @@ The ratios are those on the first CPU that has the level. On ARM, those of ISA-L
 <!-- cpus.py decoding table -->
 | MB/s | Ryzen 7 9800X3D | EPYC 9V74 | Core i5-12400T | Xeon 6975P-C | Apple M4 | Neoverse N2 | Cortex-A76 |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **zmash** | **2,778** | **1,605** | **2,070** | **1,933** | **3,274** | **1,447** | **741** |
+| **zmash** | **2,851** | **1,618** | **2,112** | **1,944** | **3,646** | **1,478** | **741** |
 | libdeflate + PRs | 2,385 | 1,517 | 1,649 | 1,514 | 2,429 | 1,422 | 844 |
 | zlib-ng | 2,159 | 1,350 | 1,654 | 1,510 | 2,138 | 1,434 | 842 |
 | ISA-L | 1,329 | 946 | 984 | 922 | 1,338 | 1,011 | 599 |
@@ -174,11 +174,11 @@ Small inputs have a match finder of their own at levels 1 to 8, on all CPUs and 
 <!-- cpus.py small table -->
 | Ratio: MB/s on Ryzen 7 9800X3D, Core i5-12400T, Apple M4 | 64 bytes | 256 bytes | 1 KB | 4 KB |
 |---|---|---|---|---|
-| **zmash, level 1** | 1.18: 357, 288, 416 | 1.37: 569, 422, 620 | 1.53: 1,096, 841, 1,224 | 1.71: 1,227, 879, 1,430 |
-| **zmash, level 3** | 1.18: 265, 198, 303 | 1.55: 211, 146, 234 | 1.94: 314, 226, 359 | 2.19: 583, 421, 661 |
-| **zmash, level 8** | 1.18: 268, 202, 305 | 1.55: 211, 145, 235 | 1.94: 315, 224, 356 | 2.22: 202, 142, 212 |
-| **zmash, level 9** | 1.18: 16, 11, 15 | 1.55: 37, 25, 37 | 1.95: 58, 38, 56 | 2.24: 75, 47, 73 |
-| **zmash, level 10** | 1.19: 0.76, 0.56, 0.80 | 1.57: 0.84, 0.61, 0.92 | 1.97: 1.7, 1.2, 1.8 | 2.26: 2.7, 2.0, 3.0 |
+| **zmash, level 1** | 1.18: 373, 293, 427 | 1.37: 579, 444, 630 | 1.53: 1,149, 868, 1,304 | 1.71: 1,300, 966, 1,600 |
+| **zmash, level 3** | 1.18: 277, 203, 308 | 1.55: 234, 152, 244 | 1.94: 347, 242, 379 | 2.19: 600, 447, 712 |
+| **zmash, level 8** | 1.18: 279, 204, 307 | 1.55: 236, 151, 247 | 1.94: 347, 243, 378 | 2.22: 216, 157, 231 |
+| **zmash, level 9** | 1.18: 19, 14, 20 | 1.55: 43, 30, 48 | 1.95: 65, 43, 68 | 2.24: 83, 56, 86 |
+| **zmash, level 10** | 1.19: 1.5, 1.0, 1.6 | 1.58: 1.9, 1.3, 2.0 | 1.99: 4.0, 2.8, 4.1 | 2.27: 8.9, 6.1, 8.6 |
 | libslz, level 1 | 1.12: 170, 64, 74 | 1.31: 452, 213, 250 | 1.46: 769, 490, 552 | 1.52: 975, 723, 893 |
 | libdeflate + PRs, level 1 | 1.18: 169, 119, 156 | 1.50: 211, 158, 208 | 1.84: 400, 306, 389 | 2.07: 626, 472, 600 |
 | libdeflate + PRs, level 6 | 1.17: 85, 57, 85 | 1.52: 135, 88, 149 | 1.90: 172, 106, 196 | 2.20: 191, 127, 198 |
@@ -356,7 +356,7 @@ There is only one decoder. It can stop in front of a header, a symbol or the che
 
 **Tables.** Entries with two symbols pay off from about 1.5 KB of input on, and on ARM cores without lanes from about 3 KB. With small pieces, it isn't known how much of a block is still to come. So the size of the last block says which tables to build, and in front of the first one of a stream, its own code for the end does (see section 1). If a block turns out to be larger, it gets the other ones when the next piece comes.
 
-**Lanes.** Each time the decoder starts or goes on with a large block, one function decides whether it does so in lanes (`Parallel::block`). They need at least 1 KB of input in front of them (1.25 KB on x86-64 if it comes in pieces, 6 KB on 64-bit ARM servers, where the single loop is better), and a block that probably has 1.5 KB or more (7.75 KB there). With some codes, lanes practically never meet, or need help at every step, so a round is over when it has cost four times what it should. Their wasted work is counted, too: while there is too much of it for what has been decoded since then, there are no lanes. So nobody can make a stream that takes them much longer than the single loop. In small pieces, the single loop does everything, and in larger ones, the lanes do more and more: on the M4, gzip files are decompressed at 1.4 GB/s in pieces of 1 KB, 2.1 with 4 KB, and 2.6 with 64 KB. In one go, no round ends because a window is full, and that is faster still. What the lanes have learned about the stream is part of its state. A round only takes as much input as there probably is room for. If its output doesn't fit after all, the rest of its records is dropped, and the next round starts there. So no records have to wait between two calls. The records of a round take up to 156 KB on x86-64, and 233 KB on Apple's CPUs. In one go on x86-64, an output of 1000 KB or more has them at the end of its buffer. When the output comes to them, it goes on over those that it has used already, and the rest of the round is only dropped if these are too few. So the lanes only need memory of their own for the last part of the output, and there, 57 KB are enough for shorter rounds. An output of up to 6 KB never has longer ones, so it doesn't need more, either. If the caller's buffer is more than 32 times as large as the input, the output probably ends long before it does. Then the records don't go to its end, because nothing else would ever get into these pages, and the system would have to find memory for them. A decompressor that has all of the 156 KB already, from an output of another size, uses a part of them for these shorter rounds. All else stays the same, so what changes in the buffer behind an output doesn't depend on what the decompressor did before, either. What the lanes have decoded needs a buffer of 64 KB or more. So a smaller output goes on in a window when they begin, and gets copied at the end. In one go, nothing asks for a window or for records before that.
+**Lanes.** Each time the decoder starts or goes on with a large block, one function decides whether it does so in lanes (`Parallel::block`). They need at least 1 KB of input in front of them (1.25 KB on x86-64 if it comes in pieces, 6 KB on 64-bit ARM servers, where the single loop is better), and a block that probably has 1.5 KB or more (7.75 KB there). With some codes, lanes practically never meet, or need help at every step, so a round is over when it has cost four times what it should. Their wasted work is counted, too: while there is too much of it for what has been decoded since then, there are no lanes. So nobody can make a stream that takes them much longer than the single loop. In small pieces, the single loop does everything, and in larger ones, the lanes do more and more: on the M4, gzip files are decompressed at 1.8 GB/s in pieces of 1 KB, 2.7 with 4 KB, and 3.1 with 64 KB. In one go, no round ends because a window is full, and that is faster still. What the lanes have learned about the stream is part of its state. A round only takes as much input as there probably is room for. If its output doesn't fit after all, the rest of its records is dropped, and the next round starts there. So no records have to wait between two calls. The records of a round take up to 156 KB on x86-64, and 233 KB on Apple's CPUs. In one go on x86-64, an output of 1000 KB or more has them at the end of its buffer. When the output comes to them, it goes on over those that it has used already, and the rest of the round is only dropped if these are too few. So the lanes only need memory of their own for the last part of the output, and there, 57 KB are enough for shorter rounds. An output of up to 6 KB never has longer ones, so it doesn't need more, either. If the caller's buffer is more than 32 times as large as the input, the output probably ends long before it does. Then the records don't go to its end, because nothing else would ever get into these pages, and the system would have to find memory for them. A decompressor that has all of the 156 KB already, from an output of another size, uses a part of them for these shorter rounds. All else stays the same, so what changes in the buffer behind an output doesn't depend on what the decompressor did before, either. What the lanes have decoded needs a buffer of 64 KB or more. So a smaller output goes on in a window when they begin, and gets copied at the end. In one go, nothing asks for a window or for records before that.
 
 ## Tests and results
 
