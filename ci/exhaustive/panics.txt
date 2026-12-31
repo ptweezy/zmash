@@ -8,16 +8,16 @@ deflate::best::Passes::lanes: blocks have the numbers from 1 on, and that for tr
 deflate::best::Passes::tally: the best end of a block is never in front of its start, and each token has the number of a symbol
 deflate::best::Region::block: blocks have the numbers from 1 on, and that for trials is the last one
 deflate::best::Region::cut: a region has MOST times LANES lanes at most
-deflate::best::Region::join: a block has at least one lane, so there are never more blocks than lanes, and `b` is `next` at most
+deflate::best::Region::join: all blocks have a lane, except for one that goes on, so there is at most one more than lanes. There is room for that, and `b` is `next` at most
 deflate::best::Region::literals: a region ends in the input
 deflate::best::Region::pass: the lanes of a block are lanes of the region, which are in its segments, and there is a group for each of them
 deflate::best::Region::price: blocks have the numbers from 1 on, and that for trials is the last one
-deflate::best::Region::run: a region has at least one block, and there are never more of them than lanes
+deflate::best::Region::run: a region has at least one block, and at most one more than lanes, for which there is room
 deflate::best::Region::trials: `some` is the number of the lanes that it looks at, so three times as many aren't 0
 deflate::best::Region::turn: pass() only calls it for segments that have some of the region's lanes
-deflate::best::Region::write: blocks follow each other up to the last lane, and there are never more of them than lanes
+deflate::best::Region::write: blocks follow each other up to the last lane. There is at most one more of them than lanes, and room for that
 deflate::best::Way::push: a step has two symbols and at least one byte, and the list has room for a token for each byte of a region, behind all that can be left of a block that goes on
-deflate::best::borders::Borders::find: a block has at least one lane, so there are never more blocks than lanes
+deflate::best::borders::Borders::find: all blocks have a lane, except for one that goes on, so there is at most one more than lanes, and room for that
 deflate::best::find::Finder::back: a token begins in the region, and the window in front of it stays in the lists as long as that. They are for up to TOP bytes
 deflate::best::find::Finder::find: see() calls it with PART bytes at most, and only if there is room for them. `k` is less than TOP
 deflate::best::find::Finder::nearest: a segment begins in the region, and the lists have room for a whole segment behind each place in it

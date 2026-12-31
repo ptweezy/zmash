@@ -147,6 +147,8 @@ impl Segment {
     pub(super) fn behind(&mut self, next: Option<&Segment>, on: &Row) -> bool {
         let far = self.part.min(ROWS) * LANES;
         let mut change = [0; 16];
+        let next = |row: usize| next.map_or(0, |next| next.cost.as_flattened()[row * LANES + far]);
+        let base = next(REACH - 1);
         let cost = Cell::from_mut(self.cost.as_flattened_mut()).as_slice_of_cells();
         // First comes the second half of the lanes, because short ones also need what is behind the next one.
         let mut lane = 15;
@@ -158,7 +160,7 @@ impl Segment {
             // The longest match ends in the first one of these rows. There are at least 16.
             for row in (REACH - 3 - (self.longest | 13) as usize..REACH).rev() {
                 no_unrolling();
-                cost[row * LANES + LANES - 1].set(next.map_or(0, |next| next.cost.as_flattened()[row * LANES + far]));
+                cost[row * LANES + LANES - 1].set(next(row).wrapping_sub(base));
                 let now = half(row);
                 for (i, to) in cost[row * LANES + lane % 16..][..16].iter().enumerate() {
                     let new = now[i].wrapping_sub(first[i]);

@@ -16,9 +16,8 @@ const WEIGHT: u32 = 6;
 /// Prices come from the symbols of about so many bytes.
 const MEMORY: usize = 1 << 16;
 
-/// How often each symbol of a piece comes. The numbers behind them are 0, with three exceptions: in what [`learn`] makes, the first one is
-/// how many bytes the symbols are from, those from [`SAMPLES`] on aren't 0 if some counts are those of samples, and at the best level, the
-/// last one is the number of tries.
+/// How often each symbol of a piece comes. The numbers behind them are 0, with two exceptions: in what [`learn`] makes, the first one is how
+/// many bytes the symbols are from, and those from [`SAMPLES`] on aren't 0 if some counts are those of samples.
 pub(crate) type Counts = [u32; SYMBOLS + 8];
 pub(crate) const SAMPLES: usize = SYMBOLS + 2;
 

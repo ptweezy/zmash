@@ -3,7 +3,8 @@
 //! Costs are numbers modulo 256, and that is enough: if a match goes from one place to another, then the first place costs at most as much
 //! more as the match does, and at most as much less as two literals, or as the rest of the token that leads over the second place. So all
 //! costs that can matter for a place are near each other, and their differences are right. What is farther away belongs to a match that isn't
-//! there, and its price is higher than all others.
+//! there, and its price is higher than all others. Behind the end of a lane, costs come from another turn or pass, so there, they can be too far
+//! apart. Then the way isn't the cheapest one, but each of its steps is still possible.
 //!
 //! Steps are numbers, too: how many bytes they have up to 16, [`LONG`] for the nearest match with more, then one for the longest match with any
 //! length above 16, and one for the longest match with all of its bytes. Those with all bytes can also have a few less with the same symbol.

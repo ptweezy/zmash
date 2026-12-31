@@ -482,6 +482,14 @@ fn runs_to_the_end() {
     });
 }
 
+/// What a new compressor makes of this. The output is right.
+fn size(t: &mut Tester, level: u32, plain: &[u8]) -> usize {
+    let mut packed = vec![0; subject::compress_bound(Format::Raw, plain.len())];
+    let n = Compressor::new(level).unwrap().compress(Format::Raw, plain, &mut packed).unwrap();
+    t.check_valid(Format::Raw, &packed[..n], plain);
+    n
+}
+
 /// Each part of the data has only a few bytes of its own, so that there are about as many blocks as level 10 can make.
 #[test]
 fn many_blocks() {
@@ -499,6 +507,75 @@ fn many_blocks() {
         let most = plain.len() * if level == *subject::levels().end() { 3 } else { 4 } / 5;
         assert!(n < most, "level {level}: {n} bytes for {} in parts of {part}", plain.len());
         t.check_valid(Format::Raw, &packed[..n], &plain);
+    });
+}
+
+/// Noise behind other data is stored, wherever the regions of level 10 end. That takes 5 bytes for each 65,535.
+#[test]
+fn noise_at_the_end() {
+    random_cases(20, |t| {
+        let (front, noise) = (t.rng.range(60_000, 260_000), t.rng.range(30_000, 90_000));
+        let mut plain: Vec<u8> = (0..front).map(|_| t.rng.pick(b"0123456789abcdef")).collect();
+        let without = size(t, *subject::levels().end(), &plain);
+        plain.extend((0..noise).map(|_| t.rng.byte()));
+        let with = size(t, *subject::levels().end(), &plain);
+        assert!(with <= without + noise + 200, "{front} bytes take {without}, but {with} with {noise} of noise");
+    });
+}
+
+/// Level 10 begins with several prices, because it can't get away from bad ones by itself. With each of these inputs, only some of them lead to
+/// anything that is smaller than the output of a lower level.
+#[test]
+fn other_prices() {
+    random_cases(60, |t| {
+        let kind = t.case % 3;
+        let plain: Vec<u8> = match kind {
+            // Codes of four bytes in their order, here those of GB 18030
+            0 => {
+                let code = |i: u32| [0x81 + i / 12_600, 0x30 + i / 1260 % 10, 0x81 + i / 10 % 126, 0x30 + i % 10];
+                (0..t.rng.range(4000, 50_000) as u32).flat_map(code).map(|x| x as u8).collect()
+            }
+            // Numbers with 64 bits, of which only a few are used
+            1 => {
+                let bits = t.rng.range(20, 40);
+                (0..t.rng.range(4000, 20_000)).flat_map(|_| (t.rng.next64() >> (64 - bits)).to_le_bytes()).collect()
+            }
+            // A few pieces of different kinds
+            _ => (0..t.rng.range(2, 5)).flat_map(|_| data::any(&mut t.rng, 1500)).collect(),
+        };
+        let [eight, nine, ten] = [8, 9, 10].map(|level| size(t, level, &plain));
+        // Numbers of a few widths, such as 38 bits, have a way that no prices to begin with lead to. Without SIMD, level 9 is nearly level 10.
+        let most = eight.min(nine) + [10, plain.len() / 80, 20][kind as usize];
+        assert!(ten <= most, "kind {kind}, {} bytes: {ten} at level 10, {nine} and {eight} below", plain.len());
+    });
+}
+
+/// Words that consist of their own parts have many ways with long matches. CPUs without SIMD have to find a good one at level 9, too.
+#[test]
+fn long_matches() {
+    all_cases(2, |t| {
+        for n in [500, 1000, 2000, 4096, 17_000] {
+            let mut plain = vec![b'a'];
+            let mut before = 1;
+            while plain.len() < n {
+                let word: Vec<u8> = match t.case {
+                    // Thue and Morse: behind each word is the same one with the two letters exchanged.
+                    0 => plain.iter().map(|&x| x ^ 3).collect(),
+                    // Fibonacci: behind each word is the one before it.
+                    _ => plain[..before].to_vec(),
+                };
+                before = plain.len();
+                plain.extend(word);
+            }
+            plain.truncate(n);
+            let ten = size(t, 10, &plain);
+            for v in t.variants.clone() {
+                subject::limit_features(v);
+                let nine = size(t, 9, &plain);
+                assert!(nine <= ten * 5 / 4 + 3, "{n} bytes, features {v:#x}: {nine} at level 9, {ten} at level 10");
+            }
+            subject::limit_features(!0);
+        }
     });
 }
 
