@@ -54,7 +54,11 @@ deflate/tokens.rs float: for CPUs without vectors
 deflate/write.rs write_part: one way is for CPUs other than x86
 inflate/header.rs read: one way is for 32-bit CPUs without SIMD
 inflate/input.rs new: 64-bit ARM always asks for the end
+inflate/joint.rs pays_off: x86-64 doesn't decode in this way
+inflate/joint.rs run: block() has seen that the output is large enough, and each input has bytes behind its end
+inflate/lanes.rs block: x86-64 doesn't use joint.rs
 inflate/lanes.rs in_lanes: on ARM servers, the room for the output would have to end just where a block turns out to be a long one
+inflate/lanes.rs no_lanes: x86-64 doesn't use joint.rs
 inflate/lanes.rs round: no address has more than 60 bits
 inflate/lanes.rs widen: only x86-64 has the smaller memory for records
 inflate/lanes_plain.rs run: some CPUs only have five lanes
@@ -77,9 +81,11 @@ inflate/store.rs finished_bits: all records of this CPU say how many bits they h
 inflate/store.rs get: all records of this CPU have three parts, see HAS_X
 inflate/store.rs walk: all records of this CPU say how many bits they have used, see HAS_X
 inflate/stream.rs whole: for the interface for C, which has tests of its own
+inflate/tables.rs build_for: x86-64 doesn't use joint.rs
 inflate/tables.rs double: one way is only for x86-64, and for 32-bit CPUs without SIMD
 inflate/tables.rs extra_narrow: for CPUs with 32 bits
 inflate/tables.rs first: this CPU has an instruction that turns the bits of a number around
+inflate/tables.rs joint: x86-64 doesn't use joint.rs
 inflate/tables.rs set_columns: this CPU has no table of offsets for the replay, see HAS_X
 mem.rs check: only the compiler needs it, to check the types
 mem.rs first: only if two threads make the same table at the same time

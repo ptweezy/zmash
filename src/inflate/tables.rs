@@ -32,6 +32,8 @@
 //!   `UNKNOWN`, and there are no more index bits than the longest code has, but at least 5. [`EXTRA_IN_LOOP`] says which lengths
 //!   are `SPECIAL`.
 //!
+//! On CPUs without lanes, a block can have the table of joint.rs instead, with other entries. It takes the memory of this one and of `step_bits`.
+//!
 //! # `step_bits`
 //!
 //! The input bits that a litlen entry and the offset after it use together (see `step_bits.rs`)
@@ -394,18 +396,18 @@ pub(super) const EXTRA_IN_LOOP: bool = !ARM_SERVER && !cfg!(target_family = "was
 pub(super) const SMALL_BITS: usize = 11;
 
 /// Lanes don't pay off if 19 of 20 symbols are literals with codes of less than so many bits: on x86-64, two of them fit in an entry.
-/// (On Neoverse N2, they make any block with less than 5% of matches up to a third slower. So does the loop in joint.rs on CPUs without lanes.)
-const SHORT: usize = if cfg!(target_arch = "x86_64") {
-    LITLEN_BITS / 2 + 1
-} else if cfg!(target_vendor = "apple") {
-    1
-} else {
+/// (On Neoverse N2, they make any block with less than 5% of matches up to a third slower.)
+const SHORT: usize = if joint::WORKS {
     MAX_CODELEN + 1
+} else if cfg!(target_arch = "x86_64") {
+    LITLEN_BITS / 2 + 1
+} else {
+    1
 };
 
 /// How many bits the shortest and the longest litlen code have, how many a compressor expected to use for all literals among 2^16
-/// symbols, and whether lanes may pay off
-fn shape(code: Code) -> (usize, usize, u32, bool) {
+/// symbols, how many of these literals have less than [`SHORT`] bits, and whether lanes may pay off
+fn shape(code: Code) -> (usize, usize, u32, u32, bool) {
     let (mut shortest, mut longest, mut bits, mut short, mut is_mixed) = (0, 0, 0, 0, true);
     for n in 1..=MAX_CODELEN {
         no_unrolling();
@@ -423,7 +425,7 @@ fn shape(code: Code) -> (usize, usize, u32, bool) {
         // If 39 of 40 symbols are literals with codes of the same length, the lanes don't meet.
         is_mixed &= share < (1 << 16) / 40 * 39;
     }
-    (shortest + 1, longest, bits, is_mixed && short <= (1 << 16) / 20 * 19)
+    (shortest + 1, longest, bits, short, is_mixed && short <= (1 << 16) / 20 * 19)
 }
 
 impl Small {
@@ -438,25 +440,31 @@ impl Small {
         self.build_for(large, false);
     }
     /// The same, or if `is_joint`, instead of that the table for joint.rs, if that pays off for this block
-    pub(super) fn build_for(&mut self, large: Option<&mut Large>, is_joint: bool) {
+    pub(super) fn build_for(&mut self, mut large: Option<&mut Large>, is_joint: bool) {
         let Small { litlen, offset, codes, .. } = self;
         fill(offset, codes.offset());
-        let (shortest, longest, symbol_bits, mut lanes_fit) = shape(codes.litlen());
+        let (shortest, longest, symbol_bits, literals, mut lanes_fit) = shape(codes.litlen());
+        // If a length and an offset have codes of one bit, most tokens are probably the same.
+        let are_same = |codes: &Codes| codes.litlen().count(1) != 0 && codes.offset().count(1) != 0;
         let mut bits = 0;
-        codes.has_joint = is_joint && lanes_fit && large.is_some() && joint::pays_off(codes);
-        if codes.has_joint
-            && let Some(more) = large
+        if joint::WORKS {
+            codes.joint = 0;
+        }
+        if is_joint
+            && !are_same(codes)
+            && joint::pays_off(codes, literals)
+            && let Some(more) = &mut large
         {
-            joint::build(more.joint(), codes, joint::index_bits());
-            lanes_fit = false;
+            joint::build(more.joint(), codes, litlen, shortest);
+            // What is left to `careful` gets no help from a table.
+            (litlen[0], lanes_fit) = (UNKNOWN, false);
         } else if let Some(more) = large {
             (more.is_ready, more.symbol_bits) = (false, symbol_bits);
             if HAS_X {
                 more.shortest = shortest;
             }
             more.build_pairs(codes.litlen(), litlen);
-            // If a length and an offset have codes of one bit, most tokens are probably the same.
-            lanes_fit &= !(codes.litlen().count(1) != 0 && codes.offset().count(1) != 0);
+            lanes_fit &= !are_same(codes);
         } else {
             (bits, lanes_fit) = (longest.clamp(5, SMALL_BITS), false);
             fill(&mut litlen[..1 << bits], codes.litlen());

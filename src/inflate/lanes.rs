@@ -570,7 +570,7 @@ impl Parallel {
                     prof!(tables, t.build_for(more, is_joint));
                     is_new = false;
                 }
-                if is_enough && (t.are_small() || !joint::WORKS || !no_lanes()) {
+                if is_enough && !(joint::WORKS && t.codes.joint != 0) {
                     if !is_long {
                         // See first whether it is as short as expected.
                         out.max = max.min(out.at + PART);
@@ -590,17 +590,17 @@ impl Parallel {
                     }
                 }
             }
-            let result = prof!(
-                single,
-                if joint::WORKS
-                    && t.codes.has_joint
-                    && let Some(large) = large.as_deref_mut()
-                {
-                    joint::decode(t, large.joint(), s, out)
-                } else {
-                    single::decode(t, large.as_deref(), s, out)
-                }
-            );
+            let (mut more, near) = (large.as_deref_mut(), s.near);
+            if joint::WORKS
+                && t.codes.joint != 0
+                && let Some(more) = more.take()
+            {
+                prof!(single, joint::run(more.joint(), t, s, out));
+            }
+            let result = prof!(single, single::decode(t, more.as_deref(), s, out));
+            if joint::WORKS && t.codes.joint != 0 {
+                s.near = near; // for the next block
+            }
             let is_all = out.max == max;
             out.max = max;
             if is_all || result != Err(NoSpace) {

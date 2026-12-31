@@ -46,7 +46,8 @@ zeroable! {
         pub(super) is_static: bool,
         /// There is a `Large`, and decoding in several places at once may work.
         pub(super) lanes_fit: bool,
-        pub(super) has_joint: bool,
+        /// The index of the table for joint.rs with all bits set, if this block has that one, or else 0
+        pub(super) joint: u32,
         /// Where the three parts start, and where the last one ends, twice
         places: [[u16; 16]; 5],
         /// From `START[n]` on, those with n bits: literals, other litlen symbols, offset symbols
@@ -80,7 +81,7 @@ impl<'a> Code<'a> {
     }
     /// Codes of up to n bits, as 16-bit numbers, are below this.
     #[inline(never)]
-    fn end(&self, n: usize) -> u32 {
+    pub(super) fn end(&self, n: usize) -> u32 {
         let (mut end, mut i) = (0, 0);
         while i < n {
             no_unrolling();
