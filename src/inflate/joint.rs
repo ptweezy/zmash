@@ -51,7 +51,7 @@ const PAIRS: usize = 2048;
 const SINGLES: usize = PAIRS + (2 << MOST_BITS);
 /// Where the entries of the offsets are, and those of long codes
 const OFFSETS: usize = SINGLES + 512 + 16;
-const LONGS: usize = OFFSETS + (4 << OFFSET_BITS);
+const LONGS: usize = OFFSETS + (4 << OFFSET_BITS) + 12;
 /// The last symbol for lengths that can be in an entry: 31 to 34
 const MOST_IN_STEP: u16 = 272;
 /// So many can there be: 286 codes with 3 bits less than the longest ones.
@@ -63,24 +63,25 @@ zeroable! {
     pub(super) struct Joint {
         literals: [u8; OFFSETS],
         offsets: [u32; 1 << OFFSET_BITS],
-        longs: [u32; MOST_LONGS],
         /// Index bits
         bits: u32,
         /// The first of the codes that are longer, as a number of 15 bits, and how many such numbers these take
         first_long: u32,
         num_longs: u32,
+        /// The entry for each of these numbers. Mostly, there are far fewer, and then nothing behind them is ever in use.
+        longs: [u32; MOST_LONGS],
         /// Nobody uses this. But an index of the output's last 32 KB has to be right for the literals, too.
-        rest: [u32; (size_of::<Bytes>() - LONGS) / 4 - MOST_LONGS - 3],
+        rest: [u32; (size_of::<Bytes>() - LONGS) / 4 - MOST_LONGS],
     }
 }
 plain_struct! { Joint {
     literals: [u8; OFFSETS],
     offsets: [u32; 1 << OFFSET_BITS],
-    longs: [u32; MOST_LONGS],
     bits: u32,
     first_long: u32,
     num_longs: u32,
-    rest: [u32; (size_of::<Bytes>() - LONGS) / 4 - MOST_LONGS - 3],
+    longs: [u32; MOST_LONGS],
+    rest: [u32; (size_of::<Bytes>() - LONGS) / 4 - MOST_LONGS],
 } }
 /// What the loop takes a [`Joint`] for
 type Bytes = [u8; HISTORY + 16];
