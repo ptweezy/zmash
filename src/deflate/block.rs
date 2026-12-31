@@ -457,12 +457,12 @@ impl<'a, 'o> Stream<'a, 'o> {
             return [true; 2];
         }
         // If the list is full, blocks get written, and the piece goes on behind what is left. Only one that is too large for the whole list
-        // gets cut. At levels 4 to 8, 12K words stay free: what waits also says whether the data has changed, and so which strings get
+        // gets cut. At levels 4 to 8, 32K words stay free: what waits also says whether the data has changed, and so which strings get
         // looked up. That is tuned for blocks of up to 32K words.
         let (mut made, mut direct) = (0, 0);
         loop {
             let room = made + most_words(maker.end - maker.at);
-            let free = self.learns as usize * (12 << 10);
+            let free = self.learns as usize * (32 << 10);
             let words = self.next().word as usize + room;
             if self.waiting == PIECES - 1 || !self.list.has_room(words + free) {
                 self.write(room.max(free), made);
