@@ -597,7 +597,12 @@ mod tests {
         fn random(&mut self, r: &mut Random) {
             let most = [4, 40, 285][r.below(3)];
             let (used, longest) = (2 + r.below(most), 9 + r.below(7));
-            let litlen = code(r, 286, used, longest);
+            let mut litlen = code(r, 286, used, longest);
+            if r.below(50) == 0 {
+                // Only the end of the block, with one bit. The other one stands for nothing.
+                litlen.fill(0);
+                litlen[EOB] = 1;
+            }
             // Many matches are near ones, or else most streams would end soon.
             let symbols = [3, 10, 30][r.below(3)];
             let used = 2 + r.below(symbols - 1);
