@@ -7,7 +7,7 @@ What is new in each version, for people who use the library.
 - Level 10 is new. For large inputs, it is 3 to 8 times as fast as before, depending on the CPU and the data, and for small ones about twice as fast. Its output is 0.2 to 0.6% smaller on average, depending on the kind of data. It has at most 12 MB of memory in use, and no longer up to 49 MB.
 - On CPUs without AVX2 or NEON, level 9 is 1.5 to 3.8 times as fast, and its output is about 0.5% smaller.
 - Needs less memory. For 1 MB of data on x86-64, levels 1 to 8 ask for 22 to 42% less and have 11 to 18% less of it in use, and level 9 asks for 5.6 MB instead of 12.4. Decompression in one go has half as much in use there, and in pieces, 17% less.
-- Decompression takes less time on smaller 64-bit ARM cores and in WebAssembly, for outputs of 33 KB or more. Files of 1 MB take 29% less on a Raspberry Pi 5, 28% less on a Raspberry Pi 4, and 33% less with Node.js on an M1.
+- Decompression takes less time in WebAssembly and on 64-bit ARM CPUs without SHA-3 instructions, such as the Cortex-A72 and A76, if there is room for 33 KB of output or more, and at least 3 KB of compressed data, or 2 KB in WebAssembly. Files of 1 MB take 30% less on a Raspberry Pi 5, 29% less on a Raspberry Pi 4, and 27% less with Node.js on an M1. Some data takes longer, such as a small table whose rows are nearly the same: up to a quarter, and up to 40% if the compressor has only used static codes.
 
 ## 0.0.3 (2026-12-27)
 

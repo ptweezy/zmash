@@ -32,7 +32,8 @@
 //!   `UNKNOWN`, and there are no more index bits than the longest code has, but at least 5. [`EXTRA_IN_LOOP`] says which lengths
 //!   are `SPECIAL`.
 //!
-//! On CPUs without lanes, a block can have the table of joint.rs instead, with other entries. It takes the memory of this one and of `step_bits`.
+//! On 64-bit ARM CPUs without lanes and in WebAssembly, a block can have the table of joint.rs instead, with other entries. It takes the memory of
+//! this one and of `step_bits`.
 //!
 //! # `step_bits`
 //!
@@ -452,7 +453,7 @@ impl Small {
         }
         if is_joint
             && !are_same(codes)
-            && joint::pays_off(codes, literals)
+            && joint::pays_off(codes, offset[0], literals)
             && let Some(more) = &mut large
         {
             joint::build(more.joint(), codes, litlen, shortest);

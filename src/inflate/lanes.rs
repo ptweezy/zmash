@@ -564,9 +564,12 @@ impl Parallel {
                 let size = if is_rest { left } else { expected.max(self.size.wrapping_add(s.pos)) };
                 let is_long = size >= BLOCK_MIN;
                 let large_min = LARGE_MIN << (PLAIN_32 || ARM_SERVER && Loop::cpu().is_none()) as u32;
+                let can_join = joint::WORKS && out.data.len() >= joint::START && no_lanes();
+                // What is left of the input can be too little for the table of joint.rs. Then the block gets the other large one.
+                let is_short = joint::HAS_LEAST && is_rest && !s.more && size < joint::LEAST;
                 let more = if size >= large_min { Reused::find(large) } else { None };
                 if is_new || more.is_some() && t.are_small() {
-                    let is_joint = joint::WORKS && more.is_some() && out.data.len() >= joint::START && no_lanes();
+                    let is_joint = joint::WORKS && more.is_some() && can_join && !is_short;
                     prof!(tables, t.build_for(more, is_joint));
                     is_new = false;
                 }
@@ -791,6 +794,7 @@ mod tests {
     use super::super::store::{get, set};
     use super::*;
     use crate::common::{EOB, WINDOW_SIZE};
+    use crate::cpu::limit_cpu_features;
     use crate::mem::zeroed;
     use crate::{Compressor, Format};
     use alloc::vec::Vec;
@@ -1279,6 +1283,61 @@ mod tests {
                 assert_eq!(at, all.len());
             }
         }
+    }
+
+    /// On CPUs without lanes, a block has the table of joint.rs if the output is large enough, and what is left of the input. On ARM, that is all.
+    /// In WebAssembly, less is enough if more of the input comes later, or if there is more than the block probably needs. Otherwise, a block has the
+    /// other large table, and so does one of literals. That one can also be shorter.
+    #[test]
+    fn blocks_without_lanes() {
+        if !joint::WORKS {
+            return;
+        }
+        // The end of the block has 11 bits, and nearly half of the other symbols are matches, or none.
+        let codes = [257, 128].map(|first| {
+            let mut litlen = alloc::vec![0; 288];
+            litlen[..8].fill(4);
+            litlen[8..15].copy_from_slice(&[5, 6, 7, 8, 9, 10, 11]);
+            litlen[EOB] = 11;
+            litlen[first..first + 7].fill(4);
+            litlen
+        });
+        let [matches, literals] = &codes;
+        let data = alloc::vec![0; 1 << 16];
+        let mut memory = Memory::new();
+        // `last` is how many bits the block in front of this one had.
+        let mut table = |litlen: &Vec<u8>, bits: u64, rest: Rest, room: usize, last: u64| {
+            memory.set(litlen.clone(), alloc::vec![5; 30]);
+            let Memory(small, large) = &mut memory;
+            let mut bytes = alloc::vec![0; room];
+            let mut p = Parallel { end_bits: 11, size: last, symbol_bits: 8 << 10, ..Parallel::new() };
+            let input = &data[..bits as usize / 8 + PAD];
+            let (mut s, mut out) = (Input::new(input, 0, rest), Output::new(&mut bytes, 0, room));
+            let result = p.block((&mut None, &mut None), small, large, true, false, &mut s, &mut out);
+            // All of the input are literals with 4 bits.
+            assert_eq!((result, out.at), (Err(DecompressError::Truncated), bits as usize / 4));
+            match small.are_small() {
+                true => "small",
+                false if small.codes.joint == 0 => "large",
+                false => "joint",
+            }
+        };
+        const START: usize = joint::START;
+        let least = joint::LEAST.max(LARGE_MIN << ARM_SERVER as u32);
+        limit_cpu_features(0);
+        if no_lanes() {
+            assert_eq!(table(matches, least, Rest::Short, START, 1 << 16), "joint");
+            let other = if joint::HAS_LEAST { "large" } else { "small" };
+            assert_eq!(table(matches, least - 8, Rest::Short, START, 1 << 16), other);
+            assert_eq!(table(matches, 1 << 16, Rest::Short, START - 1, 1 << 17), "large");
+            assert_eq!(table(literals, least, Rest::Short, START, 1 << 16), "large");
+            if joint::HAS_LEAST {
+                assert_eq!(table(literals, least - 8, Rest::Short, START, 1 << 16), "large");
+                assert_eq!(table(matches, least - 8, Rest::Unknown, START, 1 << 16), "joint");
+                assert_eq!(table(matches, 1 << 16, Rest::Short, START, least - (2 << 10)), "joint");
+            }
+        }
+        limit_cpu_features(!0);
     }
 
     fn words(size: usize) -> Vec<u8> {

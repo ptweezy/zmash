@@ -31,8 +31,8 @@ places = []
 
 [lints.rust]
 # For tests: RUSTFLAGS=--cfg=zmash_narrow compiles what is for 32-bit CPUs without SIMD on all others, too, and zmash_joint does the same with the
-# decoder for 64-bit CPUs without lanes. With --cfg miri, all tests do as little as they do in Miri, and zmash_without_miri says that it isn't
-# there.
+# decoder for 64-bit ARM CPUs without lanes and for WebAssembly. With --cfg miri, all tests do as little as they do in Miri, and
+# zmash_without_miri says that it isn't there.
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(zmash_narrow, zmash_without_miri, zmash_joint)"] }
 
 [lints.clippy]

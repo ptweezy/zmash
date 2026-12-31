@@ -59,6 +59,7 @@ inflate::header::Codes::set_static: 152 symbols of these codes have 8 bits
 inflate::input::peek: everybody who calls it knows that there are 8 bytes, because an input has PAD bytes behind its end
 inflate::joint::build: each list is where this function has just put what has so many bits: up to 256 literals and 30 offsets, or 32 lengths for each number of bits
 inflate::joint::copy: the end of the match has just been compared with the end of the output
+inflate::joint::near: it only gets offsets below 32. A step starts in front of the end of the match and ends less than 32 bytes behind it, and a Window has room for more than that
 inflate::joint::run: a match starts in front of `at`, which is in the output
 inflate::lanes::Parallel::round: left() has just said that there is still something left of the input, and the output only goes on over records that are in the same buffer and have others behind them
 inflate::lanes::State::spread: `size` has room for 4 batches at least, so it is never 0

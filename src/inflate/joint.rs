@@ -5,26 +5,29 @@
 //! long codes, long matches, and those that are so near that they overlap.
 use super::header::Codes;
 use super::input::{Input, PAD, load, position};
-use super::single::Output;
+use super::single::{MATCH_ROOM, Output};
 use super::tables::{self, LITLEN_BITS, NO_OFFSET, OFFSET_BITS, SMALL_BITS, Small, double, extra, uses};
 use crate::common::*;
 use crate::cpu::hidden;
 use core::cell::Cell;
 use core::hint::{black_box, cold_path, select_unpredictable};
 
-/// Whether the library uses this. All of Apple's CPUs have lanes, and those for x86-64 without AVX2 are rare. (`--cfg=zmash_joint` is for tests, see
-/// tests/README.md.)
-pub(super) const WORKS: bool =
-    !NARROW && (cfg!(zmash_joint) || !cfg!(any(target_arch = "x86_64", target_vendor = "apple")));
+/// Whether the library uses this: only for kinds of CPUs where somebody has measured that it is faster, on a Cortex-A72 and an A76, and on an M1 with
+/// WebAssembly. All of Apple's CPUs have lanes, and those for x86-64 without AVX2 are rare. RISC-V has no fast copy of 16 bytes, so there it takes
+/// more instructions than the other loop. (`--cfg=zmash_joint` is for tests, see tests/README.md.)
+pub(super) const WORKS: bool = !NARROW
+    && cfg!(any(zmash_joint, all(target_arch = "aarch64", not(target_vendor = "apple")), target_family = "wasm"));
 /// No match goes back further.
 const HISTORY: usize = WINDOW_SIZE;
 /// How many bytes can be written for a step, and for a round of the loop
 const COPY: usize = 32;
 const ROUND: usize = 2 * COPY;
-/// How many bytes a match can write, however long it is
-const MATCH_ROOM: usize = MAX_MATCH.next_multiple_of(16);
-/// The size of the smallest output that this is for
+/// The least room for output that this is for. The output itself can be smaller.
 pub(super) const START: usize = HISTORY + MATCH_ROOM;
+/// If fewer bits than this are left of the input, building the table takes longer than it saves.
+pub(super) const LEAST: u64 = 16 << 10;
+/// Whether that ever counts: on ARM, a block has to have more anyway, see `LARGE_MIN` in lanes.rs.
+pub(super) const HAS_LEAST: bool = !cfg!(target_arch = "aarch64");
 
 // An entry has, from bit 0 on, the number of bits of the input, from bit 6 on by how much these have to be shifted, from bit 10 on the number of
 // bytes, and from bit 16 on the place where they come from: `place!` subtracts the extra bits there. If there are no bytes, it isn't for the loop:
@@ -69,9 +72,13 @@ fn index_bits(codes: &Codes) -> usize {
 }
 
 /// Whether this pays off for a block where so many of 2^16 symbols probably are literals: if there are hardly any matches, the branch for them in the
-/// other loop is easy to guess. Here, there also has to be more than one offset.
-pub(super) fn pays_off(codes: &Codes, literals: u32) -> bool {
-    literals <= 29 << (16 - 5) && codes.offset().end(MAX_CODELEN) > 1 << 15
+/// other loop is easy to guess. The end of the block isn't a match, either: if there are only a few literals, its code can be as short as theirs.
+/// Here, there also has to be more than one offset. If one from 1 to 4 has a code of one bit, its matches aren't in the table (see [`build`]), so
+/// there is a branch for them, too, and then fewer literals are enough for that. `first` is the entry of the shortest code of an offset, and only
+/// these four have no extra bits.
+pub(super) fn pays_off(codes: &Codes, first: u32, literals: u32) -> bool {
+    let most = if first & 63 == 1 { 23 } else { 29 };
+    literals + (1 << 16 >> codes.end_bits) <= most << (16 - 5) && codes.offset().end(MAX_CODELEN) > 1 << 15
 }
 
 /// Builds the table. `space` can be anything, and is junk after that. The shortest litlen code has `shortest` bits.
@@ -280,7 +287,7 @@ pub(super) fn run((entries, bytes): Table, t: &Small, s: &mut Input, out: &mut O
                             let x = place!(b, now) as i32;
                             let i = select_unpredictable(x < 0, at, 0).wrapping_add((x >> 16) as usize);
                             let from = select_unpredictable(x < 0, &first[..], &bytes[..]);
-                            // If this bit is set, the match starts in front of the output.
+                            // If this bit is set, the match starts in front of the output, or behind the first 32 KB: then the next pass does it.
                             if unlikely(i & HISTORY != 0) {
                                 break 'all (true, now);
                             }
@@ -374,10 +381,6 @@ pub(super) fn run((entries, bytes): Table, t: &Small, s: &mut Input, out: &mut O
                     break (true, now); // Two codes don't exist in a static block.
                 }
                 o = entry(true, buf);
-                if o & 63 > 27 {
-                    // These 28 bits, the 25 of another match and the index of the next entry are more than `buf` has.
-                    break (true, now);
-                }
             }
             // This puts the offset on the stack and gets it back. If long matches follow each other too fast, a Cortex-A72 doesn't keep what it
             // writes in its cache, and later matches have to get it from the memory: with XML, that takes a quarter more time.
@@ -390,6 +393,10 @@ pub(super) fn run((entries, bytes): Table, t: &Small, s: &mut Input, out: &mut O
             e = look(buf);
             copy(&t.codes.constants.rows, part_mut(out, from..), offset, len);
             at += len;
+            if unlikely(o & 63 > 27) {
+                // These 28 bits, the 25 of another match and the index of the next entry are more than `buf` has. The next pass gets new ones.
+                break (true, 0);
+            }
         };
         cold_path();
         // Near the ends, a round doesn't count if it has gone past one of them.
@@ -397,18 +404,24 @@ pub(super) fn run((entries, bytes): Table, t: &Small, s: &mut Input, out: &mut O
         if pos > s.end || at > limit && !is_other {
             return;
         }
+        // What has stopped this pass can be right for the next one. But if this one hasn't got any further, no other one will.
+        let is_last = is_other && (pos == s.pos || taken == END);
         (s.pos, to.at) = (pos, at);
-        if is_other || at >= limit || at > out.len() - ROUND {
+        if is_last || at >= limit || at > out.len() - ROUND {
             return;
         }
-        is_near = true;
+        is_near |= !is_other;
     }
 }
+
+/// The matches with an offset below this overlap in the first 32 bytes, or could.
+const NEAR: usize = 32;
+/// Where a match goes, and up to `NEAR` bytes in front of it
+type Window = [u8; NEAR + MATCH_ROOM];
 
 /// Copies a match, which may overlap, from the start of `out` to `offset`. Up to [`MATCH_ROOM`] bytes can change.
 #[inline(always)]
 fn copy(rows: &tables::Rows, out: &mut [u8], offset: usize, len: usize) {
-    const NEAR: usize = 32;
     let Some(part) = out.get_mut(..offset + NEAR + MATCH_ROOM) else {
         // The end of the output is near.
         cold_path();
@@ -420,55 +433,86 @@ fn copy(rows: &tables::Rows, out: &mut [u8], offset: usize, len: usize) {
         return;
     };
     // The compiler sees that this is always there, and the same goes for everything below.
-    let window: &mut [u8; NEAR + MATCH_ROOM] = chunk_mut(part, 0);
-    let first: [u8; 16] = *chunk(window, 0);
-    if offset >= NEAR {
-        macro_rules! copy {
-            ($($i:literal)*) => {$(
-                let bytes: [u8; 32] = *chunk(part, $i);
-                put(part, offset + $i, bytes);
-            )*};
+    let window: &mut Window = chunk_mut(part, 0);
+    if offset < NEAR {
+        return near(rows, window, offset, len);
+    }
+    macro_rules! copy {
+        ($($i:literal)*) => {$(
+            let bytes: [u8; 32] = *chunk(part, $i);
+            put(part, offset + $i, bytes);
+        )*};
+    }
+    copy!(0 32);
+    if len > 64 {
+        copy!(64 96);
+        if len > 128 {
+            copy!(128 160 192 224);
+            let last: [u8; 16] = *chunk(part, 256);
+            put(part, offset + 256, last);
         }
-        copy!(0 32);
-        if len > 64 {
-            copy!(64 96);
-            if len > 128 {
-                copy!(128 160 192 224);
-                let last: [u8; 16] = *chunk(part, 256);
-                put(part, offset + 256, last);
-            }
-        }
+    }
+}
+
+/// Copies a match that may overlap. A CPU has to wait for what it has just written, so all of it comes from registers: from one with the first bytes
+/// again and again, as often as they fit, or if there are 16 or more, from two in turn. (With NEON, that is short enough to be a part of the loop.)
+#[cfg_attr(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"), inline(always))]
+#[cfg_attr(not(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")), inline(never))]
+fn near(rows: &tables::Rows, out: &mut Window, offset: usize, len: usize) {
+    let first: [u8; 16] = *chunk(out, 0);
+    // (With NEON, this is right for all offsets.)
+    let is_simd = cfg!(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"));
+    let (part, step) = if is_simd || offset < 16 { repeat(rows, first, offset) } else { (first, 0) };
+    put(out, offset, part);
+    // Most of them end here.
+    if len <= 16 {
         return;
     }
-    #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
-    let (first, next) =
-        (super::copy::repeat_16(crate::cpu::Neon::get(), rows, first, offset), rows[offset.min(16)][15]);
-    #[cfg(not(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")))]
-    let (first, next) = {
-        let _ = rows;
-        let (mut first, mut next) = (first, 15);
-        if offset < 16 {
-            for i in offset..16 {
-                first[i] = first[i - offset];
-            }
-            next = 15 % offset as u8;
-        }
-        (first, next)
-    };
-    put(window, offset, first);
-    // From here on, the bytes come from the last place with the same ones that is at least 16 in front.
-    let next = 1 + (next & 15) as usize;
-    for i in 0..(len.saturating_sub(1) / 16).min(16) {
+    let (second, step, both) =
+        if offset < 16 { (part, step, 2 * step) } else { (*chunk(out, offset - 16), offset - 16, offset) };
+    let mut to = offset;
+    while to < offset + len {
         no_unrolling();
-        let bytes: [u8; 16] = *chunk(window, next + 16 * i);
-        put(window, offset + 16 * (i + 1), bytes);
+        put(out, to, part);
+        put(out, to + step, second);
+        to += both;
     }
+}
+/// The first 1 to 15 of these bytes again and again, and how many of them are a multiple of that, 8 or more
+#[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
+#[inline(always)]
+fn repeat(rows: &tables::Rows, bytes: [u8; 16], offset: usize) -> ([u8; 16], usize) {
+    use super::copy::{repeat_16, up_to_16};
+    (repeat_16(crate::cpu::Neon::get(), rows, bytes, offset), up_to_16(rows, offset))
+}
+#[cfg(not(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")))]
+#[inline(always)]
+fn repeat(_: &tables::Rows, bytes: [u8; 16], offset: usize) -> ([u8; 16], usize) {
+    let v = u128::from_le_bytes(bytes);
+    let (mut low, mut high, bits) = (v as u64, (v >> 64) as u64, 8 * offset as u32);
+    if offset < 8 {
+        low &= (1 << (bits & 63)) - 1;
+        let mut n = bits;
+        while n < 64 {
+            no_unrolling();
+            low |= low << n;
+            n *= 2;
+        }
+        // The others begin with the byte of number 8 % offset, which is in here, too. Behind the end, they go on where it is again.
+        let used = 8 * (0x1230_2000u32 >> (4 * offset as u32 & 31) & 7);
+        high = low >> used | low << ((bits - used) & 63);
+    } else {
+        high = high & ((1 << (bits & 63)) - 1) | low << (bits & 63);
+    }
+    // Division is slow on many CPUs. So for each offset, four bits say how much is missing.
+    let step = 16 - (0x1234_5670_2410_1000u64 >> (4 * offset as u32 & 63) & 15) as usize;
+    ((low as u128 | (high as u128) << 64).to_le_bytes(), step)
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::header::Code;
-    use super::super::input::{Rest, peek};
+    use super::super::input::Rest;
     use super::super::single::{self, careful};
     use super::super::tables::{Large, Symbol, View};
     use super::*;
@@ -570,6 +614,17 @@ mod tests {
             }
             self.build(r, litlen, offset);
         }
+        /// Matches of about 20 bytes, and near ones of 3 and 4, which can follow them where the first 32 KB end
+        fn border(&mut self, r: &mut Random) {
+            let bits = |i| match i {
+                0 | 1 => 4,
+                257 | 258 => 2,
+                268..=270 => 3,
+                _ => 0,
+            };
+            let offset = |i| 2 * matches!(i, 2 | 3 | 8 | 9) as usize;
+            self.build(r, (0..286).map(bits).collect(), (0..30).map(offset).collect());
+        }
         fn careful(&self) -> View<'_> {
             View { litlen: &[], small: &self.small }
         }
@@ -663,6 +718,29 @@ mod tests {
         }
     }
 
+    /// Matches of any length are right, also those that overlap, and near the end of the output. Not much is written behind them.
+    #[test]
+    fn copies() {
+        let (mut r, mut small) = (Random::new(1), zeroed::<Small>().unwrap());
+        small.set_static();
+        for offset in 1..=2 * NEAR {
+            for len in (3..=MAX_MATCH).step_by(if cfg!(miri) { 51 } else { 1 }) {
+                let end = offset + len;
+                for size in [end, end + 1 + r.below(MATCH_ROOM), offset + NEAR + MATCH_ROOM, end + 1000] {
+                    let mut out: Vec<u8> = (0..size.max(end)).map(|_| r.next() as u8).collect();
+                    let mut right = out.clone();
+                    for i in offset..end {
+                        right[i] = right[i - offset];
+                    }
+                    copy(&small.codes.constants.rows, &mut out, offset, len);
+                    assert!(out[..end] == right[..end], "{len} bytes from {offset} in front of them");
+                    let behind = (offset + MATCH_ROOM).min(out.len());
+                    assert!(out[behind..] == right[behind..]);
+                }
+            }
+        }
+    }
+
     /// Some blocks are for the other loop: those with hardly any matches, those where most tokens are the same, and those with less than two offsets.
     #[test]
     fn choice_of_blocks() {
@@ -687,6 +765,12 @@ mod tests {
         assert!(is_for(&half, (16, 4)) && is_for(&half, (2, 1)) && is_for(&[], (0, 0)));
         assert!(!is_for(&half, (1, 1)) && !is_for(&half, (0, 0)));
         assert!(!is_for(&[(132..260, 7)], (16, 4)));
+        // Three quarters are literals. That is too much if the nearest offsets have codes of one bit.
+        let more = [(65..257, 8), (257..261, 4)];
+        assert!(is_for(&more, (16, 4)) && !is_for(&more, (2, 1)));
+        assert!(is_for(&[more[0].clone(), more[1].clone(), (290..292, 1)], (0, 0)));
+        // Only literals, but few of them, so that the end has as many bits as each one
+        assert!(!is_for(&[(249..257, 3)], (2, 1)));
         let same = [(255..257, 2), (285..286, 1)];
         assert!(is_for(&same, (16, 4)) && !is_for(&same, (2, 1)));
     }
@@ -699,12 +783,18 @@ mod tests {
         let (mut r, mut t) = (Random::new(1), Tables::new());
         let mut lens = [0; 4];
         for round in 0..if cfg!(miri) { 20 } else { more.max(5000) } {
-            t.random(&mut r);
+            let is_border = r.below(8) == 0;
+            if is_border {
+                t.border(&mut r)
+            } else {
+                t.random(&mut r)
+            }
             // Where the output starts, how much of it there may be, and whether this is a stream
             let near = r.below(300);
-            let at = [0, near, HISTORY - near, HISTORY, HISTORY + near, 3 * HISTORY][r.below(6)];
+            let at =
+                [0, near, HISTORY - near, HISTORY, HISTORY + near, 3 * HISTORY][if is_border { 2 } else { r.below(6) }];
             let is_stream = r.below(2) != 0;
-            let max = (at + r.size(1 << 17)).max(if is_stream { 0 } else { START });
+            let max = (at + if is_border { HISTORY } else { r.size(1 << 17) }).max(if is_stream { 0 } else { START });
             let size = max + if is_stream { single::ROOM.max(START) } else { 0 };
             // The input. Behind its end, there can be more, or nothing.
             let len = r.size(if cfg!(miri) { 100 } else { 60_000 });
@@ -728,11 +818,7 @@ mod tests {
                     let mut most = usize::MAX;
                     if way == 2 {
                         run((&mut t.entries, &mut t.joint), &t.small, &mut s, &mut out);
-                        // It leaves only a few symbols, or else the next one has an offset with 28 bits.
-                        let next = t.careful().symbol(peek(&data, s.pos));
-                        if next.bits - (next.entry & 63) < 28 {
-                            most = 2 * ROUND;
-                        }
+                        most = 2 * ROUND; // It leaves only a few symbols.
                     }
                     loop {
                         if out.at > out.max + s.past {
