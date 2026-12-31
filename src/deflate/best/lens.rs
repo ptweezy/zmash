@@ -234,9 +234,9 @@ impl Lens {
             run += head[0];
             least = less(zeros, least);
             let times = step[TIMES];
-            // The least with a length that is repeated, and with one that is sent as it is, but without `least`. Anything is taken instead of what is
-            // there at first, as it isn't a number.
-            let (mut old, mut new) = ([f32::from_bits(!0); 4], [f32::from_bits(!0); 4]);
+            // The least with a length that is repeated, and with one that is sent as it is, but without `least`. Anything is less than what is there at
+            // first. (With NaN, that would be true, too, but not in Valgrind on ARM.)
+            let (mut old, mut new) = ([f32::from_bits(0x7f << 24); 4], [f32::from_bits(0x7f << 24); 4]);
             for q in 0..3 {
                 no_unrolling();
                 let (head, lens, space) = (four(&head[1..], q), four(&lens[1..], q), four(&space[1..], q));
