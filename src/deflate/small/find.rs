@@ -18,7 +18,6 @@ use crate::cpu::hidden;
 #[cfg(test)]
 use crate::mem::{Junk, spoil};
 use core::hint::select_unpredictable as pick;
-use core::mem::offset_of;
 
 /// The largest input, and the most new bytes in a segment of a stream that have to be compressed
 pub(in crate::deflate) const MOST: usize = 4096;
@@ -60,12 +59,6 @@ zeroable! {
         pub(in crate::deflate) work: Work,
     }
 }
-// With 64 bits, what vectors are written to begins at multiples of 16 bytes: the lists of a chunk, those of the encoder, and the tokens.
-// Some CPUs, such as the Cortex-A72, take longer for a store that crosses such a border.
-const _: () = assert!(
-    size_of::<usize>() == 4
-        || offset_of!(Small, work) % 16 == 0 && offset_of!(First, list) % 16 == 0 && offset_of!(First, text) % 16 == 0
-);
 zeroable! {
     /// With the numbers in front, compilers need fewer bytes to get at them.
     #[repr(C)]
@@ -111,7 +104,7 @@ plain_struct! {
     }
 }
 /// More than there can be, with the room that [`Matches`] need
-const WAY: usize = 1704;
+const WAY: usize = 1703;
 const _: () = assert!(WAY > MOST.div_ceil(3) + 2 * Matches::SLACK);
 
 /// For each mask of 4 bits, the numbers of those that are set, in 16 bits each, and on top how many there are

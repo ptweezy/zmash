@@ -11,8 +11,6 @@ use crate::mem::{Junk, spoil};
 
 /// More than there can be tokens, and a power of two, so that indices can't be too large
 const ROOM: usize = 512;
-/// There is one more, because two of them are written at once. With all four, a header has a multiple of 16 bytes, for the lists behind it.
-type Tokens = [[u8; 4]; ROOM + 4];
 
 zeroable! {
     /// A header that is ready to be written
@@ -28,7 +26,7 @@ zeroable! {
         /// How often each symbol of the precode comes: the lengths themselves, and 16 to 18, which repeat a length
         counts: [u32; 40],
         /// The symbol where tokens have the number of an entry, and its extra bits where they have those of an offset
-        tokens: Tokens,
+        tokens: [[u8; 4]; ROOM + 1],
     }
 }
 
@@ -99,7 +97,7 @@ const fn repeat(symbol: u32, extra: u32, [least, most]: [u32; 2]) -> [u32; 3] {
 
 /// Adds tokens for `n` codewords of the same length, or for unused symbols if that is 0. Returns where the next one goes.
 #[inline(always)]
-fn put(tokens: &mut Tokens, counts: &mut [u32; 40], mut at: usize, len: u32, n: u32) -> usize {
+fn put(tokens: &mut [[u8; 4]; ROOM + 1], counts: &mut [u32; 40], mut at: usize, len: u32, n: u32) -> usize {
     // The first codeword of a length can't be a repeated one.
     let alone = (PRECODE as u32 + len) << ENTRY;
     tokens[at % ROOM] = alone.to_le_bytes();
