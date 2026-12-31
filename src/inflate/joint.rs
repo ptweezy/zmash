@@ -7,13 +7,14 @@ use super::DecompressError::{self, NoSpace};
 use super::header::Codes;
 use super::input::{Input, PAD, load, position};
 use super::single::{Output, careful};
-use super::tables::{HAS_X, LITLEN_BITS, LONG as UNKNOWN, Large, NO_OFFSET, Rows, Small, View, double};
+use super::tables::{LITLEN_BITS, LONG as UNKNOWN, Large, NO_OFFSET, Rows, Small, View, double};
 use crate::common::*;
 use crate::cpu::hidden;
 use core::hint::{black_box, select_unpredictable};
 
-/// Whether this is there at all: not on Apple's CPUs, which all have lanes, and on x86-64 only in tests, because those without AVX2 are rare
-pub(super) const WORKS: bool = !NARROW && !cfg!(target_vendor = "apple") && (HAS_X || cfg!(any(zmash_joint, test)));
+/// Whether this is there at all. All of Apple's CPUs have lanes, and those for x86-64 without AVX2 are rare, so there it is only for tests.
+pub(super) const WORKS: bool =
+    !NARROW && (cfg!(any(zmash_joint, test)) || !cfg!(any(target_arch = "x86_64", target_vendor = "apple")));
 /// The most index bits
 const MOST_BITS: usize = LITLEN_BITS;
 const OFFSET_BITS: usize = 9;
@@ -78,7 +79,7 @@ pub(super) type Bytes = [u8; HISTORY + 16];
 /// How many index bits are best for this CPU: with more of them, there are fewer steps. But in the first cache of a Cortex-A72 or A53, a larger
 /// table takes too much of the room that the last 32 KB of the output need.
 pub(super) fn index_bits() -> u32 {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
     if !crate::cpu::has(crate::cpu::DOTPROD) {
         return 11;
     }
@@ -631,7 +632,7 @@ mod tests {
                     let (x, n) = (x.wrapping_add((e as i32 >> 16) as u32) as i32, e >> 11 & 31);
                     if x >= 0 {
                         assert_eq!((e & 63, n, x + 1), (all, len, offset as i32));
-                        assert!(offset >= len.min(16) && all - (offset.max(5) - 1).ilog2() + 1 <= bits + 1);
+                        assert!(offset >= len.min(16) && all - (offset.max(5) - 1).ilog2() < bits + 1);
                         continue;
                     }
                     let mut used = 0;

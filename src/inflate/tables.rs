@@ -497,7 +497,7 @@ impl Large {
     #[inline(always)]
     pub(super) fn joint<T: Plain>(&mut self) -> (&mut [u32; 1 << LITLEN_BITS], &mut T) {
         #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
-        return (&mut self.litlen, seen_as(&mut self.joint[0]));
+        return (&mut self.litlen, seen_as(self.joint.first_mut().unwrap()));
         #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
         (&mut self.litlen, seen_as(&mut self.step_bits))
     }
