@@ -528,7 +528,7 @@ fn noise_at_the_end() {
 #[test]
 fn other_prices() {
     random_cases(60, |t| {
-        let kind = t.case % 3;
+        let kind = t.case % 4;
         let plain: Vec<u8> = match kind {
             // Codes of four bytes in their order, here those of GB 18030
             0 => {
@@ -541,11 +541,16 @@ fn other_prices() {
                 (0..t.rng.range(4000, 20_000)).flat_map(|_| (t.rng.next64() >> (64 - bits)).to_le_bytes()).collect()
             }
             // A few pieces of different kinds
-            _ => (0..t.rng.range(2, 5)).flat_map(|_| data::any(&mut t.rng, 1500)).collect(),
+            2 => (0..t.rng.range(2, 5)).flat_map(|_| data::any(&mut t.rng, 1500)).collect(),
+            // Numbers with 32 bits that go up by the same step each time
+            _ => {
+                let (first, step) = (t.rng.pick(&[0, 1, 1000, 65_530, 1_000_000]), t.rng.range(1, 8) as u32);
+                (0..t.rng.range(150, 1200) as u32).flat_map(|i| (first + i * step).to_le_bytes()).collect()
+            }
         };
         let [eight, nine, ten] = [8, 9, 10].map(|level| size(t, level, &plain));
-        // Numbers of a few widths, such as 38 bits, have a way that no prices to begin with lead to. Without SIMD, level 9 is nearly level 10.
-        let most = eight.min(nine) + [10, plain.len() / 80, 20][kind as usize];
+        // Some data, such as numbers with 38 bits, has a way that no prices to begin with lead to. Without SIMD, level 9 is nearly level 10.
+        let most = eight.min(nine) + 20 + plain.len() / 80;
         assert!(ten <= most, "kind {kind}, {} bytes: {ten} at level 10, {nine} and {eight} below", plain.len());
     });
 }

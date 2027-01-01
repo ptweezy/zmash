@@ -345,10 +345,17 @@ impl Region<'_, '_, '_> {
                 }
             }
             self.passes.which += 1;
-            // If a pass has found the same symbols in each lane as the one before, others hardly find anything else, and only the last one is left.
-            // That's often so with up to 1 KB, and if nearly everything is in long matches. This is for level 10, behind its passes 1 to 3: the
-            // first one has none before it in this region. Level 9 always needs its trials, because blocks get their borders there.
-            if (0x654..=0x6_5432).contains(&left) {
+            // If a pass has found the same symbols in each lane as the one before, others rarely find anything better, and only the last one is left.
+            // That's often so with up to 1 KB. This is for level 10, behind its passes 1 to 3: the first one has none before it in this region, and
+            // level 9 always needs its trials, because blocks get their borders there. Behind pass 1, the trials of level 10 are still to come, and
+            // they find the many short matches in tables of numbers. So there it only counts if hardly anything gets smaller, or nearly everything is
+            // in long matches. The two passes behind pass 2 find cheaper offsets, and larger tables need those.
+            let enough = match left {
+                0x6_5432 => !(size as u64 / 4..7 * size as u64).contains(&total),
+                0x6543 => size <= 8 << 10,
+                _ => left == 0x654,
+            };
+            if enough {
                 let [one, other] = self.passes.groups.each_ref().map(|all| all.as_flattened());
                 let mut i = self.source.lanes * SYMBOLS;
                 while i > 0 && one.get(i - 1) == other.get(i - 1) {
