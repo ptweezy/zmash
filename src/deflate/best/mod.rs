@@ -10,6 +10,7 @@
 mod borders;
 mod find;
 mod lens;
+mod numbers;
 mod path;
 mod price;
 mod segment;
