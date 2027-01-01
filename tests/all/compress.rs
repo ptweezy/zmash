@@ -560,7 +560,7 @@ fn other_prices() {
 /// that other data doesn't, and would take at least 2% more without it. Without SIMD, level 9 works in the same way.
 #[test]
 fn nothing_left_out() {
-    all_cases(21, |t| {
+    all_cases(29, |t| {
         let row = |first: u8, count: usize, other: u8| [vec![first], vec![other; count]].concat();
         let once = |first: u32, count: u32| (first..first + count).map(|i| (i * 77 % 251) as u8).collect::<Vec<u8>>();
         // The bits of these numbers from 16 on are as good as random ones.
@@ -568,7 +568,21 @@ fn nothing_left_out() {
             let next = |x: &u32| Some(x.wrapping_mul(1_103_515_245).wrapping_add(12_345));
             core::iter::successors(Some(1u32), next).skip(1).take(count).map(|x| x >> 16).collect::<Vec<u32>>()
         };
-        let level = if t.case < 19 { 10 } else { 9 };
+        // Hexadecimal digits, and noise among them
+        let among = |count: usize, place: core::ops::Range<usize>| {
+            let digit = |x: u32| b"0123456789abcdef"[x as usize % 16];
+            let byte = |(i, x)| if place.contains(&i) { x as u8 } else { digit(x) };
+            noise(count).into_iter().enumerate().map(byte).collect::<Vec<u8>>()
+        };
+        // Short reads, as they come from a sequencer
+        let bases = |count: usize| noise(count).iter().map(|&x| b"ACGT"[x as usize % 4]).collect::<Vec<u8>>();
+        let reads = || {
+            let read = |(i, bases): (usize, &[u8])| {
+                [format!("@SRR001.{i} {i}/1\n").as_bytes(), bases, b"\n+\n", &[b'I'; 36], b"\n"].concat()
+            };
+            bases(800 * 36).chunks(36).enumerate().flat_map(read).collect::<Vec<u8>>()
+        };
+        let level = if t.case < 24 { 10 } else { 9 };
         let (plain, packed): (Vec<u8>, usize) = match t.case {
             // The ways with the cheaper offsets are the only better ones.
             0 => ((0..2050u32).flat_map(|i| (1000 + 100 * i).to_le_bytes()).collect(), 3424),
@@ -611,15 +625,15 @@ fn nothing_left_out() {
                 let corners = |i: u32| [0, 1, 512, 512, 1, 513].map(|corner| (i + i / 511 + corner).to_le_bytes());
                 ((0..1022).flat_map(|i| corners(i).concat()).collect(), 4030)
             }
-            // With these two counters, literals have to be dearer than in other trials.
-            14 => {
-                let number = |i: u32| ((81 + 4 * i) as u16).to_be_bytes();
-                ((0..22_724).flat_map(|i| [&number(i)[..], &[(i % 24 * 9) as u8, 0, 0, 0]].concat()).collect(), 43_200)
-            }
             // Before it has matches, each half of a wave looks like a block of its own.
-            15 => {
+            14 => {
                 let half = |x: i32| 200 - x * x * 200 / 961;
                 ((0..299).flat_map(|i| (half(i % 63 - 31) * (1 - i / 63 % 2 * 2)).to_le_bytes()).collect(), 210)
+            }
+            // With these two counters, literals have to be dearer than in other trials.
+            15 => {
+                let number = |i: u32| ((81 + 4 * i) as u16).to_be_bytes();
+                ((0..22_724).flat_map(|i| [&number(i)[..], &[(i % 24 * 9) as u8, 0, 0, 0]].concat()).collect(), 43_200)
             }
             // The second copy of the list isn't among the first 256 places that begin like it.
             16 => {
@@ -628,11 +642,36 @@ fn nothing_left_out() {
             }
             // Noise gets stored, also in front of its own repetition, and its border moves to the right place.
             17 => (noise(560).iter().map(|&x| x as u8).collect::<Vec<u8>>().repeat(2), 576),
-            18 => ([noise(520).iter().map(|&x| x as u8).collect(), vec![0; 500]].concat(), 533),
-            19 => ((0..256u32).flat_map(|i| (100_000 + i).to_le_bytes()).collect(), 405),
-            _ => (row(0, 480, 231).repeat(480), 680),
+            18 => (among(1040, 0..540), 830),
+            // The offsets of the nearest matches show that one of them, which is far away, has to get cheap.
+            19 => {
+                let record = |(i, x): (u32, u32)| [&(9 * i).to_le_bytes()[..], &[x as u8 % 64, 0, 0]].concat();
+                ((0..).zip(noise(4000)).flat_map(record).collect(), 11_600)
+            }
+            // For this counter, literals have to be even dearer than for the two.
+            20 => {
+                let record = |i: u32| [&((127 * i) as u16).to_le_bytes()[..], &[255, 0, 0]].concat();
+                ((0..4000).flat_map(record).collect(), 8200)
+            }
+            // The best prices for these come from those with only a few matches.
+            21 => (reads(), 12_900),
+            22 => ([vec![0; 280], bases(108)].concat(), 55),
+            // Here, the nearest matches show it again, for only a few KB.
+            23 => {
+                let record = |(i, x): (u32, u32)| [&i.to_be_bytes()[..], &[x as u8 % 64, 0, 0]].concat();
+                ((0..).zip(noise(800)).flat_map(record).collect(), 2090)
+            }
+            24 => ((0..256u32).flat_map(|i| (100_000 + i).to_le_bytes()).collect(), 405),
+            25 => (row(0, 480, 231).repeat(480), 680),
+            26 => (reads(), 13_000),
+            // Some of these bytes come much more often than others, but hardly any match is worth it.
+            27 => (noise(60_000).iter().map(|&x| (x | 1 << 15).trailing_zeros() as u8).collect(), 15_100),
+            // The part that the trials look at is all noise, and the rest isn't.
+            _ => (among(100_000, 40_000..60_000), 61_500),
         };
-        for v in t.variants.clone() {
+        // With AVX2 or NEON, level 9 has another way to find matches.
+        let few = finders(t).into_iter().filter(|(kind, _)| ["plain", "other"].contains(kind));
+        for v in if level == 9 { few.map(|(_, v)| v).collect() } else { t.variants.clone() } {
             subject::limit_features(v);
             let n = size(t, level, &plain);
             assert!(n <= packed, "level {level}, {} bytes, features {v:#x}: {n} instead of {packed}", plain.len());

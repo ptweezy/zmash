@@ -91,25 +91,31 @@ const FLAT: usize = 1 << 4 | 1 << 6;
 
 /// The laps of trials, with a digit for each one, the first one last. Those with a 0 go on with the prices from the lap before, and the others begin
 /// with prices of their own. Level 10 has ten laps, and five or six for blocks with only a few KB. The second of these are for blocks where a
-/// literal costs less than 3 bits. Level 9 has two.
+/// literal costs less than 3 bits. Level 9 has four laps, and three for such small blocks.
 const LAPS: [[u64; 2]; 2] = [
-    [4 << 36 | 9 << 32 | OTHERS << 28 | LONGER << 16 | 6 << 4 | OWN, OTHERS << 28 | LONGER << 16 | 6 << 4 | OWN],
-    [LONGER << 12 | EVEN << 4 | OWN, 6 << 16 | LONGER << 12 | EVEN << 4 | OWN],
+    [
+        4 << 36 | 9 << 32 | OTHERS << 28 | LONGER << 16 | NEAR << 4 | OWN,
+        9 << 36 | OTHERS << 28 | LONGER << 16 | NEAR << 4 | OWN,
+    ],
+    [LONGER << 12 | NEAR << 4 | OWN, 6 << 20 | LONGER << 12 | EVEN << 4 | OWN],
 ];
-const FEW_LAPS: u64 = OWN << 4 | EVEN;
+const FEW_LAPS: [u64; 2] = [OWN << 12 | EVEN << 8 | LONGER, OWN << 8 | EVEN << 4 | LONGER];
 /// Those of the symbols that the block has
 const OWN: u64 = 1;
-/// The same with only a few matches, and each length costs at least so many 512ths of a bit
+/// The same with only a few matches, and at level 10, each length costs at least so many 512ths of a bit
 const LONGER: u64 = 2;
 const DEAR: u16 = 13_000;
 /// Those of the symbols that the block has, but with other lengths, and without offset 1: these symbols of matches get cheaper, and all others
 /// dearer. The first bit is for the shortest length, and bit 31 for offset 1.
 const OTHERS: u64 = 3;
 const CHEAPER: u64 = !0 << 32 | 0x0faf_2357;
-/// With this and the larger numbers, all lengths and offsets cost 2 bits and their extra bits. That makes short matches nearby cheap, such as those
-/// in arrays of numbers. Literals cost as many bits as the number says, and with this one as much as in the block, but at least 4 bits and at most
-/// 8. So if a literal is cheap, such as a zero, matches with it are still cheaper.
+/// With 4 and the larger numbers, all lengths and offsets cost 2 bits and their extra bits. That makes short matches nearby cheap, such as those in
+/// arrays of numbers. Literals cost as many bits as the number says, and with this one as much as in the block, but at least 4 bits and at most 8.
+/// So if a literal is cheap, such as a zero, matches with it are still cheaper.
 const EVEN: u64 = 5;
+/// The same, but offsets cost what they would if each byte began the nearest match with 3 bytes. In records with a counter, many of these are
+/// equally far away. Without this, such an offset can stay too dear.
+const NEAR: u64 = 7;
 
 zeroable! {
     /// The final way, up to where it is known
@@ -552,7 +558,8 @@ impl Region<'_, '_, '_> {
                 (b, size) = (b + 1, more);
             }
         }
-        if b > 1 && self.extend(1, *part(&self.passes.ends, b), all + size).is_some() {
+        // For two blocks, the loop has asked this already.
+        if b > 1 && count > 2 && self.extend(1, *part(&self.passes.ends, b), all + size).is_some() {
             b = 1;
         }
         b
@@ -631,10 +638,11 @@ impl Region<'_, '_, '_> {
         }
         let times = 256 * all / (some * self.source.few as u32).max(1);
         // Blocks with only a few KB are worth fewer laps.
-        let less = self.source.less();
-        let mut left = if less { 2 } else { (all >> 10).clamp(5, 10) };
-        let small = left < 6;
-        let mut laps = if less { FEW_LAPS } else { OWN };
+        let (less, small) = (self.source.less(), all < 6 << 10);
+        let (mut left, mut laps) = ((all >> 10).clamp(5, 10), OWN);
+        if less {
+            (left, laps) = (4 - small as u32, FEW_LAPS[small as usize]);
+        }
         let mut least = u64::MAX;
         while left != 0 {
             no_unrolling();
@@ -649,9 +657,22 @@ impl Region<'_, '_, '_> {
                         cheaper >>= 1;
                     }
                 }
+                if lap == NEAR {
+                    // Which offsets the nearest matches with 3 bytes have
+                    let Region { passes: Passes { counts, segments, .. }, source, .. } = self;
+                    counts[OFFSETS..SYMBOLS].fill(1);
+                    for at in lanes[0]..lanes[1] {
+                        no_unrolling();
+                        for row in 1..=source.few {
+                            no_unrolling();
+                            let symbol = part(segments, at / LANES).rows[row][3][at % LANES];
+                            *part_mut(counts, OFFSETS + symbol as usize) += 1;
+                        }
+                    }
+                }
                 self.price(TRIAL, 32, 0);
                 let bits = &mut self.passes.bits[TRIAL];
-                if lap == LONGER {
+                if lap == LONGER && !less {
                     for bits in &mut bits[LENGTHS..OFFSETS] {
                         no_unrolling();
                         *bits = (*bits).max(DEAR);
@@ -666,16 +687,18 @@ impl Region<'_, '_, '_> {
                     left += (small && cheap) as u32;
                 }
                 if lap > OTHERS {
-                    let [low, high] = if lap == EVEN { [4, 8] } else { [lap as u16; 2] };
+                    let [low, high] = if [EVEN, NEAR].contains(&lap) { [4, 8] } else { [lap as u16; 2] };
                     for bits in &mut bits[..EOB] {
                         *bits = (*bits).max(512 * low).min(512 * high);
                     }
-                    for i in LENGTHS..SYMBOLS {
+                    for i in LENGTHS..if lap == NEAR { OFFSETS } else { SYMBOLS } {
                         no_unrolling();
                         let price = 512 * (2 + (EXTRA[i - EOB - 1] & 95) as u16);
                         bits[i] = price;
-                        // Behind the offsets are the least prices of all that are farther away. The first one of these gets its own in the end.
-                        bits[i.max(OFFSETS) + 31] = price;
+                        if i >= OFFSETS {
+                            // Behind the offsets are the least prices of all that are farther away.
+                            bits[i + 31] = price;
+                        }
                     }
                 }
             }
@@ -686,7 +709,8 @@ impl Region<'_, '_, '_> {
             let sizes = prof!(prices, self.price(TRIAL, 32, 0));
             let size = sizes.0.min(sizes.1);
             if size < least {
-                least = size;
+                // If this part of a large block is noise, the first prices are the best ones for the rest of it.
+                least = if less && end - from > LANES { size.min(7 * all as u64) } else { size };
                 self.passes.bits[to % BLOCKS] = self.passes.bits[TRIAL];
             }
             laps >>= 4;

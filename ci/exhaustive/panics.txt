@@ -24,7 +24,9 @@ deflate::best::find::Finder::find: see() calls it with PART bytes at most, and o
 deflate::best::find::Finder::nearest: a segment begins in the region, and the lists have room for a whole segment behind each place in it
 deflate::best::find::Finder::see: a region never ends in front of the one before it, and both end in the input
 deflate::best::path::from: a length minus 3 is less than 256, so plain() begins in the second row of these lists, or behind it
+deflate::best::path::from_mut: plain() begins in the second row of these lists, or behind it, and they have room for REACH rows more than a segment has
 deflate::best::path::plain: `count` is the number of a segment's rows, for which all of these lists have room, and for REACH more
+deflate::best::segment::Segment::behind: these rows have numbers below REACH, and the list has more of them than that
 deflate::best::segment::Segment::pick: it ends in front of the first row, and `wanted` only has numbers of entries
 deflate::best::segment::Segment::step: walk() only asks for places in the rows of a lane
 deflate::block::Stream::add: all pieces end in the input, so the next one starts there, too
