@@ -50,8 +50,12 @@ impl Segment {
         let (mut old, mut cost, mut best) = (0u8, 0, (i32::MAX, 0, 0));
         loop {
             no_unrolling();
-            // The highest bits of a float are the symbol of a length.
-            let slot = ((len + (len > 254) as usize) as i32 as f32).to_bits() / (1 << 21) % 32;
+            let slot = if VECTORS {
+                // The highest bits of a float are the symbol of a length.
+                ((len + (len > 254) as usize) as i32 as f32).to_bits() / (1 << 21) % 32
+            } else {
+                length_slot(len).0 as u32
+            };
             // The best one of all lengths with this symbol. The longest match has its own.
             let end = choose(len > 254, len, (len - shorter(len)).max(least));
             let mut cheapest = (i32::MAX, 0);

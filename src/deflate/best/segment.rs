@@ -142,11 +142,12 @@ impl Segment {
 
     /// Puts the first rows of each lane behind the end of the lane before it, with what they cost in the last pass, compared to the row right behind
     /// it. Behind the last lane is the first one of the next segment. At the end of the input, there have to be zeros: what an earlier input has left
-    /// in the next segment would change the way.
+    /// in the next segment would change the way. Returns what isn't 0 if a lane that is on has other costs behind it now. Without SIMD, these are
+    /// all bits for each such lane.
     #[inline(always)]
-    pub(super) fn behind(&mut self, next: Option<&Segment>, on: &Row) -> bool {
+    pub(super) fn behind(&mut self, next: Option<&Segment>, on: &Row) -> Row {
         let far = self.part.min(ROWS) * LANES;
-        let mut change = [0; 16];
+        let mut change = [0; LANES];
         let next = |row: usize| next.map_or(0, |next| next.cost.as_flattened()[row * LANES + far]);
         let base = next(REACH - 1);
         let cost = Cell::from_mut(self.cost.as_flattened_mut()).as_slice_of_cells();
@@ -164,7 +165,7 @@ impl Segment {
                 let now = half(row);
                 for (i, to) in cost[row * LANES + lane % 16..][..16].iter().enumerate() {
                     let new = now[i].wrapping_sub(first[i]);
-                    change[i] |= (new ^ to.get()) & on[lane % 16 + i];
+                    change[if VECTORS { 0 } else { lane % 16 } + i] |= (new ^ to.get()) & on[lane % 16 + i];
                     to.set(new);
                 }
             }
@@ -173,8 +174,31 @@ impl Segment {
             }
             lane = hidden(0);
         }
-        // Nothing is behind the last lane, or another segment, and then there is only one turn, so nobody asks.
-        change != [0; 16]
+        // Behind the last lane is nothing, or the next segment, which doesn't change from turn to turn.
+        if !VECTORS {
+            change = change.map(|change| ((change != 0) as u8).wrapping_neg());
+        }
+        change
+    }
+
+    /// The same for a single lane, if those behind it are done
+    #[inline(always)]
+    pub(super) fn behind_one(&mut self, next: Option<&Segment>, lane: usize) {
+        let far = self.part.min(ROWS) * LANES;
+        let mut first = 0;
+        for row in (REACH - 3 - (self.longest | 13) as usize..REACH).rev() {
+            no_unrolling();
+            let at = row * LANES + far;
+            let cost = if lane == LANES - 1 {
+                next.map_or(0, |next| next.cost.as_flattened()[at])
+            } else {
+                self.cost.as_flattened()[at + 1 + lane]
+            };
+            if row == REACH - 1 {
+                first = cost;
+            }
+            self.cost[row][lane] = cost.wrapping_sub(first);
+        }
     }
 
     /// The position of a lane's row

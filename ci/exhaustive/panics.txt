@@ -23,6 +23,7 @@ deflate::best::find::Finder::back: a token begins in the region, and the window 
 deflate::best::find::Finder::find: see() calls it with PART bytes at most, and only if there is room for them. `k` is less than TOP
 deflate::best::find::Finder::nearest: a segment begins in the region, and the lists have room for a whole segment behind each place in it
 deflate::best::find::Finder::see: a region never ends in front of the one before it, and both end in the input
+deflate::best::path::from: a length minus 3 is less than 256, so plain() begins in the second row of these lists, or behind it
 deflate::best::path::plain: `count` is the number of a segment's rows, for which all of these lists have room, and for REACH more
 deflate::best::segment::Segment::pick: it ends in front of the first row, and `wanted` only has numbers of entries
 deflate::best::segment::Segment::step: walk() only asks for places in the rows of a lane

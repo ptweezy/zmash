@@ -141,7 +141,7 @@ pub(crate) fn token(start: u32, end: u32, offset: u32) -> u32 {
 
 /// The bits of `x` as a float, or those of 1 and 1.5 instead of 0 and 1
 #[inline(always)]
-fn float(x: u32) -> u32 {
+pub(super) fn float(x: u32) -> u32 {
     if VECTORS {
         let x = x as i32 as f32;
         return x.max(0.5 * x + 1.0).to_bits();

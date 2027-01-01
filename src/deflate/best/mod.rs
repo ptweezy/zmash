@@ -26,7 +26,7 @@ use super::middle::Cpu;
 use super::middle::simd::Simd;
 use super::table::Table;
 use super::tables::*;
-use super::tokens::{ENTRY, HEAD, LENGTHS, OFFSETS, pairs};
+use super::tokens::{ENTRY, HEAD, LENGTHS, OFFSETS, float, pairs};
 use crate::common::*;
 use crate::cpu::hidden;
 use crate::mem::Heap;
@@ -35,7 +35,7 @@ use core::cell::Cell;
 use core::hint::select_unpredictable as choose;
 use find::{Finder, Long};
 use lens::Lens;
-use path::{Work, path, plain};
+use path::{Work, path, plain, single};
 use price::{Bits, Prices, UNIT, WAYS, mix};
 use segment::Segment;
 use walk::Group;
@@ -417,7 +417,7 @@ impl Region<'_, '_, '_> {
     #[inline(never)]
     fn end(&mut self, b: usize) {
         let count = self.passes.tally();
-        let tries = if self.many { 4 } else { 24 };
+        let tries = if self.many { 4 } else { 24 >> self.source.less() as u32 };
         let sizes = prof!(codes, self.price(b, 4, tries));
         let way = &mut self.passes.way;
         // Whether all of this fits is known at the end of the region.
@@ -626,14 +626,15 @@ impl Region<'_, '_, '_> {
             };
             for turn in 0..turns {
                 no_unrolling();
-                if !self.turn(k, false, turn == 0) {
-                    // Each lane would get the same steps again.
+                if !self.turn(k, false, turn == 0, turns == LANES) {
+                    // Each lane would get the same steps again. If that was the first turn, other prices can have changed what's behind the lanes, but
+                    // more turns hardly gain anything then.
                     break;
                 }
             }
             let picks = OFFERS >> number & 1 != 0;
             if picks {
-                self.turn(k, true, true);
+                self.turn(k, true, true, false);
             }
             let Region { passes, source, .. } = self;
             let Passes { bits, groups, work, segments, over, which, on, .. } = &mut **passes;
@@ -656,26 +657,42 @@ impl Region<'_, '_, '_> {
         }
     }
 
-    /// Finds the best steps for the lanes of a segment, or offsets that would be better.
+    /// Finds the best steps for the lanes of a segment, or offsets that would be better. `every` says whether there is a turn for each lane. Returns
+    /// whether something else was behind the lanes than in the last turn.
     #[inline(never)]
-    fn turn(&mut self, k: usize, hope: bool, first: bool) -> bool {
+    fn turn(&mut self, k: usize, hope: bool, first: bool, every: bool) -> bool {
         let Region { passes, source, .. } = self;
         let Passes { prices, work, segments, on, .. } = &mut **passes;
         let (these, others) = there(segments.split_at_mut_checked(k + 1));
         let segment = part_mut(these, k);
         segment.few = source.few;
         let behind = if (k + 1) * LANES < source.lanes { others.first() } else { None };
-        let change = hope || prof!(path, segment.behind(behind, on));
-        if change || first {
+        let change = if hope { *on } else { prof!(path, segment.behind(behind, on)) };
+        // The first turn is for all lanes. Without SIMD, the others are only for those that may get other steps.
+        let lanes = if first || path::VECTORS { &*on } else { &change };
+        let any = change != [0; LANES];
+        if !path::VECTORS && every && any {
+            // Without SIMD, it takes less time to do one lane after the other, from the last one on. Each one then knows at once what's behind it.
+            for lane in (0..LANES).rev() {
+                no_unrolling();
+                segment.behind_one(behind, lane);
+                if on[lane] != 0 {
+                    single(segment, work, prices, on, lane..lane + 1, hope);
+                }
+            }
+            return false;
+        }
+        if any || first {
             prof!(
                 path,
                 match source.cpu {
-                    Some(cpu) => path(cpu, segment, work, prices, on, hope),
-                    None => plain(segment, work, prices, on, hope),
+                    Some(cpu) => path(cpu, segment, work, prices, lanes, hope),
+                    None if path::VECTORS => plain(segment, work, prices, lanes, hope),
+                    None => single(segment, work, prices, lanes, 0..LANES, hope),
                 }
             );
         }
-        change
+        any
     }
 }
 
@@ -704,8 +721,7 @@ impl Way {
         let tokens = &mut way.tokens[HEAD..];
         // `pairs` only needs the symbol of the offset and its extra bits. As in `token`, a float has them, and that of twice the number has the right
         // exponent for it.
-        let far = offset as u32;
-        let far = (far.wrapping_sub(1).wrapping_mul(2).max(far.wrapping_add(1)) as i32 as f32).to_bits() >> 6;
+        let far = (float((offset as u32).wrapping_sub(1)) + (1 << 23)) >> 6;
         *part_mut(tokens, way.start) = choose(is_match, far, (first as u32) << ENTRY).to_le_bytes();
         way.count = way.start + 1;
         if is_match {
@@ -736,7 +752,7 @@ struct Source<'a> {
 }
 
 impl Source<'_> {
-    /// Whether it's level 9, which has fewer passes, laps, and turns. Where all CPUs have SIMD, that level never comes here.
+    /// Whether it's level 9, which has fewer passes, laps, turns, and tries. Where all CPUs have SIMD, that level never comes here.
     #[inline(always)]
     fn less(&self) -> bool {
         self.less && !Cpu::ALWAYS

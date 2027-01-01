@@ -32,9 +32,9 @@ cpu.rs have: only 64-bit ARM asks like this
 deflate/batches.rs cost: x86-64 has no use for this
 deflate/best/find.rs same: a match begins in the input and ends there, with more than TOP bytes
 deflate/best/lens.rs find: from each of the first 512 steps on, there are at least 9
-deflate/best/lens.rs less: one way is for 64-bit ARM, and the other one for all others
-deflate/best/mod.rs turn: 64-bit ARM always has SIMD
+deflate/best/mod.rs turn: two ways are for CPUs without vectors, and 64-bit ARM always has SIMD
 deflate/best/path.rs any: one way is for vectors of 32 bytes, and the other one for all others
+deflate/best/segment.rs behind_one: for CPUs without vectors
 deflate/best/segment.rs lay: one way is for CPUs without vectors, and the other one for all others
 deflate/block.rs are_in_vain: a segment begins inside of its input, and all matches have their place in the lists
 deflate/block.rs are_right: only a debug assertion calls it
