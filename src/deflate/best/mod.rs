@@ -667,9 +667,11 @@ impl Region<'_, '_, '_> {
         let segment = part_mut(these, k);
         segment.few = source.few;
         let behind = if (k + 1) * LANES < source.lanes { others.first() } else { None };
-        let change = if hope { *on } else { prof!(path, segment.behind(behind, on)) };
-        // The first turn is for all lanes. Without SIMD, the others are only for those that may get other steps.
-        let lanes = if first || path::VECTORS { &*on } else { &change };
+        // Only AVX2 does all lanes at once. Else, the first half only gets its turns after those of the second one, because it needs what these find.
+        let waits = every && !first && (cfg!(not(target_arch = "x86_64")) || source.cpu.is_none());
+        let change = if hope { *on } else { prof!(path, segment.behind(behind, on, waits)) };
+        // The first turn is for all lanes, and the others are only for those that may get other steps.
+        let lanes = if first { &*on } else { &change };
         let any = change != [0; LANES];
         if !path::VECTORS && every && any {
             // Without SIMD, it takes less time to do one lane after the other, from the last one on. Each one then knows at once what's behind it.

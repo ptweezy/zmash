@@ -1,6 +1,6 @@
 //! A segment of the input with its lanes side by side
 use super::find::{self, Long, NEXT};
-use super::path::VECTORS;
+use super::path::{HALF, VECTORS};
 use super::*;
 use core::cell::Cell;
 
@@ -147,43 +147,46 @@ impl Segment {
 
     /// Puts the first rows of each lane behind the end of the lane before it, with what they cost in the last pass, compared to the row right behind
     /// it. Behind the last lane is the first one of the next segment. At the end of the input, there have to be zeros: what an earlier input has left
-    /// in the next segment would change the way. Returns what isn't 0 if a lane that is on has other costs behind it now. Without SIMD, these are
-    /// all bits for each such lane.
+    /// in the next segment would change the way. Returns the lanes that are on and have other costs behind them now. If the first half of them
+    /// `waits`, nothing happens there as long as there are some in the second half.
     #[inline(always)]
-    pub(super) fn behind(&mut self, next: Option<&Segment>, on: &Row) -> Row {
+    pub(super) fn behind(&mut self, next: Option<&Segment>, on: &Row, waits: bool) -> Row {
         let far = self.part.min(ROWS) * LANES;
-        let mut change = [0; LANES];
+        let mut lanes = [0; LANES];
         let next = |row: usize| next.map_or(0, |next| next.cost.as_flattened()[row * LANES + far]);
         let base = next(REACH - 1);
         let cost = Cell::from_mut(self.cost.as_flattened_mut()).as_slice_of_cells();
         // First comes the second half of the lanes, because short ones also need what is behind the next one.
-        let mut lane = 15;
+        let mut from = HALF;
         loop {
             no_unrolling();
-            // Half a row, one lane farther
-            let half = |row: usize| chunk::<16, _>(cost, row * LANES + far + 1 + lane % 16).each_ref().map(Cell::get);
-            let first = half(REACH - 1);
+            // Half a row, one lane farther. Behind the last lane, this is from another row.
+            let half =
+                |row: usize| chunk::<HALF, _>(cost, row * LANES + far + 1 + from % LANES).each_ref().map(Cell::get);
+            let (first, mut change) = (half(REACH - 1), [0; HALF]);
             // The longest match ends in the first one of these rows. There are at least 16.
             for row in (REACH - 3 - (self.longest | 13) as usize..REACH).rev() {
                 no_unrolling();
-                cost[row * LANES + LANES - 1].set(next(row).wrapping_sub(base));
                 let now = half(row);
-                for (i, to) in cost[row * LANES + lane % 16..][..16].iter().enumerate() {
+                for (i, to) in cost[row * LANES + from % LANES..][..HALF].iter().enumerate() {
                     let new = now[i].wrapping_sub(first[i]);
-                    change[if VECTORS { 0 } else { lane % 16 } + i] |= (new ^ to.get()) & on[lane % 16 + i];
+                    change[i] |= new ^ to.get();
                     to.set(new);
                 }
+                cost[row * LANES + LANES - 1].set(next(row).wrapping_sub(base));
             }
-            if lane == 0 {
-                break;
+            // Behind the last lane is nothing, or the next segment, which doesn't change from turn to turn.
+            if from != 0 {
+                change[HALF - 1] = 0;
             }
-            lane = hidden(0);
+            let these: &[u8; HALF] = chunk(on, from);
+            *chunk_mut(&mut lanes, from) =
+                core::array::from_fn::<_, HALF, _>(|i| if change[i] != 0 { these[i] } else { 0 });
+            if from == 0 || waits && lanes != [0; LANES] {
+                return lanes;
+            }
+            from = hidden(0);
         }
-        // Behind the last lane is nothing, or the next segment, which doesn't change from turn to turn.
-        if !VECTORS {
-            change = change.map(|change| ((change != 0) as u8).wrapping_neg());
-        }
-        change
     }
 
     /// The same for a single lane, if those behind it are done

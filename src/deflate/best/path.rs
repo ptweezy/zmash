@@ -220,7 +220,7 @@ simd! {
 }
 
 /// Without SIMD, half a row is done at a time: the compiler makes vectors of 16 bytes from that if the CPU has them.
-const HALF: usize = 16;
+pub(super) const HALF: usize = 16;
 type Half = [u8; HALF];
 /// Whether it has them. Else, what a loop does for all lanes costs too much for those that don't need it.
 pub(super) const VECTORS: bool = cfg!(all(
@@ -310,7 +310,10 @@ pub(super) fn plain(segment: &mut Segment, work: &mut Work, prices: &Prices, lan
         no_unrolling();
         let half = at & HALF;
         room.on = *chunk(lanes, half);
-        if at >= FIRST * LANES && (hope || room.on != [0; HALF]) {
+        if !hope && room.on == [0; HALF] {
+            continue;
+        }
+        if at >= FIRST * LANES {
             let i = at - (FIRST - 1) * LANES;
             let row = at / LANES - (FIRST - 1);
             let entries = from(&rows[row], half);
@@ -478,6 +481,8 @@ pub(super) fn single(
     for row in 1..=(*count).min(ROWS) {
         let entries = &rows[row];
         let own = &prices.ways[if hope { WAYS } else { row % WAYS }];
+        let (matches, literals) = (own.as_chunks::<32>().0, chunk::<256, _>(own, SINGLE));
+        let (lengths, offsets) = (chunk::<32, _>(own, LENS_AT), chunk::<32, _>(own, OFFSETS_AT));
         // The costs from the row that the longest match reaches up to this one
         let costs: &mut [Row; MAX_MATCH + 1] = chunk_mut(cost, row + 1);
         for lane in which.start..which.end.min(LANES) {
@@ -486,22 +491,21 @@ pub(super) fn single(
             if lanes[lane] != 0 {
                 let up = MIDDLE.wrapping_sub(costs[MAX_MATCH - 1][lane]);
                 let cost = |len: usize| costs[(MAX_MATCH - len) % 512][lane].wrapping_add(up) as u32;
-                let price = |at: usize| own[at % WAY] as u32;
-                // The least cost behind a match with so many bytes or up to 3 less, compared to the one for 3 less
-                let least = |len: usize| {
-                    let costs: &[Row; 4] = chunk(costs, (MAX_MATCH - len) % 512);
+                // The least cost behind a match or up to 3 bytes less, compared to the one for 3 less. This is where the match ends.
+                let least = |end: u8| {
+                    let costs: &[Row; 4] = chunk(costs, end as usize);
                     let near = costs[3][lane];
                     let less = (0..3).fold(0, |all, i| i8::min(all, costs[i][lane].wrapping_sub(near) as i8));
                     near.wrapping_add(less as u8).wrapping_add(up) as u32
                 };
                 // The number of each step is behind its cost, so that the longest one of the best wins. The first one is a literal, or with `hope`
                 // what there is.
-                let mut best = (cost(!hope as usize) + price(SINGLE + entries[BYTE][lane] as usize)) << 8 | 31;
+                let mut best = (cost(!hope as usize) + literals[entries[BYTE][lane] as usize] as u32) << 8 | 31;
                 // If a match isn't there, no longer one is.
                 let mut n = 1;
                 while n < 15 && entries[n + 2][lane] != NONE {
                     no_unrolling();
-                    let all = cost(n + 2) + price(32 * (n - 1) + entries[n + 2][lane] as usize);
+                    let all = cost(n + 2) + matches[n - 1][entries[n + 2][lane] as usize % 32] as u32;
                     best = best.min(all << 8 | (31 - n as u32));
                     n += 1;
                 }
@@ -509,29 +513,31 @@ pub(super) fn single(
                 let mut i = if entries[LENS[1]][lane] > 0 && !hope { 0 } else { 2 };
                 while i < 2 {
                     no_unrolling();
-                    let mut x = entries[LENS[i]][lane] as usize;
+                    let x = entries[LENS[i]][lane];
                     if x > 0 {
-                        let offset = price(OFFSETS_AT + entries[LONG + i][lane] as usize % 32);
-                        let mut slot = length_slot(x).0;
-                        let mut number = 16 - 2 * i as u32;
-                        loop {
-                            no_unrolling();
-                            // All bytes of a match, or up to 3 less if these lengths have the same symbol. Of 18 bytes, that's only one less, and
-                            // 258 have a symbol of their own.
-                            let all = match x {
-                                15 => cost(18).min(cost(17)),
-                                16..255 if shorter(x) > 2 => least(x + 3),
-                                _ => cost(x + 3),
+                        let offset = offsets[entries[LONG + i][lane] as usize % 32] as u32;
+                        let mut slot = length_slot(x as usize).0 % 32;
+                        // All bytes of a match, or up to 3 less if these lengths have the same symbol. Of 18 bytes, that's only one less, and 258 have
+                        // a symbol of their own.
+                        let two = cost(18).min(cost(17));
+                        let mut all = lengths[slot] as u32
+                            + match x {
+                                15 => two,
+                                255 => cost(258),
+                                16.. if shorter(x as usize) > 2 => least(!x),
+                                _ => cost(x as usize + 3),
                             };
-                            best = best.min((all + price(LENS_AT + slot) + offset) << 8 | number);
-                            // What the longest match costs if it's shorter: the least for all symbols in front of its own, each with the longest
-                            // length that has it. In an emulator, code for Hexagon that goes up here finds a wrong number.
-                            if i == 0 || slot == 11 {
-                                break;
+                        best = best.min((all + offset) << 8 | (16 - 2 * i as u32));
+                        if i > 0 && slot > 11 {
+                            // What the longest match costs if it's shorter: the least for all symbols in front of its own, each with the longest length
+                            // that has it
+                            all = two + lengths[11] as u32;
+                            while slot > 12 {
+                                no_unrolling();
+                                slot -= 1;
+                                all = all.min(least(SLOTS.as_flattened()[48 + slot]) + lengths[slot] as u32);
                             }
-                            slot -= 1;
-                            x = 255 - SLOTS.as_flattened()[48 + slot % 32] as usize;
-                            number = 15;
+                            best = best.min((all + offset) << 8 | 15);
                         }
                     }
                     i += 1;
