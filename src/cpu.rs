@@ -584,6 +584,7 @@ macro_rules! simd_fn {
 #[allow(unused_macros)]
 macro_rules! simd_fn {
     ($cpu:ident = $features:literal; $($f:tt)*) => { simd_fn! { $cpu = $features, inline(always); $($f)* } };
+    ($cpu:ident = $features:literal, inline; $($f:tt)*) => { simd_fn! { $cpu = $features, inline(always); $($f)* } };
     ($cpu:ident = $features:literal, $inner:meta; $(#[$m:meta])* $v:vis fn $name:ident ($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)? $body:block) => {
         $(#[$m])*
         #[$inner]

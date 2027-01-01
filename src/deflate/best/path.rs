@@ -129,9 +129,8 @@ simd! {
                 let long = any_long && any(cpu, load(&entries[ENTRIES + 1]));
                 if long {
                     // Where does each long match end, if that's somewhere else than for the row behind? One with 258 bytes doesn't need this.
-                    let differ = [(cpu.row(&rows[row - 1][0], part), 0), (load(&entries[1]), 2)].map(|(behind, i)| {
-                        cpu.without(ones, cpu.equal(cpu.max(load(&entries[ENTRIES - 1 + i]), one), cpu.plus(behind, one)))
-                    });
+                    let differ = |behind, i| cpu.without(ones, cpu.equal(cpu.max(load(&entries[ENTRIES - 1 + i]), one), cpu.plus(behind, one)));
+                    let differ = [differ(cpu.row(&rows[row - 1][0], part), 0), differ(load(&entries[1]), 2)];
                     let mut new = cpu.bits([0, 1, 2, 3].map(|i| differ[i / parts % 2])) & ((!0u32 << (LANES - S::N)) as u64 * 0x1_0000_0001);
                     while new != 0 {
                         no_unrolling();
@@ -211,8 +210,8 @@ simd! {
             if any_long {
                 let costs: &[Row; 4] = view(cost, end);
                 let down = cpu.add(load(&costs[3]), ones);
-                let more = [0, 1, 2].map(|i| cpu.sub(down, load(&costs[i]))).into_iter().fold(ones, |all, more| cpu.larger(all, more));
-                save(&mut view_mut::<1>(least, end)[0], cpu.sub(down, more));
+                let more = |all, i: usize| cpu.larger(all, cpu.sub(down, load(&costs[i])));
+                save(&mut view_mut::<1>(least, end)[0], cpu.sub(down, more(more(more(ones, 0), 1), 2)));
             }
             at = hidden(at + by);
         }

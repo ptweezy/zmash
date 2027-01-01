@@ -81,6 +81,10 @@ impl From<Neon> for Cpu {
 
 /// Defines a function for each kind of [`Cpu`]. In its body, the first parameter has the functions of [`Simd`], and `S` is its
 /// type.
+///
+/// Closures that use these functions a lot are better called directly than through an array's `map`. Without the compiler settings
+/// of this repository, `map` can stay a function of its own, which doesn't have the features of the CPU, and then each operation
+/// is a call.
 macro_rules! simd {
     ($(#[$m:meta])* $v:vis fn $name:ident($cpu:ident, $($a:ident: $t:ty),* $(,)?) $(-> $r:ty)? $body:block) => {
         $(#[$m])*
@@ -352,7 +356,8 @@ macro_rules! implement {
             $(
                 #[inline(always)]
                 fn $name(self, $($a: $t),*) $(-> $r)? {
-                    simd_fn! { $cpu = $features; fn inner($($a: $t),*) $(-> $r)? $body }
+                    // The hint helps in builds without the compiler settings of this repository, which have more than one part.
+                    simd_fn! { $cpu = $features, inline; fn inner($($a: $t),*) $(-> $r)? $body }
                     inner(self, $($a),*)
                 }
             )*
