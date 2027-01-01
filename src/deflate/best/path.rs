@@ -223,13 +223,16 @@ simd! {
 const HALF: usize = 16;
 type Half = [u8; HALF];
 /// Whether it has them. Else, what a loop does for all lanes costs too much for those that don't need it.
-pub(super) const VECTORS: bool = cfg!(any(
-    target_feature = "sse2",
-    target_feature = "neon",
-    target_feature = "altivec",
-    target_feature = "lsx",
-    target_feature = "v",
-    target_feature = "simd128"
+pub(super) const VECTORS: bool = cfg!(all(
+    any(
+        target_feature = "sse2",
+        target_feature = "neon",
+        target_feature = "altivec",
+        target_feature = "lsx",
+        target_feature = "v",
+        target_feature = "simd128"
+    ),
+    not(zmash_narrow)
 ));
 
 /// More than any literal costs, and still less than 256 with the price of an offset

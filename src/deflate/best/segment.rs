@@ -133,6 +133,11 @@ impl Segment {
                 }
             }
         }
+        // The first turn compares the costs behind the lanes with what is in this place. If it has nothing of this input, it can have the same ones
+        // from an input before. But this one is never 0 in the first turn.
+        if !VECTORS {
+            self.cost[REACH - 2][0] = 0;
+        }
         // Before the first pass, each byte costs so much, but all of them no more than a match.
         for i in 0..REACH {
             no_unrolling();

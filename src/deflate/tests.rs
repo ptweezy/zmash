@@ -841,6 +841,25 @@ fn sizes_in_turns() {
     });
 }
 
+/// At level 10, the first turn of the first pass looks at places that nothing of this input has written to. What is there must not matter, such as
+/// what an input with a single lane leaves. This can only fail where level 10 has no SIMD: `--cfg=zmash_narrow` and `CPU_FEATURES=0` test that.
+#[test]
+fn first_turn() {
+    let mut r = Random::new(8257);
+    let mut c = Compressor::new(10).unwrap();
+    for size in [8257, 8300, 8360, 8400, 8448] {
+        for small in [16, 64] {
+            let input: Vec<u8> = (0..size).map(|_| b"etaoin shrdlu"[r.below(13).min(r.below(13))]).collect();
+            c.compress_to_vec(Format::Raw, &vec![0; small]);
+            let packed = c.compress_to_vec(Format::Raw, &input);
+            assert!(packed == Compressor::new(10).unwrap().compress_to_vec(Format::Raw, &input), "{size} bytes");
+        }
+        if cfg!(miri) {
+            return;
+        }
+    }
+}
+
 /// The documentation of [`free_unused_memory`] and the header for C say how much memory can wait.
 #[test]
 fn waiting_memory() {
