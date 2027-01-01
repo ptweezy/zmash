@@ -22,7 +22,8 @@ Everything after `load` works at once, without promises. Data goes in and comes 
 - It takes up to 2 GB of data at once, if there is enough memory for the input and the output. Between two calls, it keeps up to 100 MB of memory.
 
 It needs a browser from 2024 or newer, or Node.js 20.16. The module uses WebAssembly's SIMD instructions, with which compression is up
-to twice as fast. For an engine without them, you can build another module, which works with the same `zmash.js`:
+to twice as fast at levels 1 to 8, three to eight times as fast at level 9, and two to three times at level 10. For an engine without them,
+you can build another module, which works with the same `zmash.js`:
 
     cargo build --release -p zmash-wasm --target wasm32-unknown-unknown
 

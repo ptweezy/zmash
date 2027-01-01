@@ -36,7 +36,7 @@ If you share the machine with others, or want to run the tests on other machines
 | `cpus.sh` | times this library beside the fastest others in the tests that compare CPUs, in about ten minutes |
 | `contribute.sh` | does a short version of `cpus.sh` on anybody's computer, shows how this library does there, and writes a file for an issue |
 | `contribute.py` | does the sums for that. `contribute.py take NAME FILE` checks a file that somebody has sent, and adds it to the numbers of `cpus.py` |
-| `cpus.py` | adds up those numbers, and makes `RESULTS.md`, the tables in `docs/design.md` and `docs/targets.md` and their pictures |
+| `cpus.py` | adds up those numbers, and makes `RESULTS.md`, the marked parts of `README.md`, `docs/design.md` and `docs/targets.md`, and their pictures |
 | `quick.py`, `top.py`, `report.py` | print results as tables |
 | `build_libraries.sh SRC OUT TAG [NAMES]` | builds the benchmark and the libraries, each as a shared object that only exports `library_get()` |
 | `corpus.py DIR` | makes the test data |

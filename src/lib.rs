@@ -22,8 +22,8 @@
 //! | 0 | Stores the data as it is |
 //! | 1, 2, 3 | Look for matches with the method that is the fastest one on the CPU at hand. Each finds more than the one before |
 //! | 4 to 8 | Find the cheapest way to write the data with the matches that they know. Each compares with more of the text before |
-//! | 9 | Finds the nearest match of each length up to 16 and a longer one for each position, and then the cheapest way through all of them, twice. Its output is about 1.5% smaller than that of level 8, and it takes 3 to 4 times as long for large inputs |
-//! | 10 | Looks for the cheapest way again and again, each time with better prices, borders of blocks and codes. Its output is nearly always the smallest of all levels, but it takes 5 to 12 times as long as level 8 for large inputs, depending on the CPU, and for small ones, from about 0.04 ms with 64 bytes to about 0.4 ms with 4 KB on a fast CPU |
+//! | 9 | Finds the nearest match of each length up to 16 and a longer one for each position, and then the cheapest way through all of them, twice. Its output is about 1.5% smaller than that of level 8, and it takes 2.5 to 3.6 times as long for large inputs |
+//! | 10 | Looks for the cheapest way again and again, each time with better prices, borders of blocks and codes. Its output is nearly always the smallest of all levels, but it takes 8 to 14 times as long as level 8 for large inputs, depending on the CPU, and for small ones, from about 0.04 ms with 64 bytes to about 0.4 ms with 4 KB on a fast CPU |
 //!
 //! Level 10 makes the same output everywhere. Levels 4 to 9 make the same output in all 64-bit programs on CPUs with AVX2 or NEON, and in
 //! WebAssembly with SIMD. The output of levels 1 to 3 depends on the CPU, and so does that of levels 4 to 9 in other programs and on other

@@ -1,4 +1,5 @@
-//! The loop that takes the lanes' steps, in plain code. It pays off on 64-bit ARM, which has registers for all lanes.
+//! The loop that takes the lanes' steps, in plain code. It pays off on the larger 64-bit ARM cores, which have registers for five lanes, or for
+//! most of ten.
 //!
 //! What a lane waits for is mostly the loads that depend on each other: the input, an entry, and the bits of the step. The
 //! input at a position is loaded a step before it is needed. The next step then only has to shift it by the bits of this one.

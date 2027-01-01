@@ -59,9 +59,9 @@ typedef struct zmash_compressor zmash_compressor;
  * small and costs next to nothing. It gets its memory when it first needs it,
  * and keeps it for the next buffers: up to 0.8 MB at levels 1 to 3, and 1.2 MB
  * at levels 4 to 8. Level 9 asks for 5.3 MB at once, but only uses 0.1 MB of them
- * and 20 to 80 bytes for each one of the input, up to 4.3 MB. Level 10 asks for
- * 12 MB, or for 33 MB with glibc, and uses 0.4 MB and about 65 bytes for each one
- * of the input, up to 11.4 MB. After zmash_compressor_free(), all but what levels
+ * and 20 to 80 bytes for each one of the input, up to 4.4 MB. Level 10 asks for
+ * 12 MB, or for 35 MB with glibc, and uses 0.3 MB and about 65 bytes for each one
+ * of the input, up to 11.8 MB. After zmash_compressor_free(), all but what levels
  * 9 and 10 have asked for at once waits for the next one.
  *
  * Level 0 stores the data. Levels 1 to 3 are the fastest ones. Up to 4 KB at
@@ -70,9 +70,9 @@ typedef struct zmash_compressor zmash_compressor;
  * less than half as long as level 2, and its output is about 20% larger. Levels
  * 4 to 9 make smaller output, which is the same in every 64-bit program on a CPU
  * with AVX2 or NEON. That of level 9 is about 1.5% smaller than that of level 8,
- * and takes 3 to 4 times as long for large inputs. The output of level 10 is
+ * and takes 2.5 to 3.6 times as long for large inputs. The output of level 10 is
  * nearly always the smallest of all levels, and the same on every CPU. It takes
- * 5 to 12 times as long as level 8 for large inputs, depending on the CPU, and
+ * 8 to 14 times as long as level 8 for large inputs, depending on the CPU, and
  * for small ones, from about 0.04 milliseconds with 64 bytes to about 0.4 with 4
  * KB on a fast CPU. Without AVX2 or NEON, level 9 works like level 10, but only
  * takes half as long. */
