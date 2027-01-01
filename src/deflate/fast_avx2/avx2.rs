@@ -109,14 +109,15 @@ pub(super) fn find(
             no_unrolling();
             // Exchange the entries for those that are in the table, one after the other. What gets there minus what was there is then
             // the offset, or 0 or more than 32768.
-            let [low, high] = [0, 4].map(|first| {
+            let mut four = |first: usize| {
                 let mut one = |i: usize| core::mem::replace(index[first + i].of(table), new[first + i]) as i32;
                 let old = _mm_cvtsi32_si128(one(0));
                 let old = _mm_insert_epi32::<1>(old, one(1));
                 let old = _mm_insert_epi32::<2>(old, one(2));
                 let old = _mm_insert_epi32::<3>(old, one(3));
                 _mm_sub_epi32(load128(&new.as_chunks::<4>().0[first / 4]), old)
-            });
+            };
+            let (low, high) = (four(0), four(4));
 
             // Make the list of hits. With 16 bits, 0 minus an offset has the highest bit only if it is one of 1 to 32768.
             let back = _mm_packus_epi32(low, high);
