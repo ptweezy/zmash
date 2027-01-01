@@ -557,12 +557,18 @@ fn other_prices() {
 }
 
 /// Level 10 leaves out passes that wouldn't make the output smaller, and most of the turns in the others. Each of these inputs needs something
-/// that other data doesn't, and would take at least 2% more without it.
+/// that other data doesn't, and would take at least 2% more without it. Without SIMD, level 9 works in the same way.
 #[test]
 fn nothing_left_out() {
-    all_cases(10, |t| {
+    all_cases(21, |t| {
         let row = |first: u8, count: usize, other: u8| [vec![first], vec![other; count]].concat();
-        let once = |count: u32| (0..count).map(|i| (i * 77 % 251) as u8).collect::<Vec<u8>>();
+        let once = |first: u32, count: u32| (first..first + count).map(|i| (i * 77 % 251) as u8).collect::<Vec<u8>>();
+        // The bits of these numbers from 16 on are as good as random ones.
+        let noise = |count: usize| {
+            let next = |x: &u32| Some(x.wrapping_mul(1_103_515_245).wrapping_add(12_345));
+            core::iter::successors(Some(1u32), next).skip(1).take(count).map(|x| x >> 16).collect::<Vec<u32>>()
+        };
+        let level = if t.case < 19 { 10 } else { 9 };
         let (plain, packed): (Vec<u8>, usize) = match t.case {
             // The ways with the cheaper offsets are the only better ones.
             0 => ((0..2050u32).flat_map(|i| (1000 + 100 * i).to_le_bytes()).collect(), 3424),
@@ -583,19 +589,53 @@ fn nothing_left_out() {
                 ((0..83).flat_map(|i| [&number(i)[..], &number(i), &[0; 6]].concat()).collect(), 232)
             }
             // The longest matches reach nearly two lanes further.
-            5 => (b"00000000 ".repeat(1000)[..8479].to_vec(), 38),
+            5 => (b"000000000 ".repeat(1000)[..8546].to_vec(), 39),
             // The nearest match is as long as the longest one, because both have 258 bytes.
             6 => (row(0, 1024, 255).repeat(64), 154),
             // The last pass joins what the lanes have at their borders.
             7 => (row(0, 384, 255).repeat(256), 340),
             // What comes only once is a block of its own: a stored one in front of its repetitions, and one with the static codes behind others.
-            8 => (once(64).repeat(128), 109),
-            _ => ([vec![0; 8800], once(32)].concat(), 61),
+            8 => (once(0, 64).repeat(128), 109),
+            9 => ([vec![0; 8800], once(0, 32)].concat(), 61),
+            // Some bytes between zeros: two neighbors wouldn't take less together, but all blocks do.
+            10 => {
+                let bytes: Vec<u8> = (0..4).flat_map(|i| [vec![0; 6000], once(7 * i, 40)].concat()).collect();
+                ([bytes, vec![0; 6000]].concat(), 152)
+            }
+            // The prices of the last pass change what's behind each lane, although the steps before it were all the same.
+            11 => ([once(0, 22), row(4, 9, 0).repeat(300)].concat()[..2945].to_vec(), 53),
+            // The rows of a blank picture, where lanes are longer than the longest match
+            12 => (row(0, 11, 231).repeat(22_528), 550),
+            // The corners of triangles in a grid have many zeros, but the way that only has matches is the shortest one.
+            13 => {
+                let corners = |i: u32| [0, 1, 512, 512, 1, 513].map(|corner| (i + i / 511 + corner).to_le_bytes());
+                ((0..1022).flat_map(|i| corners(i).concat()).collect(), 4030)
+            }
+            // With these two counters, literals have to be dearer than in other trials.
+            14 => {
+                let number = |i: u32| ((81 + 4 * i) as u16).to_be_bytes();
+                ((0..22_724).flat_map(|i| [&number(i)[..], &[(i % 24 * 9) as u8, 0, 0, 0]].concat()).collect(), 43_200)
+            }
+            // Before it has matches, each half of a wave looks like a block of its own.
+            15 => {
+                let half = |x: i32| 200 - x * x * 200 / 961;
+                ((0..299).flat_map(|i| (half(i % 63 - 31) * (1 - i / 63 % 2 * 2)).to_le_bytes()).collect(), 210)
+            }
+            // The second copy of the list isn't among the first 256 places that begin like it.
+            16 => {
+                let word = |x: u32| if x & 1 > 0 { &b"true,"[..] } else { b"false," };
+                (noise(5450).iter().flat_map(|&x| word(x)).copied().collect::<Vec<u8>>().repeat(2), 1400)
+            }
+            // Noise gets stored, also in front of its own repetition, and its border moves to the right place.
+            17 => (noise(560).iter().map(|&x| x as u8).collect::<Vec<u8>>().repeat(2), 576),
+            18 => ([noise(520).iter().map(|&x| x as u8).collect(), vec![0; 500]].concat(), 533),
+            19 => ((0..256u32).flat_map(|i| (100_000 + i).to_le_bytes()).collect(), 405),
+            _ => (row(0, 480, 231).repeat(480), 680),
         };
         for v in t.variants.clone() {
             subject::limit_features(v);
-            let n = size(t, 10, &plain);
-            assert!(n <= packed, "{} bytes, features {v:#x}: {n} instead of {packed}", plain.len());
+            let n = size(t, level, &plain);
+            assert!(n <= packed, "level {level}, {} bytes, features {v:#x}: {n} instead of {packed}", plain.len());
         }
         subject::limit_features(!0);
     });

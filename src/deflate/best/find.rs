@@ -47,7 +47,7 @@ pub(super) const MORE: usize = 600;
 /// In front of the text in the copy of the window, there are so many bytes.
 const FRONT: usize = 32;
 /// At most so many matches are compared to find the longest one.
-const STEPS: usize = 256;
+const STEPS: usize = 512;
 /// After so many links of one string, those of the other one may be faster.
 const ROUNDS: usize = 64;
 /// The offset of the longest match as long as there is none: farther than any input can reach

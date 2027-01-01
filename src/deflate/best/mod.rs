@@ -85,24 +85,31 @@ const TRIES: usize = 1 << 5 | 1 << 6 | 1 << PASSES;
 /// If matches are longer than so many lanes, a pass has a turn for each lane of a segment. There is a digit for each pass, the first one last, and
 /// one for the static codes in front of them. No match is longer than 15 lanes.
 const TURNS: u32 = 0x112f_2f2f;
+/// If only little is left of a block, these do that for all matches longer than a third of a lane. A match that ends with its lane, and not where it
+/// should, matters more there.
+const FLAT: usize = 1 << 4 | 1 << 6;
 
-/// The laps of trials, with a digit for each one, the first one last: for level 10, for its blocks that only get five, and for level 9. Those with
-/// a 0 go on with the prices from the lap before, and the others begin with prices of their own. The first of these need more than one lap.
-const LAPS: [u32; 3] = [OTHERS << 28 | LONGER << 16 | EVEN << 4 | OWN, LONGER << 12 | EVEN << 4 | OWN, FEW << 4 | OWN];
-/// All lengths and offsets cost 2 bits and their extra bits, and literals 6 bits, or in small blocks 4 to 8 bits. That makes short matches nearby
-/// cheap, such as those in arrays of numbers. If a literal is cheap in the block, such as a zero, matches with it are still cheaper then.
-const EVEN: u32 = 1;
+/// The laps of trials, with a digit for each one, the first one last. Those with a 0 go on with the prices from the lap before, and the others begin
+/// with prices of their own. Level 10 has ten laps, and five or six for blocks with only a few KB. The second of these are for blocks where a
+/// literal costs less than 3 bits. Level 9 has two.
+const LAPS: [[u64; 2]; 2] = [
+    [4 << 36 | OTHERS << 28 | 9 << 20 | LONGER << 12 | 6 << 4 | OWN, OTHERS << 28 | LONGER << 16 | 6 << 4 | OWN],
+    [LONGER << 12 | EVEN << 4 | OWN, 6 << 16 | LONGER << 12 | EVEN << 4 | OWN],
+];
+const FEW_LAPS: u64 = OWN << 4 | EVEN;
 /// Those of the symbols that the block has
-const OWN: u32 = 2;
-/// The same with only a few matches
-const FEW: u32 = 3;
-/// The same, and each length costs at least so many 512ths of a bit
-const LONGER: u32 = 4;
+const OWN: u64 = 1;
+/// The same with only a few matches, and each length costs at least so many 512ths of a bit
+const LONGER: u64 = 2;
 const DEAR: u16 = 13_000;
 /// Those of the symbols that the block has, but with other lengths, and without offset 1: these symbols of matches get cheaper, and all others
 /// dearer. The first bit is for the shortest length, and bit 31 for offset 1.
-const OTHERS: u32 = 5;
+const OTHERS: u64 = 3;
 const CHEAPER: u64 = !0 << 32 | 0x0faf_2357;
+/// With this and the larger numbers, all lengths and offsets cost 2 bits and their extra bits. That makes short matches nearby cheap, such as those
+/// in arrays of numbers. Literals cost as many bits as the number says, and with this one as much as in the block, but at least 4 bits and at most
+/// 8. So if a literal is cheap, such as a zero, matches with it are still cheaper.
+const EVEN: u64 = 5;
 
 zeroable! {
     /// The final way, up to where it is known
@@ -123,8 +130,9 @@ zeroable! {
         /// How much more the tokens behind the best end cost in this block than in the next one. If it's less than 0, there is a better end behind
         /// them.
         sum: i32,
-        /// How much more each symbol costs in this block
+        /// How much more each symbol costs in this block, and each byte
         less: [i32; SYMBOLS],
+        byte: i32,
         /// In front of the first one is room for a head. A token has at least one byte.
         tokens: [[u8; 4]; HEAD + LARGE + MOST * SEGMENT + REACH],
     }
@@ -273,7 +281,7 @@ struct Region<'a, 's, 'o> {
     many: bool,
     /// Isn't 0 if the pass has found cheaper offsets, which only the next one can use.
     picked: u8,
-    /// Whether the pass is the last one, and only little is left, but about twice as much as of zeros or more
+    /// Whether the pass does that for the block
     flat: bool,
 }
 
@@ -341,8 +349,18 @@ impl Region<'_, '_, '_> {
             if number == PASSES - 1 && count > 1 && join && !self.source.less() {
                 count = self.join(count);
             }
-            self.flat = number == PASSES - 1 && (size as u64 / 64..size as u64 / 4).contains(&total);
-            let mut b = count;
+            // Before the trials, tables of numbers can have cheap zeros instead of matches, and borders where other bytes get cheap. So a small input
+            // with many zeros also has trials for a single block.
+            let mut single = u64::MAX;
+            if number == CUT && count > 1 && size < 4096 {
+                let end = core::mem::replace(&mut self.passes.ends[1], self.source.lanes);
+                self.passes.count(1, 0);
+                if 16 * self.passes.counts[0] as usize > size {
+                    single = self.trials(1, TRIAL - 1);
+                }
+                self.passes.ends[1] = end;
+            }
+            let (before, mut b) = (total, count);
             (total, self.picked) = (0, 0);
             loop {
                 total += self.block(b, number);
@@ -351,13 +369,22 @@ impl Region<'_, '_, '_> {
                     break;
                 }
             }
+            if single < total {
+                // These sizes come from samples, so the next passes have to go on with both borders and prices.
+                (count, total) = (1, 0);
+                self.passes.ends[1] = self.source.lanes;
+                self.passes.bits[1] = self.passes.bits[TRIAL - 1];
+                self.pass(1, CUT);
+            }
             self.passes.which += 1;
             // If a pass has found the same symbols in each lane as the one before, only the last one is left, unless others can find something better.
             // This is for level 10: at level 9, blocks get their borders behind the trials. Those of level 10 are still to come behind pass 1, and they
             // find the many short matches in tables of numbers. So there it only counts if hardly any of the bytes in these blocks get smaller, or if
-            // they take less than 32 bytes. Behind pass 3, it counts if that one hasn't found cheaper offsets.
+            // they take less than 32 bytes. Behind the trials, it counts for small inputs that take more than 3 bits for each byte: others may need
+            // cheaper offsets. Behind pass 3, it counts if that one hasn't found any.
             let enough = match left {
                 0x6_5432 => !(256..7 * (self.source.end - self.stream.at()) as u64).contains(&total),
+                0x6543 => size <= 8 << 10 && before.min(total) >= 3 * (self.source.end - self.stream.at()) as u64,
                 _ => left == 0x654 && self.picked == 0,
             };
             if enough {
@@ -412,6 +439,9 @@ impl Region<'_, '_, '_> {
                     no_unrolling();
                     *less = now as i32 - next as i32;
                 }
+                // In a stored block, each byte costs 8 bits.
+                let [now, next] = [now, next].map(|bits| ((bits[0] == 0) as i32) << 12);
+                way.byte = now - next;
             }
             // The best end of a block can also be in the first lane behind it. That one has the prices of the next block.
             let is_end = lane == *part(ends, b);
@@ -459,28 +489,40 @@ impl Region<'_, '_, '_> {
         if passes.which > 1 {
             passes.count(b, is(MOMENTUM) as usize);
         }
-        passes.old = passes.counts;
         if is(MOMENTUM) {
+            passes.old = passes.counts;
             passes.count(b, 0);
             passes.blend(512, -256);
         }
-        let mut size = 0;
-        if number == CUT {
-            self.trials(b);
+        // The bytes of a block that goes on begin in front of the region.
+        let ([from, end], source) = (self.passes.lanes(b), &self.source);
+        let start = if b == 1 { self.stream.at() } else { source.base + from * source.rows };
+        let bytes = (source.base + end * source.rows).min(source.end) - start;
+        let mut size = if number == CUT {
+            self.trials(b, b)
         } else {
             let (part, tries) = if is(TRIES) { (4, if self.many { 1 } else { 3 }) } else { (48, 0) };
             let sizes = prof!(prices, self.price(b, part, tries));
-            size = sizes.0.min(sizes.1);
-        }
+            sizes.0.min(sizes.1)
+        };
         if number < PASSES {
+            // With a single offset, it matters less where a match ends, because all pieces get joined. With up to 128 bytes in a lane, pass 5 does it
+            // anyway.
+            let mut offsets = 0;
+            for &count in &self.passes.counts[OFFSETS..SYMBOLS] {
+                no_unrolling();
+                offsets += (count > 0) as u32;
+            }
+            let flat = is(FLAT) && offsets > 1 && size < bytes as u64 / 4;
+            self.flat = flat && (number == PASSES - 1 || self.source.rows > 128);
             self.pass(b, number);
-        } else {
-            // The stream stores the bytes of a block if they take less. 65,535 of them have a header with 5 bytes. Those of a block that goes on
-            // begin in front of the region.
-            let ([from, end], source) = (self.passes.lanes(b), &self.source);
-            let start = if b == 1 { self.stream.at() } else { source.base + from * source.rows };
-            let bytes = (source.base + end * source.rows).min(source.end) - start;
-            size = size.min(8 * (bytes + 5 * (bytes / 65535 + 1)) as u64);
+        }
+        // The stream stores the bytes of a block if they take less. 65,535 of them have a header with 5 bytes. Such a block has no prices, and that's
+        // how `write` knows it.
+        let stored = 8 * (bytes + 5 * (bytes / 65535 + 1)) as u64;
+        if stored < size {
+            size = stored;
+            self.passes.bits[b % BLOCKS].fill(0);
         }
         size
     }
@@ -492,28 +534,40 @@ impl Region<'_, '_, '_> {
         borders.find(&fronts[0], part(&groups[*which % 2], ..self.source.lanes), self.source.rows as i32 * 2048, ends)
     }
 
-    /// Joins neighbors that take less together. Borders come from estimates, but here each block gets real codes. Returns how many blocks are left.
+    /// Joins neighbors that take less together, and all blocks if that's still less. Borders come from estimates, but here each block gets real codes.
+    /// Returns how many blocks are left.
     #[inline(never)]
     fn join(&mut self, count: usize) -> usize {
-        let (mut b, mut size) = (1, self.block(1, PASSES));
+        // The last block, its size, and that of all others
+        let (mut b, mut size, mut all) = (1, self.block(1, PASSES), 0);
         for next in 2..=count {
             no_unrolling();
-            let ends = &mut self.passes.ends;
-            let end = *part(ends, next);
-            let two: &mut [usize; 2] = chunk_mut(ends, b);
-            let middle = two[0];
-            two[1] = end;
+            let end = *part(&self.passes.ends, next);
+            *part_mut(&mut self.passes.ends, b + 1) = end;
             let more = self.block(b + 1, PASSES);
-            *part_mut(&mut self.passes.ends, b) = end;
-            let both = self.block(b, PASSES);
-            if both <= size + more {
-                size = both;
+            if let Some(two) = self.extend(b, end, size + more) {
+                size = two;
             } else {
-                *part_mut(&mut self.passes.ends, b) = middle;
+                all += size;
                 (b, size) = (b + 1, more);
             }
         }
+        if b > 1 && self.extend(1, *part(&self.passes.ends, b), all + size).is_some() {
+            b = 1;
+        }
         b
+    }
+
+    /// Gives a block another end, unless it takes more than `most` with it. Returns its size then.
+    #[inline(never)]
+    fn extend(&mut self, b: usize, end: usize, most: u64) -> Option<u64> {
+        let old = core::mem::replace(part_mut(&mut self.passes.ends, b), end);
+        let size = self.block(b, PASSES);
+        if size > most {
+            *part_mut(&mut self.passes.ends, b) = old;
+            return None;
+        }
+        Some(size)
     }
 
     /// Counts some of the bytes in the region, up to about 32,768. Each symbol of a match comes as often as 1/32 of them.
@@ -557,8 +611,10 @@ impl Region<'_, '_, '_> {
 
     /// Finds better prices for a block. There are many sets of prices that lead to ways with just the symbols that they are right for, and some of
     /// them are better than others. So after a jump to other prices, some laps find the next such set. All of this only looks at a part of the block.
-    #[inline(always)]
-    fn trials(&mut self, b: usize) {
+    /// Returns about how many bits the block takes with the best ones.
+    #[inline(never)]
+    fn trials(&mut self, b: usize, to: usize) -> u64 {
+        self.passes.old = self.passes.counts;
         // About an eighth of the block in its middle, but at least the lanes that it has in one segment
         let [from, end] = self.passes.lanes(b);
         let (size, rows) = (end - from, self.source.rows);
@@ -576,17 +632,16 @@ impl Region<'_, '_, '_> {
         let times = 256 * all / (some * self.source.few as u32).max(1);
         // Blocks with only a few KB are worth fewer laps.
         let less = self.source.less();
-        let [least_laps, most_laps] = if less { [1, 2] } else { [5, 10] };
-        let mut left = (all >> 10).clamp(least_laps, most_laps);
+        let mut left = if less { 2 } else { (all >> 10).clamp(5, 10) };
         let small = left < 6;
-        let mut laps = LAPS[if less { 2 } else { small as usize }];
+        let mut laps = if less { FEW_LAPS } else { OWN };
         let mut least = u64::MAX;
         while left != 0 {
             no_unrolling();
             let lap = laps % 16;
             if lap > 0 {
                 self.passes.counts = self.passes.old;
-                if lap > OWN {
+                if lap == LONGER || lap == OTHERS {
                     let mut cheaper = if lap == OTHERS { CHEAPER } else { 0 };
                     for count in &mut self.passes.counts[LENGTHS..ALL] {
                         no_unrolling();
@@ -602,9 +657,18 @@ impl Region<'_, '_, '_> {
                         *bits = (*bits).max(DEAR);
                     }
                 }
-                if lap == EVEN {
+                if lap == OWN && !less {
+                    let cheap = bits[..EOB].iter().any(|&bits| {
+                        no_unrolling();
+                        bits < 3 * 512
+                    });
+                    laps = LAPS[small as usize][cheap as usize];
+                    left += (small && cheap) as u32;
+                }
+                if lap > OTHERS {
+                    let [low, high] = if lap == EVEN { [4, 8] } else { [lap as u16; 2] };
                     for bits in &mut bits[..EOB] {
-                        *bits = if small { (*bits).clamp(4 * 512, 8 * 512) } else { 6 * 512 };
+                        *bits = (*bits).max(512 * low).min(512 * high);
                     }
                     for i in LENGTHS..SYMBOLS {
                         no_unrolling();
@@ -623,12 +687,13 @@ impl Region<'_, '_, '_> {
             let size = sizes.0.min(sizes.1);
             if size < least {
                 least = size;
-                self.passes.bits[b % BLOCKS] = self.passes.bits[TRIAL];
+                self.passes.bits[to % BLOCKS] = self.passes.bits[TRIAL];
             }
             laps >>= 4;
             left -= 1;
         }
         self.source.few = self.source.rows;
+        least
     }
 
     /// One pass over a block: the cheapest ways with its prices, from the last lane to the first one, and the symbols on them. Some passes also look
@@ -645,10 +710,9 @@ impl Region<'_, '_, '_> {
             }
             // The best steps depend on what's behind each lane, and a turn only knows what the last one has found there. The lanes of a single
             // segment can be short, so that matters more: there, it has to be from a turn with the same prices. If matches are longer than a lane,
-            // each turn only makes one more lane right. As long as prices still change, that's only worth its time if they are longer than two, and in
-            // the last pass, half a lane is enough if little is left.
+            // each turn only makes one more lane right. As long as prices still change, that's only worth its time if they are longer than two.
             let Region { source, passes, .. } = &*self;
-            let least = choose(self.flat, source.rows / 2, (TURNS >> (4 * number)) as usize % 16 * source.rows);
+            let least = choose(self.flat, source.rows / 3, (TURNS >> (4 * number)) as usize % 16 * source.rows);
             let turns = if part(&passes.segments, k).longest as usize + 3 > least {
                 LANES
             } else {
@@ -656,9 +720,10 @@ impl Region<'_, '_, '_> {
             };
             for turn in 0..turns {
                 no_unrolling();
-                if !self.turn(k, false, turn == 0, turns == LANES) {
-                    // Each lane would get the same steps again. If that was the first turn, other prices can have changed what's behind the lanes, but
-                    // more turns hardly gain anything then.
+                let again = self.turn(k, false, turn == 0, turns == LANES);
+                // Else, each lane would get the same steps again. The first turn has other prices than the last pass, so what's behind the lanes can
+                // still change in the second one. Without that, a match can end with each lane, but this only matters for the final way.
+                if !again && (turn > 0 || turns < LANES || number < PASSES - 1) {
                     break;
                 }
             }
@@ -748,7 +813,11 @@ impl Way {
             (way.sum, way.to, way.token) = (0, way.begin, way.start);
         }
         // Behind the last block is none, so this can be any number there.
-        way.sum = way.sum.wrapping_add(*part(&way.less, first)).wrapping_add(*part(&way.less, second));
+        way.sum = way
+            .sum
+            .wrapping_add(*part(&way.less, first))
+            .wrapping_add(*part(&way.less, second))
+            .wrapping_add(len as i32 * way.byte);
         way.at += len;
         let tokens = &mut way.tokens[HEAD..];
         // `pairs` only needs the symbol of the offset and its extra bits. As in `token`, a float has them, and that of twice the number has the right
