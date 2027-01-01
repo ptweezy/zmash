@@ -134,7 +134,7 @@ The interface can still change before version 1.0. zmash needs Rust 1.100 or new
 - `wasm/` makes [a package for JavaScript](wasm/README.md), with WebAssembly, for browsers, Node.js, Deno and Bun.
 - `bench/` compares it with [other libraries](bench/README.md).
 
-A project that has zmash as a dependency doesn't get the compiler settings of this repository. Without them, zmash is nearly as fast: up to 4% slower, and checksums of less than 300 bytes can take a few CPU cycles longer. But it takes more space: a program for x86-64 that compresses and decompresses grows by 127 KB instead of 98. For the smallest code, take the `[profile.release]` section of [Cargo.toml](Cargo.toml) and the `[build]` section of [.cargo/config.toml](.cargo/config.toml). With only the `[build]` section, it's 104 KB. All of this applies to every crate of your project, and a future compiler may refuse the options for LLVM.
+A project that has zmash as a dependency doesn't get the compiler settings of this repository. Without them, zmash is nearly as fast: on a Ryzen 7 9800X3D, it takes up to 3% more time from 4 KB on, up to 6% more with smaller messages, and a few nanoseconds more for each message of less than 64 bytes. Checksums of less than 300 bytes can take a few CPU cycles longer. But it takes more space: a program for x86-64 that compresses and decompresses grows by 128 KB instead of 99. For the smallest code, take the `[profile.release]` section of [Cargo.toml](Cargo.toml) and the `[build]` section of [.cargo/config.toml](.cargo/config.toml). With only the `[build]` section, it's 106 KB. All of this applies to every crate of your project, and a future compiler may refuse the options for LLVM.
 
 ## Fuzzing
 
