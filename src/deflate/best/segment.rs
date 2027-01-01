@@ -175,9 +175,10 @@ impl Segment {
                 }
                 cost[row * LANES + LANES - 1].set(next(row).wrapping_sub(base));
             }
-            // Behind the last lane is nothing, or the next segment, which doesn't change from turn to turn.
+            // Behind the last lane is nothing, or the next segment, which doesn't change from turn to turn. If the compiler knew which element this
+            // is, it would do all of them in pieces, unless it has this project's settings.
             if from != 0 {
-                change[HALF - 1] = 0;
+                change[hidden(HALF - 1) % HALF] = 0;
             }
             let these: &[u8; HALF] = chunk(on, from);
             *chunk_mut(&mut lanes, from) =
