@@ -152,10 +152,10 @@ The tables below list all tests, the smallest lead first. "Now" is how many time
 
 | What | Now | Goal |
 |---|---|---|
-| Smallest output, files of 1 MB | in total, smaller than the best of all settings of other libraries for each file, but larger with [8 of 30 files](#smallest-output) | smaller with every file |
+| Smallest output, files of 1 MB | in total, smaller than the best of all settings of other libraries for each file, but larger with [7 of 30 files](#smallest-output) | smaller with every file |
 | Memory in use | less than others with output of the same size at levels 4 to 8 in one go, more in most [other tests](#memory) | half as much as the most frugal of them everywhere |
-| Size of the library, x86-64 | 92 KB | at most 78 KB, with everything that is planned |
-| Size of the library, macOS | 74 KB | less than libdeflate, which has 52 KB |
+| Size of the library, x86-64 | 93 KB | at most 78 KB, with everything that is planned |
+| Size of the library, macOS | 75 KB | less than libdeflate, which has 52 KB |
 
 ## All CPUs
 
@@ -464,39 +464,39 @@ The numbers above add up the times of 12 files, so the files that take longest c
 This table compares level 10 with the strongest settings of the other libraries, for 1 MB of each file. The smallest other output is the best one from libdeflate + PRs -12, 7-Zip -10, Zultra, Zopfli -15 and ECT -9, -10060 and -30250. ECT -30250 takes about 300 to 500 times as long as level 10.
 
 <!-- cpus.py smallest -->
-With 22 of 30 files, no other library's output is smaller. On average, the output is 0.12% smaller than the best of all others for each file, and at most 0.13% larger (period7). In total over all files, level 10's output is smaller than that of every other setting, by 0.16% (ECT -30250) to 1.56% (Zultra -1).
+With 23 of 30 files, no other library's output is smaller. On average, the output is 0.12% smaller than the best of all others for each file, and at most 0.13% larger (period7). In total over all files, level 10's output is smaller than that of every other setting, by 0.16% (ECT -30250) to 1.56% (Zultra -1).
 
 | File | Ratio | zmash, level 10 | Smallest other output | Made by | Difference |
 |---|---:|---:|---:|---:|---:|
-| dickens | 2.753 | 380,834 | 380,643 | ECT -30250 | **+0.05%** |
-| mozilla | 3.643 | 287,801 | 288,314 | ECT -30250 | -0.18% |
-| mr | 2.826 | 371,090 | 371,816 | ECT -30250 | -0.20% |
-| nci | 11.698 | 89,640 | 89,843 | ECT -30250 | -0.23% |
-| ooffice | 1.955 | 536,466 | 536,678 | ECT -30250 | -0.04% |
-| osdb | 2.775 | 377,881 | 377,694 | ECT -10060 | **+0.05%** |
-| reymont | 3.946 | 265,755 | 265,663 | ECT -30250 | **+0.03%** |
+| dickens | 2.753 | 380,833 | 380,643 | ECT -30250 | **+0.05%** |
+| mozilla | 3.643 | 287,845 | 288,314 | ECT -30250 | -0.16% |
+| mr | 2.825 | 371,239 | 371,816 | ECT -30250 | -0.16% |
+| nci | 11.698 | 89,641 | 89,843 | ECT -30250 | -0.22% |
+| ooffice | 1.955 | 536,454 | 536,678 | ECT -30250 | -0.04% |
+| osdb | 2.775 | 377,876 | 377,694 | ECT -10060 | **+0.05%** |
+| reymont | 3.946 | 265,752 | 265,663 | ECT -30250 | **+0.03%** |
 | samba | 8.505 | 123,286 | 123,696 | ECT -10060 | -0.33% |
-| sao | 1.376 | 761,854 | 761,724 | ECT -30250 | **+0.02%** |
-| webster | 3.509 | 298,805 | 298,699 | ECT -9 | **+0.04%** |
-| x-ray | 1.432 | 732,439 | 739,967 | ECT -10060 | -1.02% |
-| xml | 29.142 | 35,982 | 36,062 | ECT -10060 | -0.22% |
-| base64 | 1.324 | 791,798 | 791,719 | ECT -30250 | **+0.01%** |
-| csv | 3.531 | 296,978 | 297,243 | ECT -30250 | -0.09% |
-| dna | 3.610 | 290,429 | 291,703 | ECT -30250 | -0.44% |
-| hex | 1.956 | 536,008 | 535,809 | libdeflate + PRs -12 | **+0.04%** |
-| html | 12.044 | 87,062 | 87,196 | ECT -30250 | -0.15% |
-| jsonrec | 8.233 | 127,360 | 127,395 | ECT -30250 | -0.03% |
+| sao | 1.377 | 761,729 | 761,724 | ECT -30250 | **+0.00%** |
+| webster | 3.511 | 298,675 | 298,699 | ECT -9 | -0.01% |
+| x-ray | 1.432 | 732,469 | 739,967 | ECT -10060 | -1.01% |
+| xml | 29.143 | 35,980 | 36,062 | ECT -10060 | -0.23% |
+| base64 | 1.324 | 791,800 | 791,719 | ECT -30250 | **+0.01%** |
+| csv | 3.531 | 296,949 | 297,243 | ECT -30250 | -0.10% |
+| dna | 3.611 | 290,424 | 291,703 | ECT -30250 | -0.44% |
+| hex | 1.956 | 536,007 | 535,809 | libdeflate + PRs -12 | **+0.04%** |
+| html | 12.042 | 87,076 | 87,196 | ECT -30250 | -0.14% |
+| jsonrec | 8.233 | 127,367 | 127,395 | ECT -30250 | -0.02% |
 | log | 5.090 | 206,019 | 206,057 | ECT -10060 | -0.02% |
-| manual | 8.475 | 123,724 | 123,874 | ECT -30250 | -0.12% |
+| manual | 8.472 | 123,766 | 123,874 | ECT -30250 | -0.09% |
 | period1000 | 171.954 | 6,098 | 6,118 | Zopfli -15 | -0.33% |
 | period256 | 241.163 | 4,348 | 4,351 | ECT -10060 | -0.07% |
 | period7 | 674.325 | 1,555 | 1,553 | ECT -10060 | **+0.13%** |
-| program | 4.061 | 258,199 | 258,708 | ECT -30250 | -0.20% |
-| python | 4.568 | 229,546 | 229,798 | ECT -30250 | -0.11% |
-| table.csv | 7.992 | 131,210 | 131,282 | ECT -30250 | -0.05% |
-| table.json | 15.840 | 66,200 | 66,228 | ECT -30250 | -0.04% |
-| table.xml | 23.713 | 44,219 | 44,247 | ECT -30250 | -0.06% |
-| words | 3.086 | 131,794 | 131,930 | ECT -30250 | -0.10% |
+| program | 4.062 | 258,153 | 258,708 | ECT -30250 | -0.21% |
+| python | 4.568 | 229,539 | 229,798 | ECT -30250 | -0.11% |
+| table.csv | 7.990 | 131,228 | 131,282 | ECT -30250 | -0.04% |
+| table.json | 15.836 | 66,213 | 66,228 | ECT -30250 | -0.02% |
+| table.xml | 23.726 | 44,196 | 44,247 | ECT -30250 | -0.12% |
+| words | 3.087 | 131,787 | 131,930 | ECT -30250 | -0.11% |
 | zeros | 1015.078 | 1,033 | 1,033 | ECT -10060 | +0.00% |
 <!-- end -->
 

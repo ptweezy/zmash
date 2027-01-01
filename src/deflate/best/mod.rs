@@ -93,7 +93,7 @@ const FLAT: usize = 1 << 4 | 1 << 6;
 /// with prices of their own. Level 10 has ten laps, and five or six for blocks with only a few KB. The second of these are for blocks where a
 /// literal costs less than 3 bits. Level 9 has two.
 const LAPS: [[u64; 2]; 2] = [
-    [4 << 36 | OTHERS << 28 | 9 << 20 | LONGER << 12 | 6 << 4 | OWN, OTHERS << 28 | LONGER << 16 | 6 << 4 | OWN],
+    [4 << 36 | 9 << 32 | OTHERS << 28 | LONGER << 16 | 6 << 4 | OWN, OTHERS << 28 | LONGER << 16 | 6 << 4 | OWN],
     [LONGER << 12 | EVEN << 4 | OWN, 6 << 16 | LONGER << 12 | EVEN << 4 | OWN],
 ];
 const FEW_LAPS: u64 = OWN << 4 | EVEN;

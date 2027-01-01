@@ -591,7 +591,7 @@ fn nothing_left_out() {
             // The longest matches reach nearly two lanes further.
             5 => (b"000000000 ".repeat(1000)[..8546].to_vec(), 39),
             // The nearest match is as long as the longest one, because both have 258 bytes.
-            6 => (row(0, 1024, 255).repeat(64), 154),
+            6 => (row(0, 1024, 255).repeat(64), 160),
             // The last pass joins what the lanes have at their borders.
             7 => (row(0, 384, 255).repeat(256), 340),
             // What comes only once is a block of its own: a stored one in front of its repetitions, and one with the static codes behind others.
@@ -599,8 +599,8 @@ fn nothing_left_out() {
             9 => ([vec![0; 8800], once(0, 32)].concat(), 61),
             // Some bytes between zeros: two neighbors wouldn't take less together, but all blocks do.
             10 => {
-                let bytes: Vec<u8> = (0..4).flat_map(|i| [vec![0; 6000], once(7 * i, 40)].concat()).collect();
-                ([bytes, vec![0; 6000]].concat(), 152)
+                let bytes: Vec<u8> = (0..5).flat_map(|i| [vec![0; 7000], once(7 * i, 40)].concat()).collect();
+                ([bytes, vec![0; 7000]].concat(), 173)
             }
             // The prices of the last pass change what's behind each lane, although the steps before it were all the same.
             11 => ([once(0, 22), row(4, 9, 0).repeat(300)].concat()[..2945].to_vec(), 53),
