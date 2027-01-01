@@ -62,7 +62,7 @@ Where zmash is weakest today. Everything here is a number that a script can chec
 | Level 9, 100 messages of 100 bytes | **331** | 123 | zlib -6 | 227 |
 <!-- end -->
 
-**Output size (exact).** Level 10 should have the smallest output of all libraries with every file. [This table](../RESULTS.md#smallest-output) has the files where it doesn't, and by how much. These differences are too small for the referee, so one more file where it does is a win even if the referee says "no gain", unless the output for all files together is larger.
+**Output size (exact).** Level 10 should have the smallest output of all libraries with every file. [This table](../RESULTS.md#smallest-output) has the files where it doesn't, and by how much. These differences are too small for the referee, so one more file where it does is a win even if the referee says "no gain", unless the output for all files together is larger. With data that leaves only a few hundred bytes or less, there is more to gain: for some tables of records with 14 bytes, blank pictures and repetitions, version 0.0.3 had outputs that are up to a fifth smaller than those of today.
 
 **Code size and unsafe code (exact).** The library is larger than its limits, so whatever needs more code has to find it elsewhere first. 64 bytes less on x86-64 or 64-bit ARM are a win. `bench/symbols.py` shows where the bytes are.
 

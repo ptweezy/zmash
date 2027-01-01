@@ -154,7 +154,7 @@ The tables below list all tests, the smallest lead first. "Now" is how many time
 |---|---|---|
 | Smallest output, files of 1 MB | in total, smaller than the best of all settings of other libraries for each file, but larger with [8 of 30 files](#smallest-output) | smaller with every file |
 | Memory in use | less than others with output of the same size at levels 4 to 8 in one go, more in most [other tests](#memory) | half as much as the most frugal of them everywhere |
-| Size of the library, x86-64 | 91 KB | at most 78 KB, with everything that is planned |
+| Size of the library, x86-64 | 92 KB | at most 78 KB, with everything that is planned |
 | Size of the library, macOS | 74 KB | less than libdeflate, which has 52 KB |
 
 ## All CPUs
