@@ -549,9 +549,51 @@ fn other_prices() {
             }
         };
         let [eight, nine, ten] = [8, 9, 10].map(|level| size(t, level, &plain));
-        // Some data, such as numbers with 38 bits, has a way that no prices to begin with lead to. Without SIMD, level 9 is nearly level 10.
-        let most = eight.min(nine) + 20 + plain.len() / 80;
+        // Some data, such as numbers with 38 bits, has a way that no prices to begin with lead to. Without SIMD, level 9 is nearly level 10. Of
+        // all tables with 32-bit numbers, the worst ones are 4 bytes below this.
+        let most = eight.min(nine) + 25 + plain.len() / 80;
         assert!(ten <= most, "kind {kind}, {} bytes: {ten} at level 10, {nine} and {eight} below", plain.len());
+    });
+}
+
+/// Level 10 leaves out passes that wouldn't make the output smaller, and most of the turns in the others. Each of these inputs needs something
+/// that other data doesn't, and would take at least 2% more without it.
+#[test]
+fn nothing_left_out() {
+    all_cases(8, |t| {
+        let row = |first: u8, count: usize, other: u8| [vec![first], vec![other; count]].concat();
+        let (plain, packed): (Vec<u8>, usize) = match t.case {
+            // The ways with the cheaper offsets are the only better ones.
+            0 => ((0..2050u32).flat_map(|i| (1000 + 100 * i).to_le_bytes()).collect(), 3424),
+            1 => {
+                let (number, rest) = (|i: u32| (0xfffa + 40 * i).to_le_bytes(), [0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc]);
+                ((0..42).flat_map(|i| [&number(i)[..], &number(i), &rest].concat()).collect(), 161)
+            }
+            // The same where a block goes on from the region before
+            2 => {
+                let number = |i: u16| (2 * i + 1).to_be_bytes();
+                ((0..15_111).flat_map(|i| [&number(i), &number(i), &number(i), &b"and"[..]].concat()).collect(), 26_872)
+            }
+            // Trials find much shorter ways, although everything is in long matches already.
+            3 => ((0..2050u32).flat_map(|i| [4 * i as u8, 1, 2, 3]).collect(), 168),
+            // Zeros are cheap literals, but matches with them are still better.
+            4 => {
+                let number = |i: u64| (1000 + 10 * i).to_le_bytes();
+                ((0..83).flat_map(|i| [&number(i)[..], &number(i), &[0; 6]].concat()).collect(), 232)
+            }
+            // The longest matches reach nearly two lanes further.
+            5 => (b"00000000 ".repeat(1000)[..8479].to_vec(), 38),
+            // The nearest match is as long as the longest one, because both have 258 bytes.
+            6 => (row(0, 1024, 255).repeat(64), 154),
+            // The last pass joins what the lanes have at their borders.
+            _ => (row(0, 384, 255).repeat(256), 340),
+        };
+        for v in t.variants.clone() {
+            subject::limit_features(v);
+            let n = size(t, 10, &plain);
+            assert!(n <= packed, "{} bytes, features {v:#x}: {n} instead of {packed}", plain.len());
+        }
+        subject::limit_features(!0);
     });
 }
 

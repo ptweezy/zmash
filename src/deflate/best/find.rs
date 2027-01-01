@@ -352,11 +352,15 @@ impl Long {
                 }
                 len = end.min(limit) - at - 3;
                 far_len = far_end.min(limit) - at - 3;
+                // Matches with more than 258 bytes count as equally long. Then the positions in front of this one go on with the nearest one, too.
+                if len == far_len {
+                    (far, far_end) = (near, end);
+                }
             } else {
                 (near, far) = (0, NOTHING);
             }
-            // If the nearest one is as long as the longest one, that one is enough.
-            self.own[0][i] = if len == far_len { 0 } else { len as u8 };
+            // If the nearest one is also the longest one, that one is enough.
+            self.own[0][i] = if near == far { 0 } else { len as u8 };
             self.own[1][i] = byte;
             self.own[2][i] = far_len as u8;
             self.offs[i] = far.wrapping_sub(1) as u16;

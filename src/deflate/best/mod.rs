@@ -88,17 +88,17 @@ const TURNS: u32 = 0x112f_2f2f;
 
 /// The laps of trials, with a digit for each one, the first one last: for level 10, for its blocks that only get five, and for level 9. Those with
 /// a 0 go on with the prices from the lap before, and the others begin with prices of their own. The first of these need more than one lap.
-const LAPS: [u32; 3] = [OTHERS << 28 | EVEN << 16 | LONGER << 4 | OWN, EVEN << 12 | LONGER << 4 | OWN, FEW << 4 | OWN];
+const LAPS: [u32; 3] = [OTHERS << 28 | LONGER << 16 | EVEN << 4 | OWN, LONGER << 12 | EVEN << 4 | OWN, FEW << 4 | OWN];
+/// All lengths and offsets cost 2 bits and their extra bits, and literals 6 bits, or in small blocks 4 to 8 bits. That makes short matches nearby
+/// cheap, such as those in arrays of numbers. If a literal is cheap in the block, such as a zero, matches with it are still cheaper then.
+const EVEN: u32 = 1;
 /// Those of the symbols that the block has
-const OWN: u32 = 1;
+const OWN: u32 = 2;
 /// The same with only a few matches
-const FEW: u32 = 2;
+const FEW: u32 = 3;
 /// The same, and each length costs at least so many 512ths of a bit
-const LONGER: u32 = 3;
+const LONGER: u32 = 4;
 const DEAR: u16 = 13_000;
-/// All literals cost 6 bits, and all lengths and offsets 2 bits and their extra bits. That makes short matches nearby cheap, such as those in
-/// arrays of numbers.
-const EVEN: u32 = 4;
 /// Those of the symbols that the block has, but with other lengths, and without offset 1: these symbols of matches get cheaper, and all others
 /// dearer. The first bit is for the shortest length, and bit 31 for offset 1.
 const OTHERS: u32 = 5;
@@ -184,7 +184,7 @@ impl Best {
         // No tokens are left from other inputs.
         (passes.way.at, passes.way.token, passes.way.first) = (from, 0, 0);
         let source = Source { cpu: Cpu::get(), less, finder, input, base: 0, end: 0, lanes: 0, rows: 0, few: 0 };
-        let mut region = Region { passes, source, stream, many: false };
+        let mut region = Region { passes, source, stream, many: false, picked: 0, flat: false };
         loop {
             // The region begins where the last one has ended. All of its lanes have the same number of rows, but the last ones can have fewer bytes.
             let Region { passes, source, .. } = &mut region;
@@ -271,6 +271,10 @@ struct Region<'a, 's, 'o> {
     stream: &'a mut Stream<'s, 'o>,
     /// Whether there are so many blocks that each of them gets less work: that takes about as long for one lane as for 32.
     many: bool,
+    /// Isn't 0 if the pass has found cheaper offsets, which only the next one can use.
+    picked: u8,
+    /// Whether the pass is the last one, and only little is left, but about twice as much as of zeros or more
+    flat: bool,
 }
 
 impl Region<'_, '_, '_> {
@@ -287,6 +291,8 @@ impl Region<'_, '_, '_> {
         let room = if source.less() { SEGMENT } else { SEGMENT / 2 };
         let segments = (rest / room as u32 + 1).min(MOST as u32);
         let rows = (rest / (segments * LANES as u32) + 1).max((rest + 1).min(64 << (source.base > 0) as u32));
+        // The longest match has nearly as many bytes as two lanes with 129 to 135. Some repetitions would take up to 18 times as much with these.
+        let rows = if (129..136).contains(&rows) { 136 } else { rows };
         (source.lanes, source.rows) = ((rest / rows) as usize + 1, rows as usize);
         source.few = source.rows;
         for (k, segment) in passes.segments.iter_mut().enumerate() {
@@ -335,8 +341,9 @@ impl Region<'_, '_, '_> {
             if number == PASSES - 1 && count > 1 && join && !self.source.less() {
                 count = self.join(count);
             }
+            self.flat = number == PASSES - 1 && (size as u64 / 64..size as u64 / 4).contains(&total);
             let mut b = count;
-            total = 0;
+            (total, self.picked) = (0, 0);
             loop {
                 total += self.block(b, number);
                 b -= 1;
@@ -345,15 +352,13 @@ impl Region<'_, '_, '_> {
                 }
             }
             self.passes.which += 1;
-            // If a pass has found the same symbols in each lane as the one before, others rarely find anything better, and only the last one is left.
-            // That's often so with up to 1 KB. This is for level 10, behind its passes 1 to 3: the first one has none before it in this region, and
-            // level 9 always needs its trials, because blocks get their borders there. Behind pass 1, the trials of level 10 are still to come, and
-            // they find the many short matches in tables of numbers. So there it only counts if hardly anything gets smaller, or nearly everything is
-            // in long matches. The two passes behind pass 2 find cheaper offsets, and larger tables need those.
+            // If a pass has found the same symbols in each lane as the one before, only the last one is left, unless others can find something better.
+            // This is for level 10: at level 9, blocks get their borders behind the trials. Those of level 10 are still to come behind pass 1, and they
+            // find the many short matches in tables of numbers. So there it only counts if hardly any of the bytes in these blocks get smaller, or if
+            // they take less than 32 bytes. Behind pass 3, it counts if that one hasn't found cheaper offsets.
             let enough = match left {
-                0x6_5432 => !(size as u64 / 4..7 * size as u64).contains(&total),
-                0x6543 => size <= 8 << 10,
-                _ => left == 0x654,
+                0x6_5432 => !(256..7 * (self.source.end - self.stream.at()) as u64).contains(&total),
+                _ => left == 0x654 && self.picked == 0,
             };
             if enough {
                 let [one, other] = self.passes.groups.each_ref().map(|all| all.as_flattened());
@@ -573,23 +578,13 @@ impl Region<'_, '_, '_> {
         let less = self.source.less();
         let [least_laps, most_laps] = if less { [1, 2] } else { [5, 10] };
         let mut left = (all >> 10).clamp(least_laps, most_laps);
-        let mut laps = LAPS[if less { 2 } else { (left < 6) as usize }];
+        let small = left < 6;
+        let mut laps = LAPS[if less { 2 } else { small as usize }];
         let mut least = u64::MAX;
         while left != 0 {
             no_unrolling();
             let lap = laps % 16;
-            if lap == EVEN {
-                // Only what differs from the lap before
-                let bits = &mut self.passes.bits[TRIAL];
-                bits[..EOB].fill(6 * 512);
-                for i in LENGTHS..SYMBOLS {
-                    no_unrolling();
-                    let price = 512 * (2 + (EXTRA[i - EOB - 1] & 95) as u16);
-                    bits[i] = price;
-                    // Behind the offsets are the least prices of all that are farther away. The first one of these gets its own in the end.
-                    bits[i.max(OFFSETS) + 31] = price;
-                }
-            } else if lap > 0 {
+            if lap > 0 {
                 self.passes.counts = self.passes.old;
                 if lap > OWN {
                     let mut cheaper = if lap == OTHERS { CHEAPER } else { 0 };
@@ -600,10 +595,23 @@ impl Region<'_, '_, '_> {
                     }
                 }
                 self.price(TRIAL, 32, 0);
+                let bits = &mut self.passes.bits[TRIAL];
                 if lap == LONGER {
-                    for bits in &mut self.passes.bits[TRIAL][LENGTHS..OFFSETS] {
+                    for bits in &mut bits[LENGTHS..OFFSETS] {
                         no_unrolling();
                         *bits = (*bits).max(DEAR);
+                    }
+                }
+                if lap == EVEN {
+                    for bits in &mut bits[..EOB] {
+                        *bits = if small { (*bits).clamp(4 * 512, 8 * 512) } else { 6 * 512 };
+                    }
+                    for i in LENGTHS..SYMBOLS {
+                        no_unrolling();
+                        let price = 512 * (2 + (EXTRA[i - EOB - 1] & 95) as u16);
+                        bits[i] = price;
+                        // Behind the offsets are the least prices of all that are farther away. The first one of these gets its own in the end.
+                        bits[i.max(OFFSETS) + 31] = price;
                     }
                 }
             }
@@ -637,9 +645,10 @@ impl Region<'_, '_, '_> {
             }
             // The best steps depend on what's behind each lane, and a turn only knows what the last one has found there. The lanes of a single
             // segment can be short, so that matters more: there, it has to be from a turn with the same prices. If matches are longer than a lane,
-            // each turn only makes one more lane right. As long as prices still change, that's only worth its time if they are longer than two.
+            // each turn only makes one more lane right. As long as prices still change, that's only worth its time if they are longer than two, and in
+            // the last pass, half a lane is enough if little is left.
             let Region { source, passes, .. } = &*self;
-            let least = (TURNS >> (4 * number)) as usize % 16 * source.rows;
+            let least = choose(self.flat, source.rows / 2, (TURNS >> (4 * number)) as usize % 16 * source.rows);
             let turns = if part(&passes.segments, k).longest as usize + 3 > least {
                 LANES
             } else {
@@ -657,11 +666,11 @@ impl Region<'_, '_, '_> {
             if picks {
                 self.turn(k, true, true, false);
             }
-            let Region { passes, source, .. } = self;
+            let Region { passes, source, picked, .. } = self;
             let Passes { bits, groups, work, segments, over, which, on, .. } = &mut **passes;
             let (segment, bits) = (part_mut(segments, hidden(k)), part(bits, b));
             if picks {
-                prof!(select, segment.pick(source, bits, work.wanted()));
+                *picked |= prof!(select, segment.pick(source, bits, work.wanted()));
             }
             if number == PASSES - 1 {
                 continue;

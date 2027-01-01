@@ -167,7 +167,7 @@ simd! {
                         let end = cpu.choose(cpu.above(fewer, cpu.all(slots[0][5])), of_4, end);
                         let end = cpu.choose(full, load(&costs[REACH - 1 - MAX_MATCH]), end);
                         let end = cpu.choose(cpu.equal(len, low), two, cpu.sub(down, end));
-                        // If the nearest match is as long as the longest one, it has a symbol, but no length.
+                        // If the nearest match is the longest one, it has a symbol, but no length.
                         let end = cpu.minus(end, cpu.equal(len, none));
                         let whole = cpu.minus(end, cpu.look_up_32(chunk(own, LENS_AT + 11), slot));
                         let mut all = whole;
@@ -306,13 +306,15 @@ pub(super) fn plain(segment: &mut Segment, work: &mut Work, prices: &Prices, lan
     const FIRST: usize = 249;
     let count = *count;
     let start = FIRST + 14 - longest;
+    // Whether a half has nothing to do
+    let off = [0, HALF].map(|half| !hope && *chunk::<HALF, _>(lanes, half) == [0; HALF]);
     for at in (start * LANES..(count.min(ROWS) + FIRST) * LANES).step_by(HALF) {
         no_unrolling();
         let half = at & HALF;
-        room.on = *chunk(lanes, half);
-        if !hope && room.on == [0; HALF] {
+        if off[half / HALF] {
             continue;
         }
+        room.on = *chunk(lanes, half);
         if at >= FIRST * LANES {
             let i = at - (FIRST - 1) * LANES;
             let row = at / LANES - (FIRST - 1);

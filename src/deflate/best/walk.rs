@@ -8,9 +8,10 @@ use core::hint::select_unpredictable as choose;
 /// How often each symbol comes on the way through a lane. The end of a block comes as often as literals, which nobody looks at.
 pub(super) type Group = [u16; SYMBOLS];
 impl Segment {
-    /// Looks for cheaper offsets where they would matter.
+    /// Looks for cheaper offsets where they would matter. Returns 0 if there are none.
     #[inline(always)]
-    pub(super) fn pick(&mut self, source: &Source, bits: &Bits, wanted: &[Row; ROWS + 1]) {
+    pub(super) fn pick(&mut self, source: &Source, bits: &Bits, wanted: &[Row; ROWS + 1]) -> u8 {
+        let mut change = 0;
         let wanted = wanted.as_flattened();
         // From the last place to the first one, 8 of them at a time where nothing is wanted
         let mut at = (self.part + 1) * LANES;
@@ -26,8 +27,11 @@ impl Segment {
             let place = self.at(row, lane);
             let symbol = &mut there(self.rows[row].get_mut(entry))[lane];
             let offset = source.cheapest(place, entry, bits, *symbol as usize, 4);
-            *symbol = offset_symbol(offset.wrapping_sub(1) as u32) as u8;
+            let new = offset_symbol(offset.wrapping_sub(1) as u32) as u8;
+            change |= *symbol ^ new;
+            *symbol = new;
         }
+        change
     }
 
     /// A step from a place, which is the number of a row times [`LANES`] plus the lane: its symbols, and how many bytes it has. For a literal, the
