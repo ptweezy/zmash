@@ -7,11 +7,11 @@ The fuzzers make inputs that nobody would think of, and check after each one tha
 | | |
 |---|---|
 | Inputs that failed | 6, of which 0 still fail |
-| Inputs tested | 555.7 million |
-| CPU time | 783 hours, with all cores counted |
-| Runs | 19, since 2026-12-27 |
+| Inputs tested | 588.8 million |
+| CPU time | 824 hours, with all cores counted |
+| Runs | 20, since 2026-12-27 |
 | Versions tested | 9, the newest is [d9d7f2db](https://github.com/ptweezy/zmash/commit/d9d7f2dbda0d36a934df67d9e6b144bd386f0d90) |
-| Last record | 2026-12-31 20:37:09 UTC |
+| Last record | 2027-01-01 01:49:04 UTC |
 
 ## Places in the code that they reach
 
@@ -45,6 +45,16 @@ fuzz/build/TARGET/fuzz input
 
 | Time (UTC) | Run | Version | CPU | Fuzzer | Minutes | Inputs | Places | Corpus | Result |
 |---|---|---|---|---|---:|---:|---:|---:|---|
+| 2027-01-01 01:49 | [53034636006](https://github.com/ptweezy/zmash/actions/runs/53034636006/attempts/1) | [d9d7f2db](https://github.com/ptweezy/zmash/commit/d9d7f2dbda0d36a934df67d9e6b144bd386f0d90) | Neoverse-V3 | checksum | 10 | 6.5 million | 1,019 | 65 | passed |
+| 2027-01-01 01:47 | [53034636006](https://github.com/ptweezy/zmash/actions/runs/53034636006/attempts/1) | [d9d7f2db](https://github.com/ptweezy/zmash/commit/d9d7f2dbda0d36a934df67d9e6b144bd386f0d90) | Intel(R) Xeon(R) 6975P-C | checksum | 10 | 4.6 million | 5,172 | 80 | passed |
+| 2027-01-01 01:38 | [53034636006](https://github.com/ptweezy/zmash/actions/runs/53034636006/attempts/1) | [d9d7f2db](https://github.com/ptweezy/zmash/commit/d9d7f2dbda0d36a934df67d9e6b144bd386f0d90) | Neoverse-V3 | flushes | 71 | 4.6 million | 21,372 | 1,402 | passed |
+| 2027-01-01 01:37 | [53034636006](https://github.com/ptweezy/zmash/actions/runs/53034636006/attempts/1) | [d9d7f2db](https://github.com/ptweezy/zmash/commit/d9d7f2dbda0d36a934df67d9e6b144bd386f0d90) | Intel(R) Xeon(R) 6975P-C | flushes | 71 | 1.6 million | 31,857 | 1,597 | passed |
+| 2027-01-01 00:27 | [53034636006](https://github.com/ptweezy/zmash/actions/runs/53034636006/attempts/1) | [d9d7f2db](https://github.com/ptweezy/zmash/commit/d9d7f2dbda0d36a934df67d9e6b144bd386f0d90) | Neoverse-V3 | compress | 77 | 638,754 | 21,196 | 1,247 | passed |
+| 2027-01-01 00:26 | [53034636006](https://github.com/ptweezy/zmash/actions/runs/53034636006/attempts/1) | [d9d7f2db](https://github.com/ptweezy/zmash/commit/d9d7f2dbda0d36a934df67d9e6b144bd386f0d90) | Intel(R) Xeon(R) 6975P-C | compress | 76 | 326,363 | 28,550 | 1,286 | passed |
+| 2026-12-31 23:11 | [53034636006](https://github.com/ptweezy/zmash/actions/runs/53034636006/attempts/1) | [d9d7f2db](https://github.com/ptweezy/zmash/commit/d9d7f2dbda0d36a934df67d9e6b144bd386f0d90) | Intel(R) Xeon(R) 6975P-C | pieces | 70 | 2.0 million | 11,782 | 645 | passed |
+| 2026-12-31 23:11 | [53034636006](https://github.com/ptweezy/zmash/actions/runs/53034636006/attempts/1) | [d9d7f2db](https://github.com/ptweezy/zmash/commit/d9d7f2dbda0d36a934df67d9e6b144bd386f0d90) | Neoverse-V3 | pieces | 71 | 4.4 million | 7,832 | 620 | passed |
+| 2026-12-31 22:00 | [53034636006](https://github.com/ptweezy/zmash/actions/runs/53034636006/attempts/1) | [d9d7f2db](https://github.com/ptweezy/zmash/commit/d9d7f2dbda0d36a934df67d9e6b144bd386f0d90) | Intel(R) Xeon(R) 6975P-C | decompress | 81 | 2.8 million | 12,151 | 648 | passed |
+| 2026-12-31 22:00 | [53034636006](https://github.com/ptweezy/zmash/actions/runs/53034636006/attempts/1) | [d9d7f2db](https://github.com/ptweezy/zmash/commit/d9d7f2dbda0d36a934df67d9e6b144bd386f0d90) | Neoverse-V3 | decompress | 80 | 5.7 million | 8,216 | 638 | passed |
 | 2026-12-31 20:37 | [52989999369](https://github.com/ptweezy/zmash/actions/runs/52989999369/attempts/1) | [d9d7f2db](https://github.com/ptweezy/zmash/commit/d9d7f2dbda0d36a934df67d9e6b144bd386f0d90) | Neoverse-N2 | checksum | 10 | 4.9 million | 1,019 | 65 | passed |
 | 2026-12-31 20:34 | [52989999369](https://github.com/ptweezy/zmash/actions/runs/52989999369/attempts/1) | [d9d7f2db](https://github.com/ptweezy/zmash/commit/d9d7f2dbda0d36a934df67d9e6b144bd386f0d90) | INTEL(R) XEON(R) PLATINUM 8573C | checksum | 10 | 6.4 million | 5,172 | 80 | passed |
 | 2026-12-31 20:26 | [52989999369](https://github.com/ptweezy/zmash/actions/runs/52989999369/attempts/1) | [d9d7f2db](https://github.com/ptweezy/zmash/commit/d9d7f2dbda0d36a934df67d9e6b144bd386f0d90) | Neoverse-N2 | flushes | 71 | 2.7 million | 21,454 | 1,397 | passed |
@@ -75,16 +85,6 @@ fuzz/build/TARGET/fuzz input
 | 2026-12-31 07:24 | [52904041694](https://github.com/ptweezy/zmash/actions/runs/52904041694/attempts/1) | [d9d7f2db](https://github.com/ptweezy/zmash/commit/d9d7f2dbda0d36a934df67d9e6b144bd386f0d90) | INTEL(R) XEON(R) PLATINUM 8573C | pieces | 70 | 1.5 million | 11,542 | 669 | passed |
 | 2026-12-31 06:20 | [52904041694](https://github.com/ptweezy/zmash/actions/runs/52904041694/attempts/1) | [d9d7f2db](https://github.com/ptweezy/zmash/commit/d9d7f2dbda0d36a934df67d9e6b144bd386f0d90) | Neoverse-N2 | decompress | 81 | 4.3 million | 8,272 | 646 | passed |
 | 2026-12-31 06:14 | [52904041694](https://github.com/ptweezy/zmash/actions/runs/52904041694/attempts/1) | [d9d7f2db](https://github.com/ptweezy/zmash/commit/d9d7f2dbda0d36a934df67d9e6b144bd386f0d90) | INTEL(R) XEON(R) PLATINUM 8573C | decompress | 81 | 2.7 million | 12,517 | 680 | passed |
-| 2026-12-31 04:22 | [52859120301](https://github.com/ptweezy/zmash/actions/runs/52859120301/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | Neoverse-N2 | checksum | 10 | 5.0 million | 1,018 | 64 | passed |
-| 2026-12-31 04:16 | [52859120301](https://github.com/ptweezy/zmash/actions/runs/52859120301/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | AMD EPYC 9V45 96-Core Processor | checksum | 10 | 5.8 million | 5,172 | 80 | passed |
-| 2026-12-31 04:12 | [52859120301](https://github.com/ptweezy/zmash/actions/runs/52859120301/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | Neoverse-N2 | flushes | 71 | 2.5 million | 21,485 | 1,387 | passed |
-| 2026-12-31 04:06 | [52859120301](https://github.com/ptweezy/zmash/actions/runs/52859120301/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | AMD EPYC 9V45 96-Core Processor | flushes | 71 | 2.1 million | 31,704 | 1,562 | passed |
-| 2026-12-31 03:01 | [52859120301](https://github.com/ptweezy/zmash/actions/runs/52859120301/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | Neoverse-N2 | compress | 79 | 512,753 | 21,056 | 1,232 | passed |
-| 2026-12-31 02:55 | [52859120301](https://github.com/ptweezy/zmash/actions/runs/52859120301/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | AMD EPYC 9V45 96-Core Processor | compress | 75 | 554,392 | 28,330 | 1,283 | passed |
-| 2026-12-31 01:42 | [52859120301](https://github.com/ptweezy/zmash/actions/runs/52859120301/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | Neoverse-N2 | pieces | 70 | 3.1 million | 7,755 | 622 | passed |
-| 2026-12-31 01:40 | [52859120301](https://github.com/ptweezy/zmash/actions/runs/52859120301/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | AMD EPYC 9V45 96-Core Processor | pieces | 70 | 2.5 million | 11,618 | 649 | passed |
-| 2026-12-31 00:31 | [52859120301](https://github.com/ptweezy/zmash/actions/runs/52859120301/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | Neoverse-N2 | decompress | 81 | 3.9 million | 8,291 | 640 | passed |
-| 2026-12-31 00:30 | [52859120301](https://github.com/ptweezy/zmash/actions/runs/52859120301/attempts/1) | [45ed3202](https://github.com/ptweezy/zmash/commit/45ed32027ee4d960d264cafda024b32e816040d4) | AMD EPYC 9V45 96-Core Processor | decompress | 81 | 3.9 million | 12,736 | 658 | passed |
 
 ## How to check this
 
