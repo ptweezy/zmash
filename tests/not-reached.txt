@@ -54,6 +54,7 @@ deflate/tokens.rs float: for CPUs without vectors
 deflate/write.rs write_part: one way is for CPUs other than x86
 inflate/header.rs read: one way is for 32-bit CPUs without SIMD
 inflate/input.rs new: 64-bit ARM always asks for the end
+inflate/joint.rs near: one way is for 64-bit ARM, and the other one for all others
 inflate/joint.rs pays_off: x86-64 doesn't decode in this way
 inflate/joint.rs run: block() has seen that the output is large enough, and each input has bytes behind its end
 inflate/lanes.rs block: x86-64 doesn't use joint.rs
