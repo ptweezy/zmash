@@ -18,8 +18,12 @@ const HEADER: i32 = 23_000;
 const LITERAL: i32 = 512;
 const OTHER: i32 = 1024;
 const ROW: i32 = 576;
-/// The same for a block that is stored
-const STORED: i32 = 48 * 256;
+/// The same for a block without codes of its own: it's stored, or it has the static codes. Their header is smaller, but a
+/// block should save a little more than that.
+const PLAIN: i32 = 30 * 256;
+/// About how much a literal takes with the static codes, and how much more a match does without its extra bits. Most
+/// literals have 8 bits there, and some have 9.
+const STATIC: [i32; 2] = [65 * 32, 4 * 256];
 
 zeroable! {
     #[repr(C, align(16))]
@@ -54,16 +58,18 @@ impl Borders {
             *row = [count; STARTS];
             count = next;
         }
-        // The best size if the last block is stored, and where that starts. A block that goes on is never stored: with
-        // symbols in front, this is more than for a new one, which takes its place at once.
-        let mut stored = (STORED - front[ALL] as i32, 0);
+        // The best sizes if the last block is stored or has the static codes, and where that starts. At first, each other
+        // one has a header that isn't counted. A block that goes on only has codes of its own: here, it takes more than a
+        // new one, which takes its place at once.
+        let first = if front[ALL] == 0 { PLAIN - HEADER } else { PLAIN + 1 };
+        let mut plain = [(first, 0); 2];
         // The numbers of the starts from the first to the last one, with 4 bits for each
         let mut order = 0x7654_3210u32;
         let mut n = 0;
         loop {
             // Which start is the best one so far? And a new start takes the place of one that a neighbor makes
             // superfluous: both have nearly the same symbols, or one takes much more.
-            let (mut least, mut start) = stored;
+            let (mut least, mut start) = plain[(plain[1].0 < plain[0].0) as usize];
             let (mut out, mut most, mut newer) = (0, 0, (0, 0u32));
             let mut place = 4 * STARTS as u32;
             loop {
@@ -91,10 +97,15 @@ impl Borders {
             let Some(group) = groups.get(n) else { break };
             // A block that starts here has one more in front of it than the last one of the best way.
             let next = (start | 0xffff) + 1 + n as u32;
-            if least + STORED < stored.0 {
-                stored = (least + STORED, next);
+            let [all, matches] = *chunk::<2, _>(group, ALL);
+            let fixed = -(all as i16 as i32 * STATIC[0] + matches as i16 as i32 * STATIC[1]);
+            for (best, more) in plain.iter_mut().zip([raw, fixed]) {
+                no_unrolling();
+                if least + PLAIN < best.0 {
+                    *best = (least + PLAIN, next);
+                }
+                best.0 += more;
             }
-            stored.0 += raw;
             let k = (order >> out) as usize % STARTS;
             order ^= (order ^ order >> 4) >> out << out;
             order |= (k as u32) << 28;
@@ -169,15 +180,16 @@ mod tests {
     use std::vec::Vec;
 
     /// A block in a simple version of the search: its counts with a 0 on both sides, and the size of everything up to
-    /// its end, also if it's stored
+    /// its end, also if it's stored or has the static codes
     struct Slow {
         counts: [i64; SYMBOLS + 2],
-        sizes: [i64; 2],
+        sizes: [i64; 3],
     }
 
     impl Slow {
         fn new(before: i64) -> Slow {
-            Slow { counts: [0; SYMBOLS + 2], sizes: [before + HEADER as i64, before + STORED as i64] }
+            let plain = before + PLAIN as i64;
+            Slow { counts: [0; SYMBOLS + 2], sizes: [before + HEADER as i64, plain, plain] }
         }
         /// The first one, with what's done already
         fn first(front: &Counts) -> Slow {
@@ -187,7 +199,8 @@ mod tests {
                 block.counts[s + 1] = count;
                 block.counts[ALL + 1 + (s >= OFFSETS) as usize] -= count;
             }
-            block.sizes = [0, if front[ALL] != 0 { i64::MAX / 2 } else { STORED as i64 }];
+            let plain = if front[ALL] != 0 { i64::MAX / 2 } else { (PLAIN - HEADER) as i64 };
+            block.sizes = [0, plain, plain];
             block
         }
         fn add(&mut self, group: &Group, bytes: usize) {
@@ -201,9 +214,12 @@ mod tests {
                 self.counts[s + 1] += count;
             }
             self.sizes[1] += bytes as i64 * 2048;
+            for (&count, each) in group[ALL..].iter().zip(STATIC) {
+                self.sizes[2] -= count as i16 as i64 * each as i64;
+            }
         }
         fn size(&self) -> i64 {
-            self.sizes[0].min(self.sizes[1])
+            self.sizes.into_iter().min().unwrap()
         }
     }
 
