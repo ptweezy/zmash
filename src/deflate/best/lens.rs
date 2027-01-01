@@ -415,15 +415,15 @@ impl Lens {
 
 #[cfg(test)]
 mod tests {
-    use super::numbers::One;
+    use super::numbers::Plain;
     use super::*;
     use crate::deflate::tests::Random;
     use crate::mem::Heap;
 
-    /// With vectors and without them, all symbols weigh the same, also in the largest blocks. In debug builds, `One` checks the range of the numbers.
+    /// With vectors and without them, all symbols weigh the same, also in the largest blocks. In debug builds, `Plain` checks the range of the numbers.
     #[test]
     fn same_weights_on_all_cpus() {
-        let [mut a, mut b]: [Heap<Lens>; 2] = [Heap::new().unwrap(), Heap::new().unwrap()];
+        let [mut a, mut b, mut c]: [Heap<Lens>; 3] = core::array::from_fn(|_| Heap::new().unwrap());
         for seed in 1..=if cfg!(miri) { 3 } else { 300 } {
             let r = &mut Random::new(seed);
             // Each symbol comes up to so many times, and many aren't there. No block has more than 2^21 symbols.
@@ -437,7 +437,7 @@ mod tests {
             // With the static codes, each of them has more than 6 bits.
             let size = 6 * counts.iter().sum::<u32>();
             let shift = (size | 0x7fff).leading_zeros().saturating_sub(8);
-            for lens in [&mut a, &mut b] {
+            for lens in [&mut a, &mut b, &mut c] {
                 lens.shift = shift;
                 lens.list(&counts, 1, size >> 17);
                 lens.list(&counts, 0, size >> 17);
@@ -446,17 +446,20 @@ mod tests {
                 for k in 0..19 {
                     a.head[k] = ((1 + r.below(8) as i32 + EXTRA[PRECODE - EOB - 1 + k] as i32) << shift) + MORE;
                 }
-                b.head = a.head;
+                [b.head, c.head] = [a.head; 2];
                 let i = 1 - round % 2;
                 if r.below(3) == 0 {
                     a.prices[i] = 1 + r.below(DEAREST as usize) as i32;
-                    b.prices[i] = a.prices[i];
+                    [b.prices[i], c.prices[i]] = [a.prices[i]; 2];
                 }
-                a.find(One, i);
+                a.find(Plain::<1>, i);
                 b.find(numbers(), i);
-                assert_eq!(a.prices, b.prices, "case {seed}, round {round}");
-                assert!(a.weights == b.weights, "case {seed}, round {round}");
-                assert!(a.steps == b.steps, "case {seed}, round {round}");
+                c.find(Plain::<4>, i);
+                for other in [&b, &c] {
+                    assert_eq!(a.prices, other.prices, "case {seed}, round {round}");
+                    assert!(a.weights == other.weights, "case {seed}, round {round}");
+                    assert!(a.steps == other.steps, "case {seed}, round {round}");
+                }
             }
         }
     }

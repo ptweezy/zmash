@@ -35,45 +35,54 @@ pub(super) trait Numbers: Copy {
     fn least(self, x: Self::V) -> Self::V;
 }
 
-/// One at a time, for CPUs without vectors, and for tests
+/// So many at once in plain code: one for CPUs without vectors, or four, of which the compiler makes a vector
 #[derive(Clone, Copy)]
 #[allow(dead_code)]
-pub(super) struct One;
-impl Numbers for One {
-    const N: usize = 1;
-    type V = i32;
+pub(super) struct Plain<const N: usize>;
+impl<const N: usize> Numbers for Plain<N> {
+    const N: usize = N;
+    type V = [i32; N];
     #[inline(always)]
-    fn load(self, from: &[i32; 12], at: usize) -> i32 {
-        from[at]
+    fn load(self, from: &[i32; 12], at: usize) -> [i32; N] {
+        from.as_chunks().0[at]
     }
     #[inline(always)]
-    fn store(self, to: &mut [i32; 12], at: usize, v: i32) {
-        to[at] = v;
+    fn store(self, to: &mut [i32; 12], at: usize, v: [i32; N]) {
+        to.as_chunks_mut().0[at] = v;
     }
     #[inline(always)]
-    fn all(self, x: i32) -> i32 {
-        x
+    fn all(self, x: i32) -> [i32; N] {
+        [x; N]
     }
     #[inline(always)]
-    fn first(self, x: i32) -> i32 {
-        x
+    fn first(self, x: [i32; N]) -> i32 {
+        x[0]
     }
     #[inline(always)]
-    fn add(self, a: i32, b: i32) -> i32 {
-        a + b
+    fn add(self, a: [i32; N], b: [i32; N]) -> [i32; N] {
+        core::array::from_fn(|i| a[i] + b[i])
     }
     #[inline(always)]
-    fn sub(self, a: i32, b: i32) -> i32 {
-        a - b
+    fn sub(self, a: [i32; N], b: [i32; N]) -> [i32; N] {
+        core::array::from_fn(|i| a[i] - b[i])
     }
     #[inline(always)]
-    fn less(self, a: i32, b: i32) -> i32 {
-        debug_assert!(a.min(b) >= 1 << 23 && a.max(b) <= 127 << 24);
-        a.min(b)
+    fn less(self, a: [i32; N], b: [i32; N]) -> [i32; N] {
+        core::array::from_fn(|i| {
+            let (a, b) = (a[i], b[i]);
+            debug_assert!(a.min(b) >= 1 << 23 && a.max(b) <= 127 << 24);
+            // As with SSE2 below
+            if cfg!(all(target_arch = "x86", target_feature = "sse2")) {
+                let [a, b] = [a, b].map(|x| f32::from_bits(x as u32));
+                return (if a < b { a } else { b }).to_bits() as i32;
+            }
+            a.min(b)
+        })
     }
     #[inline(always)]
-    fn least(self, x: i32) -> i32 {
-        x
+    fn least(self, x: [i32; N]) -> [i32; N] {
+        // The compiler would also write the loop for a single one.
+        if N == 1 { x } else { [x.into_iter().fold(i32::MAX, i32::min); N] }
     }
 }
 
@@ -106,8 +115,8 @@ macro_rules! four {
     all(target_arch = "wasm32", target_feature = "simd128")
 )))]
 #[inline(always)]
-pub(super) fn numbers() -> One {
-    One
+pub(super) fn numbers() -> Plain<{ if super::path::VECTORS { 4 } else { 1 } }> {
+    Plain
 }
 
 // Only newer x86-64 CPUs have an instruction for the lesser one of whole numbers, but all have one for floating-point numbers. The bits of these
