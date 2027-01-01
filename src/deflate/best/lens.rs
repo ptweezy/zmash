@@ -90,8 +90,8 @@ impl Lens {
     #[inline(never)]
     pub(super) fn search(&mut self, stream: &mut Stream, counts: &Counts, tries: usize, most: u64) -> u64 {
         let (mut tries, mut least, mut start) = (tries as i32, !0u32, stream.guessed());
-        // Each symbol that a block has takes more than 6 bits with the static codes, or two do for offsets. So their number times that is never
-        // more than 2^22.
+        // Each symbol takes at least 5 bits with the static codes, and `most` is a bit more than all of them together. So the number of symbols is
+        // never more than 2^22 after the shift. Where there is none, a block never has more than 2^21 of them.
         self.shift = (most as u32 | 0x7fff).leading_zeros().saturating_sub(8);
         loop {
             no_unrolling();
@@ -306,7 +306,8 @@ impl Lens {
                 break;
             }
         }
-        // The space gets more expensive if they take too much of it. Its price never becomes 0, from which there would be no way back.
+        // The space gets more expensive if they take too much of it. Once its price is 1, each part of it costs 0, and it stays like that for the
+        // rest of the search: then only the symbols and the header count.
         prices[i] = taken.min(DEAREST);
     }
 }
@@ -434,8 +435,8 @@ mod tests {
                 left -= count;
                 counts[r.below(SYMBOLS)] += count as u32 >> (3 * r.below(1 + rare));
             }
-            // With the static codes, each of them has more than 6 bits.
-            let size = 6 * counts.iter().sum::<u32>();
+            // With the static codes, each of them has at least 5 bits.
+            let size = 5 * counts.iter().sum::<u32>();
             let shift = (size | 0x7fff).leading_zeros().saturating_sub(8);
             for lens in [&mut a, &mut b, &mut c] {
                 lens.shift = shift;
