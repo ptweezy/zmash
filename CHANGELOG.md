@@ -4,7 +4,7 @@ What is new in each version, for people who use the library.
 
 ## Unreleased
 
-- Level 10 is new. With SIMD instructions, it is 3 to 11 times as fast as before for large inputs, depending on the CPU and the data, and about twice as fast for small ones. Without them, it is 1.2 to 3.8 times as fast. Its output is 0.2 to 0.7% smaller on average, depending on the size of the input. It has at most 12 MB of memory in use, and no longer up to 49 MB.
+- Level 10 is new. With SIMD instructions, it is 3 to 11 times as fast as before for large inputs, depending on the CPU and the data, and about 1.8 to 3.6 times as fast for up to 4 KB. Without them, it is 1.2 to 3.8 times as fast. Its output is 0.2 to 0.7% smaller on average, depending on the size of the input. It has at most 12 MB of memory in use, and no longer up to 49 MB.
 - On CPUs without AVX2 or NEON, level 9 is 1.5 to 5 times as fast, and its output is about 0.5% smaller.
 - As a dependency of another project, which doesn't get the compiler settings of this repository, levels 1 to 3 take up to 14% less time on x86-64 with AVX2.
 - Needs less memory. For 1 MB of data on x86-64, levels 1 to 8 ask for 22 to 42% less and have 11 to 18% less of it in use, and level 9 asks for 5.6 MB instead of 12.4. Decompression in one go has half as much in use there, and in pieces, 17% less.
