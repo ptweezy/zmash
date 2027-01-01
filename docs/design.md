@@ -56,7 +56,7 @@ Higher is faster, and further to the right is smaller output. The scale for the 
 | libdeflate + PRs, level 12 | 2.934 | 19 | 12 | 12 | 12 | 20 | 11 | 6.0 |
 | Zopfli, level 15 | 2.940 | 0.51 | 0.33 | 0.36 | 0.33 | 0.54 | 0.33 | 0.17 |
 | ECT, level 9 | 2.943 | 0.92 | 0.62 | 0.61 | 0.58 | 0.77 | 0.59 | 0.28 |
-| **zmash, level 10** | 2.952 | **23** | **14** | **16** | **14** | **22** | **9.6** | **4.6** |
+| **zmash, level 10** | 2.952 | **23** | **14** | **16** | **14** | **22** | **9.6** | **4.7** |
 <!-- end -->
 
 The ratios are those on the first CPU that has the level. On ARM, those of ISA-L and of levels 1 to 3 of zmash differ by up to 1.5%, because they have different code there. ECT reaches 2.946 with its strongest settings (-30250), at 0.05 MB/s. The results have [the smallest output for each file](../RESULTS.md#smallest-output).
@@ -178,7 +178,7 @@ Small inputs have a match finder of their own at levels 1 to 8, on all CPUs and 
 | **zmash, level 3** | 1.18: 277, 203, 308 | 1.55: 234, 152, 244 | 1.94: 347, 242, 379 | 2.19: 600, 447, 712 |
 | **zmash, level 8** | 1.18: 279, 204, 307 | 1.55: 236, 151, 247 | 1.94: 347, 243, 378 | 2.22: 216, 157, 231 |
 | **zmash, level 9** | 1.18: 19, 14, 20 | 1.55: 43, 30, 48 | 1.95: 65, 43, 68 | 2.24: 83, 56, 86 |
-| **zmash, level 10** | 1.19: 1.6, 1.0, 1.7 | 1.58: 2.2, 1.4, 2.1 | 1.99: 4.6, 2.9, 4.5 | 2.27: 9.9, 6.4, 9.2 |
+| **zmash, level 10** | 1.19: 1.6, 1.0, 1.7 | 1.58: 2.2, 1.4, 2.2 | 1.99: 4.7, 3.0, 4.6 | 2.27: 9.9, 6.4, 9.2 |
 | libslz, level 1 | 1.12: 170, 64, 74 | 1.31: 452, 213, 250 | 1.46: 769, 490, 552 | 1.52: 975, 723, 893 |
 | libdeflate + PRs, level 1 | 1.18: 169, 119, 156 | 1.50: 211, 158, 208 | 1.84: 400, 306, 389 | 2.07: 626, 472, 600 |
 | libdeflate + PRs, level 6 | 1.17: 85, 57, 85 | 1.52: 135, 88, 149 | 1.90: 172, 106, 196 | 2.20: 191, 127, 198 |
