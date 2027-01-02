@@ -56,7 +56,7 @@ Higher is faster, and further to the right is smaller output. The scale for the 
 | libdeflate + PRs, level 12 | 2.934 | 19 | 12 | 12 | 12 | 20 | 11 | 6.0 |
 | Zopfli, level 15 | 2.940 | 0.51 | 0.33 | 0.36 | 0.33 | 0.54 | 0.33 | 0.17 |
 | ECT, level 9 | 2.943 | 0.92 | 0.62 | 0.61 | 0.58 | 0.77 | 0.59 | 0.28 |
-| **zmash, level 10** | 2.952 | **23** | **14** | **16** | **13** | **22** | **9.7** | **4.6** |
+| **zmash, level 10** | 2.952 | **23** | **14** | **16** | **13** | **22** | **9.5** | **4.6** |
 <!-- end -->
 
 The ratios are those on the first CPU that has the level. On ARM, those of ISA-L and of levels 1 to 3 of zmash differ by up to 1.5%, because they have different code there. ECT reaches 2.946 with its strongest settings (-30250), at 0.05 MB/s. The results have [the smallest output for each file](../RESULTS.md#smallest-output).
