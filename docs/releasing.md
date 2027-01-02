@@ -66,7 +66,7 @@ can change them.
      a section "Not tested this time", and is that all right?
    - Is a platform or a test missing that the last release had? The summary of the job "Notes" says it at the top. Nothing
      fails for this reason, because Rust gives up a platform now and then.
-   - Do the tables of speeds look like those of the last version?
+   - Do the tables in `SPEED.md` look like those of the last version?
    - Does it have as many files as the summary of the run says?
    - Download the package for your own computer, and try it. This builds two test programs with it, and runs them:
 

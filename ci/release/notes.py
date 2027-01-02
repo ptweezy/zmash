@@ -5,8 +5,9 @@ notes.py [--before PACKAGES.JSON] FILES [FOLDER...]
 
 FILES has the packages, packages.json and SHA256SUMS (see files.py). The folders have what the tests have left there: *.jsonl
 from ci/tested.sh, and *.md with tables of speeds. This adds to FILES
-  NOTES.md       the text of the release: what is new, the common platforms, how to check a download, the speeds
+  NOTES.md       the text of the release: what is new, the common platforms, how to check a download
   PLATFORMS.md   the list of all platforms, and what was tested on each
+  SPEED.md       the tables of speeds, if there are any
 adds to packages.json how each platform was tested, and brings SHA256SUMS up to date. With the packages.json of the last release,
 it also prints what that one had and this one hasn't, because a test that nobody runs any more doesn't fail.
 
@@ -20,7 +21,6 @@ import files, version as versions
 from github import REPOSITORY, clean
 from version import NAME
 
-LIMIT = 125_000  # characters that GitHub allows in the text of a release
 AGAIN = "ci/packages/README.md"  # says how to build a package again, so that it is the same
 
 # The platforms that most people ask for. The others are in PLATFORMS.md.
@@ -188,8 +188,8 @@ def write(out, folders, before=None):
     for target, words in (
         ("crate", "**Rust:** `cargo add {name}@{version}`. The crate on [crates.io](https://crates.io/crates/{name}/{version}) is the same file as [{archive}]({url})."),
         ("xcframework", '**Swift:** `.binaryTarget(name: "{name}", url: "{url}", checksum: "{sha256}")` in `Package.swift`'),
-        ("android", '**Android:** [{archive}]({url}) is a Prefab package. In Gradle, `implementation(files("{archive}"))` adds it, with '
-         "`buildFeatures {{ prefab = true }}`. Then CMake finds it with `find_package({name} REQUIRED CONFIG)`."),
+        ("android", '**Android:** in Gradle, `implementation(files("{archive}"))` with `buildFeatures {{ prefab = true }}`, and in CMake, '
+         "`find_package({name} REQUIRED CONFIG)`"),
         ("wasm", "**JavaScript:** `npm install {url}`"),
     ):
         if p := by_target.get(target):
@@ -199,28 +199,26 @@ def write(out, folders, before=None):
     parts = [
         new,
         "## Packages\n\n" + table(["System", "", "Package", "Size", "Tested"], common, right=(3,))
-        + f"\nThese are the common ones. In all, there are {in_all} [PLATFORMS.md]({base}/PLATFORMS.md) lists them all, and says what was tested where.",
+        + f"\nThese are the common ones. In all, there are {in_all} [PLATFORMS.md]({base}/PLATFORMS.md) lists them all.",
         "## Using it\n\n" + "\n".join(use),
         "## Checking a download\n\n```sh\n"
         "sha256sum -c --ignore-missing SHA256SUMS    # it isn't damaged (on a Mac: shasum -a 256 -c --ignore-missing SHA256SUMS)\n"
         f"gh attestation verify {example} \\\n"
         f"    --repo {REPOSITORY} --signer-workflow {REPOSITORY}/.github/workflows/release.yml --source-ref refs/tags/v{version}\n"
-        "```\n\nThe second one needs [GitHub's command line tool](https://cli.github.com). It checks that the release workflow of this repository has\n"
-        "built the file from the source of this version.",
+        "```\n\nThe second one needs [GitHub's command line tool](https://cli.github.com). It checks that this repository's release workflow has built\n"
+        "the file from this version's source.",
     ]
     if (versions.ROOT / AGAIN).is_file():
-        parts[-1] += f" You can also build it again yourself, and get the same bytes: [here is how](https://github.com/{REPOSITORY}/blob/v{version}/{AGAIN})."
+        parts[-1] += f" If you [build it yourself](https://github.com/{REPOSITORY}/blob/v{version}/{AGAIN}), you get the same bytes."
     if missing:
         parts.append("## Not tested this time\n\n" + "\n".join(missing))
-    speed = speeds(folders)
-    parts.append("## Speed\n\n" + (speed or "It wasn't measured for this version."))
-    text = "\n\n".join(parts) + "\n"
-    if len(text) > LIMIT:
+    if speed := speeds(folders):
         (out / "SPEED.md").write_text(f"# Speed of {NAME} {version}\n\n{speed}\n", "utf-8")
         files.write_sums(out)
-        parts[-1] = f"## Speed\n\nThese tables are too long for this place: [SPEED.md]({base}/SPEED.md)"
-        text = "\n\n".join(parts) + "\n"
-    (out / files.NOTES).write_text(text, "utf-8")
+        parts.append(f"## Speed\n\n[SPEED.md]({base}/SPEED.md) has it beside other libraries and the version before.")
+    else:
+        parts.append("## Speed\n\nIt wasn't measured for this version.")
+    (out / files.NOTES).write_text("\n\n".join(parts) + "\n", "utf-8")
     print(in_all)
     if before:
         print(less(json.loads(Path(before).read_text("utf-8")), packages))

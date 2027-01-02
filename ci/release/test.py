@@ -399,7 +399,7 @@ class Release(Folder):
         sha256 = files.digest(self.files / f"{NAME}-{VERSION}-apple.xcframework.zip")
         self.assertIn(f'`.binaryTarget(name: "{NAME}", url: "{url}apple.xcframework.zip", checksum: "{sha256}")`', text)
         self.assertIn(f"`npm install {url}js.tgz`", text)
-        self.assertIn(f"[{NAME}-{VERSION}-android.aar]({url}android.aar) is a Prefab package.", text)
+        self.assertIn(f'`implementation(files("{NAME}-{VERSION}-android.aar"))`', text)
         self.assertIn("`buildFeatures { prefab = true }`", text)
 
     def test_too_few_or_too_many(self):
@@ -439,7 +439,8 @@ class Release(Folder):
         self.assertRegex(text, r"\| Linux +\| IBM Z +\| \[[^\]]*-s390x-unknown-linux-gnu.tar.gz\]\(https://[^)]*\) +\| +\S+ KB \| in an emulator +\|")
         self.assertRegex(text, r"\| macOS +\| Intel +\| .* \| only built +\|")
         self.assertEqual(text.count("- AVX-512 (x86_64-unknown-linux-gnu): no machine had it\n"), 1)
-        self.assertIn("| this library | 1,234 |", text)
+        self.assertNotIn("| this library | 1,234 |", text)
+        self.assertIn("| this library | 1,234 |", (self.files / "SPEED.md").read_text())
         self.assertEqual(platforms.count("\n| "), 320 + 1)
         self.assertIn("They were built with rustc 1.100.0.", platforms)
         self.assertNotIn("All changes since", text)
@@ -456,7 +457,7 @@ class Release(Folder):
             with mock.patch.object(notes, "AGAIN", path):
                 problem, text, _ = self.write_notes()
             self.assertIsNone(problem)
-            self.assertEqual(f"[here is how](https://github.com/{notes.REPOSITORY}/blob/v{VERSION}/{path})" in text, there)
+            self.assertEqual(f"[build it yourself](https://github.com/{notes.REPOSITORY}/blob/v{VERSION}/{path})" in text, there)
             shutil.rmtree(self.files)
 
     def test_only_its_code(self):
@@ -510,8 +511,10 @@ class Release(Folder):
             path.parent.mkdir(parents=True)
             path.write_text(text)
         _, text, _ = self.write_notes()
-        end = f"## Speed\n\n### Beside other libraries\n\n{'word ' * 1000}end\n\n### compare-arm\n\nNothing has changed.\n\n### Slower by 1%\n\n1.2 GB/s\n"
-        self.assertEqual(text[-len(end) :], end)
+        self.assertRegex(text, r"\n## Speed\n\n\[SPEED\.md\]\(https://\S*/SPEED\.md\) has it [a-z ]+\.\n$")
+        tables = f"### Beside other libraries\n\n{'word ' * 1000}end\n\n### compare-arm\n\nNothing has changed.\n\n### Slower by 1%\n\n1.2 GB/s\n"
+        self.assertEqual((self.files / "SPEED.md").read_text(), f"# Speed of {NAME} {VERSION}\n\n{tables}")
+        self.assertIn("  SPEED.md\n", (self.files / "SHA256SUMS").read_text())
 
     def test_less_than_before(self):
         mac, linux, windows = "aarch64-apple-darwin", "x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"
@@ -536,13 +539,10 @@ class Release(Folder):
             _, text, _ = self.write_notes()
         self.assertIn(f"[All changes since 0.0.9](https://github.com/{notes.REPOSITORY}/compare/v0.0.9...v{VERSION})\n", text)
 
-    def test_long_tables(self):
-        (self.results / "performance.md").write_text("| a | b |\n" * 20_000)
-        problem, text, _ = self.write_notes()
-        self.assertIsNone(problem)
-        self.assertLess(len(text), notes.LIMIT)
-        self.assertIn("SPEED.md", text)
-        self.assertIn("  SPEED.md\n", (self.files / "SHA256SUMS").read_text())
+    def test_no_speeds(self):
+        _, text, _ = self.write_notes()
+        self.assertIn("\n## Speed\n\nIt wasn't measured for this version.\n", text)
+        self.assertFalse((self.files / "SPEED.md").exists())
 
     # publish.sh
 
