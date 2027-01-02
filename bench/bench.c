@@ -511,7 +511,7 @@ int main(int argc, char **argv)
 					const library *l = libs[i];
 					int v[32] = { by->level }, nv = 1;
 					if (sums) { nv = 0; if (l->crc32) v[nv++] = 0; if (l->adler32) v[nv++] = 1; }
-					else if (!(l->fmts >> fmt & 1) || (compressing ? streaming ? !l->cs_run : !l->c_run : streaming ? !l->ds_run : !l->d_run)) continue;
+					else if (!(l->fmts >> fmt & 1) || (compressing ? streaming ? !l->cs_run || (!out_piece && l->fmts >> R_NO_MESSAGES & 1) : !l->c_run : streaming ? !l->ds_run : !l->d_run)) continue;
 					else if (compressing) nv = levels(l, wanted, nwanted, v);
 					for (int k = 0; k < nv; k++) {
 						void *ctx = sums ? NULL : make_context(l, v[k], size);

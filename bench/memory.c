@@ -77,6 +77,7 @@ static size_t packed_size, room;
 typedef struct { const library *lib; const char *mode; int level, done; size_t size, result; } job;
 static int can(const library *l, const char *mode)
 {
+	if (l && mode[1] == 'm' && l->fmts >> R_NO_MESSAGES & 1) return 0;
 	return l && l->fmts & 1 && (*mode == 'c' ? mode[1] ? !!l->cs_run : !!l->c_run : mode[1] ? !!l->ds_run : !!l->d_run);
 }
 static void *work(void *p)

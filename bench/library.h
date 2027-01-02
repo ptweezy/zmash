@@ -8,14 +8,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { R_RAW = 0, R_ZLIB = 1, R_GZIP = 2 };
+enum { R_RAW = 0, R_ZLIB = 1, R_GZIP = 2, R_NO_MESSAGES = 3 };
 #define R_FAIL ((size_t)-1)
 
 typedef struct library {
 	const char *name, *version;
 	const int *levels;	/* 0-terminated by nlevels; NULL = no compressor */
 	int nlevels;
-	unsigned fmts;		/* bit i set = format i supported */
+	unsigned fmts;		/* bit i set = format i supported. Bit R_NO_MESSAGES: cs_run has no flush, see there */
 
 	/* One-shot. Contexts are reused between calls. `hint` is the largest
 	 * input the context will see, so that a library that can be tuned for
@@ -30,7 +30,8 @@ typedef struct library {
 	/* Streaming: input arrives in pieces of `ic` bytes and output space in
 	 * pieces of `oc` bytes. The library is not told that they are adjacent.
 	 * For cs_run, oc = 0 means that each piece is a message: there is a sync
-	 * flush behind it, and all the room that is left for its output. */
+	 * flush behind it, and all the room that is left for its output. That never
+	 * happens to a library with the bit R_NO_MESSAGES. */
 	size_t (*cs_run)(void *c, const uint8_t *in, size_t n, size_t ic, uint8_t *out, size_t cap, size_t oc);
 	size_t (*ds_run)(void *d, const uint8_t *in, size_t n, size_t ic, uint8_t *out, size_t outlen, size_t oc);
 
