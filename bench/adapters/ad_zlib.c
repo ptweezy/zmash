@@ -1,5 +1,6 @@
-/* Every library with the zlib API: zlib, Cloudflare, Chromium, dougallj,
- * zlib-rs, AOCL, zlib-ng (native API), miniz and the system zlib on macOS. */
+/* Every library with the zlib API: zlib, zlib-turbo, Cloudflare, Chromium,
+ * dougallj, zlib-rs, AOCL, zlib-ng (native API), miniz and the system zlib on
+ * macOS. */
 #include "../library.h"
 #if defined(USE_ZNG)
 #include "zlib-ng.h"

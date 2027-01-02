@@ -54,6 +54,8 @@ b_libdeflateprs() { XF=$([ "$OS" = Darwin ] || echo -DLIBDEFLATE_NO_MLSD) cm ldp
 b_isal() { rm -rf "$B/isal" && cp -r "$SRC/${1:-isa-l}" "$B/isal" && sed -i.orig "s/ -O2 / ${OPT:--O2} /" "$B/isal/make.inc" && ( cd "$B/isal" && PATH="${NASM_DIR:-/nonexistent}:$PATH" make -s -f Makefile.unx -j"$J" lib CC=$CC CFLAGS_$CC="-fPIC $NAT" $([ "$ARCH" != arm64 ] || echo host_cpu=aarch64 arch=aarch64) ) >/dev/null 2>"$B/isal.log" && link "${2:-isal}" -DRNAME="\"${2:-isa-l}\"" -DVER="\"$(ver "${1:-isa-l}")\"" -I"$B/isal/include" "$AD/ad_isal.c" "$B"/isal/bin/isa-l.a; }
 b_zlibng() { cm zng "$SRC/zlib-ng" -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DWITH_GTEST=OFF ${NAT:+-DWITH_NATIVE_INSTRUCTIONS=ON} && z zlib-ng "$B/zng" "$(ls "$B"/zng/libz-ng*.a | head -1)" -DUSE_ZNG -I"$SRC/zlib-ng"; }
 b_zlib() { cm zlib "$SRC/zlib" -DZLIB_BUILD_SHARED=OFF -DZLIB_BUILD_TESTING=OFF && z zlib "$B/zlib" "$(ls "$B"/zlib/libz*.a | head -1)" -I"$SRC/zlib" && z zlib-small "$B/zlib" "$(ls "$B"/zlib/libz*.a | head -1)" -I"$SRC/zlib" -DTUNE_SMALL; }
+# It can use AVX2 and PCLMUL for checksums, but doesn't ask whether the CPU has them. So that is only for the one at hand.
+b_zlibturbo() { local simd=OFF; if [ -n "$NAT" ] && [ "$(echo | $CC $NAT -dM -E - | grep -cE '__(AVX2|PCLMUL)__')" = 2 ]; then simd=ON; fi; cm zt "$SRC/zlib-turbo" -DZLIB_BUILD_SHARED=OFF -DZLIB_BUILD_TESTING=OFF -DZLIB_TURBO_THREADS=OFF -DZLIB_TURBO_SIMD=$simd && z zlib-turbo "$B/zt" "$(ls "$B"/zt/libz*.a | head -1)" -I"$SRC/zlib-turbo" -DLEVELS=1,2,3,4,5,6,7,8,9,10,11,12 -DVER="$(sed -n 's/^#define ZLIB_TURBO_VERSION //p' "$SRC/zlib-turbo/zturbo.h")"; }
 b_cloudflare() { XF="-std=gnu11 -w" cm cf "$SRC/cloudflare" -DBUILD_SHARED_LIBS=OFF -DBUILD_EXAMPLES=OFF && z cloudflare "$B/cf" "$(ls "$B"/cf/libz*.a | head -1)" -I"$SRC/cloudflare"; }
 # Its CMake file makes something for Windows from win32/zlib.def, which isn't in the repository.
 b_chromium() { local a="-DZLIB_DEF_WRITTEN=ON"; mkdir -p "$B/cr"; : >"$B/cr/zlib.def.cmakein"; [ "$ARCH" = x86_64 ] && grep -q avx512f /proc/cpuinfo && a="$a -DENABLE_SIMD_AVX512=ON"; cm cr "$SRC/chromium" -DZLIB_BUILD_SHARED=OFF -DBUILD_SHARED_LIBS=OFF -DZLIB_BUILD_TESTING=OFF -DENABLE_SIMD_OPTIMIZATIONS=ON $a; [ -f "$B/cr/libz.a" ] && z chromium "$B/cr" "$(ls "$B"/cr/libz*.a | head -1)" -I"$SRC/chromium"; }
@@ -87,13 +89,15 @@ b_rust() { rs rust miniz_oxide,fdeflate,zune-inflate,crc32fast,crc-fast,simd-adl
 b_sirocco() { rs sirocco sirocco && rslink sirocco RS_SIROCCO sirocco sirocco; }
 b_zenflate() { rs zenflate zenflate && rslink zenflate RS_ZENFLATE zenflate zenflate; }
 b_lastpng() { local v2=; [ "$ARCH" != x86_64 ] || v2=-Ctarget-cpu=x86-64-v2; rs lastpng lastpng-deflate "$v2" && rslink lastpng-deflate RS_LASTPNG lastpng lastpng; } # Its README recommends the flag.
+b_zflate() { rs zflate zflate && rslink zflate RS_ZFLATE zflate zflate; }
+b_ferroflate() { rs ferroflate ferroflate && rslink ferroflate RS_FERROFLATE ferroflate ferroflate; }
 b_go() { [ "$OS" = Linux ] && command -v go >/dev/null || return 1; mkdir -p "$B/go" && sed "s|@SRC@|$SRC|" "$HERE/libraries-go/go.mod.in" > "$B/go/go.mod" && cp "$HERE/libraries-go/main.go" "$B/go/" && ( cd "$B/go" && GOAMD64=${GOAMD64:-v3} GOFLAGS=-mod=mod go build -buildmode=c-shared -o "$O/libkp.so" . ) && $CC $F -fvisibility=hidden -shared -DVER="\"$(ver klauspost)\"" -I"$O" -o "$O/klauspost.so" "$AD/ad_go.c" "$O/libkp.so" -Wl,-rpath,'$ORIGIN'; }
 b_apple() { [ "$OS" = Darwin ] || return 1; link apple "$AD/ad_apple.c" -lcompression; }
 b_shapes() { link shapes -Wall "$AD/ad_shapes.c"; }
 b_applezlib() { [ "$OS" = Darwin ] || return 1; link apple-zlib -DRNAME='"apple-zlib"' "$AD/ad_zlib.c" -lz; }
 
 $CC -std=gnu11 -O2 -Wall -o "$OUT/bench" "$HERE/bench.c" -ldl || exit 1
-ALL="zmash zlib libdeflate libdeflateprs isal zlibng cloudflare chromium dougallj aocl miniz slz qpl zopfli ect zultra wuffs 7z zlibrs rust sirocco zenflate lastpng go apple applezlib shapes"
+ALL="zmash zlib libdeflate libdeflateprs isal zlibng cloudflare chromium dougallj aocl miniz slz qpl zopfli ect zultra wuffs 7z zlibrs rust sirocco zenflate lastpng zlibturbo zflate ferroflate go apple applezlib shapes"
 [ $# -gt 0 ] && ALL="$*"
 for n in $ALL; do
 	{ if b_$n >"$B/$n.out" 2>&1; then echo "ok   $TAG $n"; else echo "FAIL $TAG $n: $(grep -h -m1 -i -E 'error|not found|undefined' "$B/$n.out" "$B/$n.log" "$B/isal.log" 2>/dev/null | head -1 | cut -c1-200)"; fi; } &

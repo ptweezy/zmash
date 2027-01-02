@@ -54,6 +54,9 @@ rust           crc-fast       https://github.com/awesomized/crc-fast-rust       
 sirocco        sirocco        https://github.com/srijs/sirocco                   fdee909c99701f6bcae5e671b6fd839214855bbb
 zenflate       zenflate       https://github.com/imazen/zenflate                 4349e93ced97a18b0daf6744614d1847e39671b1
 lastpng        lastpng        https://github.com/homm/lastpng                    ada8ab9702bda7f7b15ca19a58b811b0a3e41ded
+zlibturbo      zlib-turbo     https://github.com/icodywu/zlib-turbo              ebfc019d935e8d5e842085b45800e154fad83cae
+zflate         zflate         https://github.com/DylanCosto/zflate               43d8bd73485a22eb8901116ffb15e52df7b633cf
+ferroflate     ferroflate     https://github.com/wolfiesch/ferroflate            f0461d66bbd2737eca6f6261b9a5874846ee8cde
 '
 all=
 if [ "$names" = all ]; then

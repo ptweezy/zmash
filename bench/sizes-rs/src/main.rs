@@ -85,6 +85,30 @@ mod library {
         Vec::new() // it only compresses
     }
 }
+#[cfg(feature = "zflate")]
+mod library {
+    use zflate::{zlib_compress_bound, CompressionLevel, Compressor, Decompressor};
+    pub fn pack(data: &[u8], level: usize) -> Vec<u8> {
+        let mut out = vec![0; zlib_compress_bound(data.len())];
+        let size = Compressor::new(CompressionLevel::new(level as u8).unwrap()).zlib_compress(data, &mut out).unwrap();
+        out.truncate(size);
+        out
+    }
+    pub fn unpack(data: &[u8], size: usize) -> Vec<u8> {
+        let mut out = vec![0; size];
+        Decompressor::new().zlib_decompress(data, &mut out).unwrap();
+        out
+    }
+}
+#[cfg(feature = "ferroflate")]
+mod library {
+    pub fn pack(data: &[u8], level: usize) -> Vec<u8> {
+        ferroflate::zlib(data, level as u8)
+    }
+    pub fn unpack(data: &[u8], size: usize) -> Vec<u8> {
+        ferroflate::unzlib(data, size).unwrap()
+    }
+}
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();

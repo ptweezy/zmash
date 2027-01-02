@@ -16,8 +16,8 @@ Then the same for Rust ("rust" as the settings): a program with one of the Rust 
 """
 import os, re, shutil, subprocess, sys, zlib
 
-LIBRARIES = "zmash libdeflate zlib zlibng isal cloudflare chromium zlibrs miniz slz wuffs zopfli 7z"
-CRATES = "zmash miniz_oxide zlib-rs fdeflate zune-inflate sirocco zenflate lastpng-deflate"
+LIBRARIES = "zmash libdeflate zlib zlibturbo zlibng isal cloudflare chromium zlibrs miniz slz wuffs zopfli 7z"
+CRATES = "zmash miniz_oxide zlib-rs fdeflate zune-inflate sirocco zenflate lastpng-deflate zflate ferroflate"
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAC = os.uname().sysname == "Darwin"
 

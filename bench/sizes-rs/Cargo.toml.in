@@ -15,4 +15,6 @@ zune-inflate = { path = "@SRC@/zune-image/crates/zune-inflate", optional = true 
 sirocco = { path = "@SRC@/sirocco", optional = true }
 zenflate = { path = "@SRC@/zenflate", optional = true }
 lastpng-deflate = { path = "@SRC@/lastpng/deflate", optional = true }
+zflate = { path = "@SRC@/zflate", optional = true }
+ferroflate = { path = "@SRC@/ferroflate", optional = true }
 [workspace]

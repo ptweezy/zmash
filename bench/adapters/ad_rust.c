@@ -1,4 +1,4 @@
-/* miniz_oxide, fdeflate, zune-inflate, sirocco, zenflate, lastpng-deflate and the checksum crates; one per build. */
+/* miniz_oxide, fdeflate, zune-inflate, sirocco, zenflate, lastpng-deflate, zflate, ferroflate and the checksum crates; one per build. */
 #include "../library.h"
 #if defined(RS_MINIZ)
 void *mzo_c_new(int, int); void mzo_c_free(void *); size_t mzo_c_run(void *, const uint8_t *, size_t, uint8_t *, size_t);
@@ -58,6 +58,23 @@ static size_t c_run(void *p, const uint8_t *i, size_t n, uint8_t *o, size_t cap)
 static size_t cs_run(void *p, const uint8_t *i, size_t n, size_t ic, uint8_t *o, size_t cap, size_t oc) { bx *b = p; return lp_cs_run(b->level, b->fmt, i, n, ic, o, cap, oc); }
 static const int lv[] = { 1, 2, 3, 4, 5, 6 };
 static const library R = { "lastpng-deflate", VER, lv, 6, 1u << R_RAW | 1u << R_ZLIB | 1u << R_NO_MESSAGES, c_new, c_run, free, 0, 0, 0, cs_run, 0, 0, 0, lp_c_run, 0 };
+#elif defined(RS_ZFLATE)
+void *zf_c_new(int, int); void zf_c_free(void *); size_t zf_c_run(void *, const uint8_t *, size_t, uint8_t *, size_t);
+void *zf_d_new(int); void zf_d_free(void *); size_t zf_d_run(void *, const uint8_t *, size_t, uint8_t *, size_t);
+size_t zf_c_once(int, int, const uint8_t *, size_t, uint8_t *, size_t); size_t zf_d_once(int, const uint8_t *, size_t, uint8_t *, size_t);
+uint32_t zf_crc32(uint32_t, const uint8_t *, size_t); uint32_t zf_adler32(uint32_t, const uint8_t *, size_t);
+static void *c_new(int l, int f, size_t h) { (void)h; return l >= 0 && l <= 12 ? zf_c_new(l, f) : NULL; }
+static const int lv[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+static const library R = { "zflate", VER, lv, 12, R_ALLFMT, c_new, zf_c_run, zf_c_free, zf_d_new, zf_d_run, zf_d_free, 0, 0, zf_crc32, zf_adler32, zf_c_once, zf_d_once };
+#elif defined(RS_FERROFLATE)
+void *fe_c_new(int, int); void fe_c_free(void *); size_t fe_c_run(void *, const uint8_t *, size_t, uint8_t *, size_t);
+size_t fe_cs_run(void *, const uint8_t *, size_t, size_t, uint8_t *, size_t, size_t);
+void *fe_d_new(int); void fe_d_free(void *); size_t fe_d_run(void *, const uint8_t *, size_t, uint8_t *, size_t);
+size_t fe_ds_run(void *, const uint8_t *, size_t, size_t, uint8_t *, size_t, size_t);
+size_t fe_c_once(int, int, const uint8_t *, size_t, uint8_t *, size_t); size_t fe_d_once(int, const uint8_t *, size_t, uint8_t *, size_t);
+static void *c_new(int l, int f, size_t h) { (void)h; return l >= 0 && l <= 10 ? fe_c_new(l, f) : NULL; }
+static const int lv[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+static const library R = { "ferroflate", VER, lv, 10, R_ALLFMT, c_new, fe_c_run, fe_c_free, fe_d_new, fe_d_run, fe_d_free, fe_cs_run, fe_ds_run, 0, 0, fe_c_once, fe_d_once };
 #elif defined(RS_CRC32FAST)
 uint32_t rs_crc32fast(uint32_t, const uint8_t *, size_t); uint32_t rs_simdadler(uint32_t, const uint8_t *, size_t);
 static const library R = { "crc32fast+simd-adler32", VER, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, rs_crc32fast, rs_simdadler };

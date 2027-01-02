@@ -98,6 +98,8 @@ CRATES = {  # whose unsafe code is counted: where its sources are, and what it d
     "sirocco": ("sirocco", "decoder, encoder"),
     "zenflate": ("zenflate", "decoder, encoder, checksums"),
     "lastpng-deflate": ("lastpng/deflate", "encoder"),
+    "zflate": ("zflate", "decoder, encoder, checksums"),
+    "ferroflate": ("ferroflate", "decoder, encoder"),
     "crc32fast": ("crc32fast", "CRC-32"),
     "simd-adler32": ("simd-adler32", "Adler-32"),
 }

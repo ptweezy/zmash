@@ -54,7 +54,8 @@ FILES = {  # of the libraries whose file has another name
 
 MAIN = ["libdeflate", "isa-l", "zlib"]  # the most similar ones: they take part in everything that they can do
 IN_MEMORY = [  # whose memory is measured
-    *MAIN, "zlib-ng", "zlib-rs", "miniz", "miniz_oxide", "sirocco", "zenflate", "lastpng-deflate", "libslz", "wuffs", "7zip", "zopfli", "ect",
+    *MAIN, "zlib-ng", "zlib-rs", "zlib-turbo", "miniz", "miniz_oxide", "sirocco", "zenflate", "lastpng-deflate", "zflate", "ferroflate",
+    "libslz", "wuffs", "7zip", "zopfli", "ect",
 ]  # fmt: skip
 SMALL = [64, 256, 1024, 4096, 16384, 65536]
 KINDS = "[gn]1"  # g1 is what corpus.py makes, and n1 can have more files of your own
@@ -165,7 +166,7 @@ def libraries(machine, name, test, baseline):
     if name in UNTIMED:
         return {lib: [] for lib in IN_MEMORY if name == "memory"}
     if name == "c-stored":
-        return {lib: [0] for lib in ("zlib", "zlib-ng", "zlib-rs", "libdeflate", "sirocco", "zenflate")}
+        return {lib: [0] for lib in ("zlib", "zlib-ng", "zlib-rs", "zlib-turbo", "libdeflate", "sirocco", "zenflate", "zflate", "ferroflate")}
     d = read(f"{baseline}/{LIKE.get(machine, machine)}/{test.like or name}.tsv")
     if test.plain:
         d = {k: v for k, v in d.items() if k[0] not in NOT_PLAIN}
