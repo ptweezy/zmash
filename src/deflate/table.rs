@@ -114,10 +114,14 @@ pub(crate) fn write_entries(table: &mut Entries, reversed: &Reversed, code: &Cod
         }
         start = end;
     }
-    for (i, &extra) in (extra..start as usize).zip(EXTRA.get(extra - LENGTHS..).unwrap_or_default()) {
+    let mut i = extra;
+    while i < start as usize
+        && let Some(&extra) = EXTRA.get(i - LENGTHS)
+    {
         no_unrolling();
         let entry = &mut table[i % ROOM];
         *entry = *entry >> (extra & 63) & !63 | entry.wrapping_add(extra as u64) & 63;
+        i += 1;
     }
     start as usize
 }
