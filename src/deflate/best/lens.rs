@@ -187,9 +187,11 @@ impl Lens {
         let i = i % 2;
         // The code space of literals and lengths costs more than a run can save.
         let far = prices[0];
-        for k in 0..19 {
+        let mut k = 0;
+        while k < 19 {
             no_unrolling();
             space[k] = prices[i] >> k;
+            k = hidden(k + 1);
         }
         let [zero, again, zeros] = [head[0] - MORE, head[16] - MORE, head[17] - MORE];
         let repeat = again;
