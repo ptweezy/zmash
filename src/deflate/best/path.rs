@@ -80,7 +80,7 @@ simd! {
         let Work { ends, least, .. } = work;
         let longest = if hope { 0 } else { *longest as usize };
         let any_long = longest > 0;
-        let [none, ones, one, low, most] = [0, 255, 1, 15, MOST].map(|x| cpu.all(x));
+        let ([none, ones], [one, low, most]) = ([0, 255].map(|x| cpu.all(x)), [1, 15, MOST].map(|x| cpu.known(x)));
         // Each round is for one vector, and all views of rows end with it.
         let parts = LANES / S::N;
         let load = |row: &Row| cpu.row(row, parts - 1);
