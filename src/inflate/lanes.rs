@@ -67,8 +67,8 @@ const ROUND_MIN: u64 = 8 << 10;
 /// From so many bits on, a block is worth the larger tables, with two symbols in many entries. On ARM CPUs without lanes and on 32-bit
 /// CPUs without SIMD, it has to be twice as long.
 const LARGE_MIN: u64 = 12 << 10;
-/// If the input comes in pieces, the one where a block starts has to have so many bits for the table of joint.rs.
-const PIECE_LEAST: u64 = 512;
+/// If the input comes in pieces, the one where a block starts has to have so many bits for the table of joint.rs, with what was left of the last one.
+const PIECE_LEAST: u64 = 1 << 10;
 /// A block with less steps isn't worth it, either.
 const USEFUL_MIN: u32 = 500;
 /// So many steps in vain are all right.
@@ -570,7 +570,7 @@ impl Parallel {
                 let is_long = size >= BLOCK_MIN;
                 let large_min = LARGE_MIN << (PLAIN_32 || ARM_SERVER && Loop::cpu().is_none()) as u32;
                 // Near the end of each piece of the input, the table of joint.rs is of no use. If this one is tiny, the next ones probably are, too.
-                let can_join = joint::WORKS && left >= PIECE_LEAST && out.data.len() >= joint::START && no_lanes();
+                let can_join = joint::WORKS && s.end >= PIECE_LEAST && out.data.len() >= joint::START && no_lanes();
                 // What is left of the input can be too little for that table. Then the block gets the other large one.
                 let is_short = joint::HAS_LEAST && is_rest && !s.more && size < joint::LEAST;
                 let more = if size >= large_min { Reused::find(large) } else { None };
@@ -1311,14 +1311,14 @@ mod tests {
         let [matches, literals] = &codes;
         let data = alloc::vec![0; 1 << 16];
         let mut memory = Memory::new();
-        // `last` is how many bits the block in front of this one had.
-        let mut table = |litlen: &Vec<u8>, bits: u64, rest: Rest, room: usize, last: u64| {
+        // `last` is how many bits the block in front of this one had, and `start` is where this one begins in the input.
+        let mut table_from = |start: u64, litlen: &Vec<u8>, bits: u64, rest: Rest, room: usize, last: u64| {
             memory.set(litlen.clone(), alloc::vec![5; 30]);
             let Memory(small, large) = &mut memory;
             let mut bytes = alloc::vec![0; room];
             let mut p = Parallel { end_bits: 11, size: last, symbol_bits: 8 << 10, ..Parallel::new() };
-            let input = &data[..bits as usize / 8 + PAD];
-            let (mut s, mut out) = (Input::new(input, 0, rest), Output::new(&mut bytes, 0, room));
+            let input = &data[..(start + bits) as usize / 8 + PAD];
+            let (mut s, mut out) = (Input::new(input, start, rest), Output::new(&mut bytes, 0, room));
             let result = p.block((&mut None, &mut None), small, large, true, false, &mut s, &mut out);
             // All of the input are literals with 4 bits.
             assert_eq!((result, out.at), (Err(DecompressError::Truncated), bits as usize / 4));
@@ -1328,6 +1328,7 @@ mod tests {
                 false => "joint",
             }
         };
+        let mut table = |litlen: &Vec<u8>, bits, rest, room, last| table_from(0, litlen, bits, rest, room, last);
         const START: usize = joint::START;
         let least = joint::LEAST.max(LARGE_MIN << ARM_SERVER as u32);
         limit_cpu_features(0);
@@ -1344,6 +1345,8 @@ mod tests {
                 assert_eq!(table(matches, least - 8, Rest::Unknown, START, 1 << 16), "joint");
                 assert_eq!(table(matches, 1 << 16, Rest::Short, START, least - (2 << 10)), "joint");
             }
+            // It doesn't matter how little is left of a longer piece.
+            assert_eq!(table_from(PIECE_LEAST - 8, matches, 8, Rest::Unknown, START, 1 << 16), "joint");
         }
         limit_cpu_features(!0);
     }
