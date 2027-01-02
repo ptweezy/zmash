@@ -1,71 +1,73 @@
 # Which libraries and levels others.py times in each test, by the kind of CPU. `others.py --choose` writes this.
-x86_64 d-64 isa-l libdeflate libdeflate+PRs libslz zlib zlib-ng
-x86_64 d-256 isa-l libdeflate libdeflate+PRs zlib zlib-ng
-x86_64 d-1024 isa-l libdeflate libdeflate+PRs qpl-sw zlib
-x86_64 d-4096 isa-l libdeflate libdeflate+PRs zlib zlib-ng
-x86_64 d-16384 isa-l libdeflate libdeflate+PRs zlib
-x86_64 d-65536 isa-l libdeflate libdeflate+PRs zlib
-x86_64 d-whole aocl isa-l libdeflate libdeflate+PRs zlib
-x86_64 d-kinds dougallj isa-l libdeflate libdeflate+PRs wuffs zlib zlib-ng
-x86_64 d-full isa-l libdeflate libdeflate+PRs zlib
-x86_64 d-one-block isa-l libdeflate libdeflate+PRs zlib
-x86_64 d-made aocl isa-l libdeflate libdeflate+PRs zlib
-x86_64 d-zlib isa-l libdeflate libdeflate+PRs qpl-sw zlib
-x86_64 d-gzip isa-l libdeflate libdeflate+PRs qpl-sw zlib
-x86_64 d-new 7zip aocl chromium cloudflare dougallj isa-l klauspost libdeflate libdeflate+PRs libslz miniz miniz_oxide qpl-sw wuffs zlib zlib-ng zlib-rs zune-inflate
-x86_64 ds-64k dougallj isa-l zlib zlib-ng
-x86_64 ds-4k dougallj isa-l zlib zlib-ng
-x86_64 k chromium cloudflare crc32fast+simd-adler32 isa-l libdeflate zlib zlib-ng
-x86_64 c-64 isa-l=0,2,3 libdeflate=1,3,4,5,7,8,11,12 libdeflate+PRs=1,2,3,4,5,7,8,9,10,11,12 libslz=1,2,3,4 zlib=3,9 zlib-ng=1 zlib-small=6
-x86_64 c-256 fdeflate=1 isa-l=0,2 klauspost=1,2,3,4,5,6,7,8 libdeflate=1,3,4,6,7,9,10,11,12 libdeflate+PRs=1,2,3,4,6,7,9,10,11,12 libslz=1,2,3,4 miniz=6,9 zlib=3,6,9 zlib-ng=2,4,6,8,9 zlib-small=6
-x86_64 c-1024 isa-l=0,2,3 klauspost=1,2,3,4,5 libdeflate=1,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12 libslz=1,2,3,4 miniz=9 miniz_oxide=6,9 zlib=1,3,6,9 zlib-ng=2,3,4,5,6,8,9 zlib-rs=9
-x86_64 c-4096 isa-l=0,2,3 klauspost=1,2,4,5,6,7,9,10 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12 libslz=1,2,3,4 miniz_oxide=1,6,9 zlib=1,3,6,9 zlib-ng=2,3,4,5,6,7,8,9 zlib-rs=9 zlib-small=6
-x86_64 c-16384 aocl=9 cloudflare=8 isa-l=0,1,2,3 klauspost=1,2,3,4,5,6,7,8,9,10 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12 libslz=1,2,3,4 miniz_oxide=1,9 qpl-sw=1 zlib=1,3,6,9 zlib-ng=1,2,3,4,5,6,7,8,9 zlib-rs=5,8
-x86_64 c-65536 aocl=6,9 cloudflare=8 fdeflate=1,4,5 isa-l=0,1,2,3 klauspost=1,2,3,4,5,6,7,8,9,10 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12 libslz=1,2,3,4 miniz_oxide=1 qpl-sw=1 zlib=1,3,6,9 zlib-ng=1,2,3,4,5,6,7,8,9 zlib-rs=5,6,8,9
-x86_64 c-whole aocl=6 chromium=2,3 fdeflate=1,3 isa-l=0,1,2,3 klauspost=1,2,3,4,5,6,7,8,9,10 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12 libslz=1,2,3,4 qpl-sw=1 zlib=1,3,6,9 zlib-ng=1,2,3,4,5,6,7,8,9 zlib-rs=5,6,9
-x86_64 c-kinds chromium=6 cloudflare=6 fdeflate=1,4 isa-l=0,1,2,3 klauspost=1,5 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12 libslz=1,2,3,4 miniz=1 qpl-sw=1,3 zlib=1,6 zlib-ng=3,9
-x86_64 c-full isa-l=1,2,3 libdeflate=1,2,6 libdeflate+PRs=1,2,6 libslz=1,2,3,4 zlib=1 zlib-ng=2,6
-x86_64 c-max 7zip=3,5,7,10 ect=2,3,5,9 isa-l=3 libdeflate=9,10,11,12 libdeflate+PRs=9,10,11,12 zlib=9 zlib-ng=9 zopfli=5,15 zultra=1
-x86_64 c-max-kinds 7zip=3,5,7,10 ect=2,3,5,9 isa-l=3 libdeflate=9,10,11,12 libdeflate+PRs=9,10,11,12 zlib=9 zlib-ng=9 zopfli=5,15 zultra=1
-x86_64 c-max-1024 7zip=3,5,7,10 ect=2,3,5,9 isa-l=3 libdeflate=9,10,11,12 libdeflate+PRs=9,10,11,12 zlib=9 zlib-ng=9 zopfli=5,15 zultra=1
-x86_64 c-new isa-l=0,2,3 klauspost=1,2,3,4,5 libdeflate=1,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12 libslz=1,2,3,4 miniz=9 miniz_oxide=6,9 zlib=1,3,6,9 zlib-ng=2,3,4,5,6,8,9 zlib-rs=9
-x86_64 cs-64k aocl=6,9 chromium=3,5,9 cloudflare=5,6,9 dougallj=9 isa-l=1,2,3 libslz=1,2,3,4 miniz_oxide=3 zlib=1,3,6,9 zlib-ng=1,2,3,4,5,6,7,8,9 zlib-rs=3,5,6,9 zlib-small=1
-x86_64 c-stored libdeflate=0 zlib=0 zlib-ng=0 zlib-rs=0
-x86_64 d-plain 7zip aocl chromium isa-l libdeflate libdeflate+PRs libslz miniz miniz_oxide qpl-sw wuffs zlib zlib-ng zlib-rs zune-inflate
-x86_64 c-plain aocl=6,9 fdeflate=1,4,5,6 isa-l=0,1,2,3 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12 libslz=1,2,3,4 miniz_oxide=1 qpl-sw=1 zlib=1,3,6,9 zlib-ng=1,2,3,4,5,6,7,8,9 zlib-rs=5,6,7,8,9
-x86_64 kplain aocl chromium crc-fast crc32fast+simd-adler32 isa-l libdeflate libslz miniz wuffs zlib zlib-ng zlib-rs
-aarch64 d-64 isa-l libdeflate libdeflate+PRs zlib zlib-ng
-aarch64 d-256 isa-l libdeflate libdeflate+PRs zlib zlib-ng
-aarch64 d-1024 isa-l libdeflate libdeflate+PRs zlib zlib-ng
-aarch64 d-4096 isa-l libdeflate libdeflate+PRs zlib zlib-ng
-aarch64 d-16384 isa-l libdeflate libdeflate+PRs zlib zlib-ng
-aarch64 d-65536 isa-l libdeflate libdeflate+PRs zlib zlib-ng
-aarch64 d-whole isa-l libdeflate libdeflate+PRs zlib zlib-ng
-aarch64 d-kinds isa-l libdeflate libdeflate+PRs zlib zlib-ng zlib-rs
+x86_64 d-64 ferroflate isa-l libdeflate sirocco zlib zlib-ng
+x86_64 d-256 ferroflate isa-l libdeflate sirocco zlib
+x86_64 d-1024 ferroflate isa-l libdeflate sirocco zlib
+x86_64 d-4096 ferroflate isa-l libdeflate libdeflate+PRs sirocco zflate zlib
+x86_64 d-16384 isa-l libdeflate libdeflate+PRs sirocco zflate zlib zlib-ng
+x86_64 d-65536 ferroflate isa-l libdeflate sirocco zflate zlib zlib-ng
+x86_64 d-whole ferroflate isa-l libdeflate libdeflate+PRs sirocco zflate zlib
+x86_64 d-kinds ferroflate isa-l libdeflate sirocco wuffs zlib zlib-ng
+x86_64 d-full isa-l libdeflate libdeflate+PRs zlib zlib-ng
+x86_64 d-one-block isa-l libdeflate libdeflate+PRs zlib zlib-ng
+x86_64 d-made ferroflate isa-l libdeflate libdeflate+PRs sirocco zflate zlib
+x86_64 d-zlib ferroflate isa-l libdeflate sirocco zlib
+x86_64 d-gzip ferroflate isa-l libdeflate sirocco zlib
+x86_64 d-new 7zip aocl chromium cloudflare dougallj ferroflate isa-l klauspost libdeflate libdeflate+PRs libslz miniz miniz_oxide qpl-sw sirocco wuffs zenflate zflate zlib zlib-ng zlib-rs zlib-turbo zune-inflate
+x86_64 ds-64k ferroflate isa-l sirocco zlib zlib-ng
+x86_64 ds-4k ferroflate isa-l sirocco zlib zlib-ng
+x86_64 k cloudflare crc32fast+simd-adler32 isa-l libdeflate zenflate zflate zlib zlib-ng zlib-turbo
+x86_64 c-64 ferroflate=4,6,9 isa-l=0,2,3 lastpng-deflate=6 libdeflate=1,2,4,5,6,7,11,12 libdeflate+PRs=1,2,3,4,5,8,10,11,12 libslz=1 sirocco=1,2,3,6,8 zenflate=23,26,30 zlib=1,3,6,9
+x86_64 c-256 fdeflate=1 ferroflate=1,8,10 isa-l=0,2 klauspost=1,3,4,6 lastpng-deflate=2,3,4,5,6 libdeflate=1,2,3,4,5,6,7,9,10,11,12 libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12 libslz=1,4 sirocco=2,3,9 zenflate=23,26,30 zflate=1,3,5,6,9 zlib=1,3,6,9 zlib-ng=8
+x86_64 c-1024 ferroflate=1,3,10 isa-l=0,2,3 klauspost=1,3,4 lastpng-deflate=5,6 libdeflate=1,2,3,4,5,6,7,8,10,11,12 libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12 libslz=1,2,3,4 miniz_oxide=6,9 sirocco=1,2,3,4,5,7,9 zenflate=23,26,30 zflate=1,5,6,9 zlib=1,3,6,9 zlib-ng=8,9 zlib-rs=9 zlib-turbo=6,9
+x86_64 c-4096 ferroflate=1,2,3,4,5,6,7,8,9,10 isa-l=0,1,2,3 klauspost=1,4,10 lastpng-deflate=5,6 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12 libslz=1,3 miniz_oxide=1,6,9 sirocco=1,2,3,5,9 zenflate=23,26,30 zflate=1,3,5,6,9 zlib=1,3,6,9 zlib-ng=4,5,6,7,8,9
+x86_64 c-16384 ferroflate=1,2,3,4,5,6,7,8,9,10 isa-l=0,1,2,3 klauspost=1,3,4,5,10 lastpng-deflate=1,2,4,5,6 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,2,5,6,7,8,9,10,11,12 libslz=1,2,3 miniz_oxide=1 sirocco=1,2,3,5 zenflate=18,23,26,30 zflate=1,3,5,6,9 zlib=1,3,6,9 zlib-ng=1,3,4,5,6,7,8,9
+x86_64 c-65536 fdeflate=1 ferroflate=1,2,3,4,5,6,7,8,9,10 isa-l=0,1,2,3 klauspost=1,3,4,5,8,10 lastpng-deflate=1,2,5,6 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,5,6,7,9,10,11,12 libslz=1,2 miniz_oxide=1 sirocco=1,2,3,6,7,8,9 zenflate=18,23,26,30 zflate=3,5 zlib=1,3,6,9 zlib-ng=3,4,5,6,7,9 zlib-rs=9 zlib-turbo=3,9
+x86_64 c-whole chromium=3 fdeflate=1 ferroflate=1,2,3,4,5,6,7,8,9,10 isa-l=0,1,2,3 klauspost=4,8,9,10 lastpng-deflate=1,5,6 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,5,6,7,10,11,12 libslz=1,4 sirocco=1,2,3 zenflate=23,26,30 zflate=3,5 zlib=1,3,6,9 zlib-ng=3,4,5,6,7,8,9 zlib-rs=9 zlib-turbo=3,9
+x86_64 c-kinds fdeflate=1 ferroflate=1,4,7,9,10 isa-l=0,1,2,3 klauspost=1,5 lastpng-deflate=1,2,3,6 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,4,5,6,9,10,11,12 libslz=1,2,4 qpl-sw=1,3 sirocco=1,3 zenflate=1,15,22 zflate=1,3 zlib=1,6 zlib-ng=3
+x86_64 c-full isa-l=0,1,2,3 libdeflate=1,2,6 libdeflate+PRs=1 libslz=1,2,3,4 zlib=1 zlib-ng=2,6
+x86_64 c-max 7zip=1,3,5,7 ect=3,5,9 ferroflate=10 isa-l=3 lastpng-deflate=5,6 libdeflate=9,10,11,12 zenflate=23,26,30 zflate=10 zlib=9 zlib-ng=9 zlib-turbo=10,11,12 zultra=1
+x86_64 c-max-kinds 7zip=1,3,5,7 ect=3,5,9 ferroflate=10 isa-l=3 lastpng-deflate=5,6 libdeflate=9,10,11,12 zenflate=23,26,30 zflate=10 zlib=9 zlib-ng=9 zlib-turbo=10,11,12 zultra=1
+x86_64 c-max-1024 7zip=1,3,5,7 ect=3,5,9 ferroflate=10 isa-l=3 lastpng-deflate=5,6 libdeflate=9,10,11,12 zenflate=23,26,30 zflate=10 zlib=9 zlib-ng=9 zlib-turbo=10,11,12 zultra=1
+x86_64 c-new ferroflate=1,3,10 isa-l=0,2,3 klauspost=1,2,3,4,5,6,7,8,9,10 lastpng-deflate=1,2,3,4,5,6 libdeflate=1,2,3,4,5,6,7,8,10,11,12 libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12 libslz=1,2,3,4 miniz_oxide=1,3,6,9 sirocco=1,2,3,4,5,6,7,8,9 zenflate=1,4,9,10,11,13,15,18,22,23,26,30 zflate=1,3,5,6,9 zlib=1,3,6,9 zlib-ng=1,2,3,4,5,6,7,8,9 zlib-rs=1,2,3,4,5,6,7,8,9 zlib-turbo=1,3,4,6,9
+x86_64 cs-64k chromium=3 ferroflate=1,2,3,4,5,6,7,8,9,10 isa-l=0,1,2,3 lastpng-deflate=1,2,5,6 libslz=1,2,3,4 sirocco=1,2,3,5,6 zlib=1,3,6,9 zlib-ng=1,3,4,5,6,7,8,9 zlib-rs=9 zlib-turbo=3,9
+x86_64 cs-1k chromium=3 ferroflate=1,2,3,4,5,6,7,8,9,10 isa-l=0,1,2,3 libslz=1,2,3,4 sirocco=1,2,3,5,6 zlib=1,3,6,9 zlib-ng=1,3,4,5,6,7,8,9 zlib-rs=9 zlib-turbo=3,9
+x86_64 c-stored ferroflate=0 libdeflate=0 sirocco=0 zenflate=0 zflate=0 zlib=0 zlib-ng=0 zlib-rs=0 zlib-turbo=0
+x86_64 d-plain 7zip aocl ferroflate isa-l libdeflate libdeflate+PRs libslz miniz miniz_oxide qpl-sw sirocco wuffs zenflate zflate zlib zlib-ng zlib-rs zlib-turbo zune-inflate
+x86_64 c-plain fdeflate=1 ferroflate=1,2,3,4,5,6,7,8,9,10 isa-l=0,1,2,3 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,5,6,7,9,10,11,12 libslz=1,2,4 miniz_oxide=1 sirocco=1,2,3,6,7,8,9 zenflate=18,23,26,30 zflate=3,5,9 zlib=1,3,6,9 zlib-ng=3,4,5,6,7,9 zlib-rs=9 zlib-turbo=3,9
+x86_64 kplain aocl crc-fast crc32fast+simd-adler32 isa-l libdeflate libslz miniz wuffs zenflate zflate zlib zlib-ng zlib-rs zlib-turbo
+aarch64 d-64 ferroflate isa-l libdeflate sirocco zlib zlib-ng
+aarch64 d-256 ferroflate isa-l libdeflate sirocco zlib zlib-ng
+aarch64 d-1024 ferroflate isa-l libdeflate sirocco zlib zlib-ng
+aarch64 d-4096 ferroflate isa-l libdeflate libdeflate+PRs sirocco zlib
+aarch64 d-16384 ferroflate isa-l libdeflate sirocco zflate zlib zlib-ng
+aarch64 d-65536 ferroflate isa-l libdeflate sirocco zflate zlib zlib-ng
+aarch64 d-whole ferroflate isa-l libdeflate libdeflate+PRs sirocco zlib
+aarch64 d-kinds ferroflate isa-l libdeflate libdeflate+PRs sirocco zflate zlib
 aarch64 d-full isa-l libdeflate libdeflate+PRs zlib zlib-ng
 aarch64 d-one-block isa-l libdeflate libdeflate+PRs zlib zlib-ng
-aarch64 d-made isa-l libdeflate libdeflate+PRs zlib zlib-ng
-aarch64 d-zlib isa-l libdeflate libdeflate+PRs zlib zlib-ng
-aarch64 d-gzip isa-l libdeflate libdeflate+PRs zlib zlib-ng
-aarch64 d-new 7zip apple apple-zlib chromium cloudflare dougallj isa-l libdeflate libdeflate+PRs libslz miniz miniz_oxide wuffs zlib zlib-ng zlib-rs zune-inflate
-aarch64 ds-64k apple-zlib dougallj isa-l zlib zlib-ng
-aarch64 ds-4k apple-zlib dougallj isa-l zlib zlib-ng
-aarch64 k crc-fast crc32fast+simd-adler32 dougallj isa-l libdeflate libslz miniz wuffs zlib zlib-ng
-aarch64 c-64 isa-l=0,2,3 libdeflate=1,3,4,6,11,12 libdeflate+PRs=1,3,4,6,9,11,12 libslz=1,2,3,4 zlib=3,9 zlib-ng=1 zlib-small=6
-aarch64 c-256 fdeflate=1 isa-l=0,2 libdeflate=1,4,7,8,10,11,12 libdeflate+PRs=1,4,7,8,10,11,12 libslz=1,2,3,4 miniz=9 zlib=3,9 zlib-ng=3,8,9 zlib-small=6
-aarch64 c-1024 isa-l=0,2 libdeflate=1,4,7,8,9,10,11,12 libdeflate+PRs=1,4,5,7,8,9,10,11,12 libslz=1,2,3,4 miniz_oxide=9 zlib=3,9 zlib-ng=2,3,4,5,6,8,9 zlib-rs=9
-aarch64 c-4096 isa-l=0,2 libdeflate=1,4,5,6,7,9,10,11,12 libdeflate+PRs=1,4,5,6,7,9,10,11,12 libslz=1,2,3,4 miniz_oxide=1,6,9 zlib=1,3,6,9 zlib-ng=2,3,4,5,6,7,8,9 zlib-rs=9 zlib-small=6
-aarch64 c-16384 apple=5 apple-zlib=8,9 cloudflare=5 fdeflate=4,5 isa-l=0,1,2,3 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12 libslz=1,2,3,4 miniz_oxide=1,9 zlib=1,3,6,9 zlib-ng=1,2,3,4,5,6,7,8,9 zlib-rs=5,8
-aarch64 c-65536 cloudflare=6 fdeflate=1,4,5 isa-l=0,1,2,3 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12 libslz=1,2,3,4 miniz_oxide=1 zlib=1,3,6,9 zlib-ng=1,2,3,4,5,6,7,8,9 zlib-rs=5,8,9
-aarch64 c-whole apple-zlib=2 chromium=3 fdeflate=1,6,7 isa-l=0,1,2,3 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12 libslz=1,2,3,4 miniz_oxide=1 zlib=1,3,6,9 zlib-ng=1,2,3,4,5,6,7,8,9 zlib-rs=6,9
-aarch64 c-kinds cloudflare=6 fdeflate=1 isa-l=0,1,2,3 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12 libslz=1,2,3,4 zlib=1,6 zlib-ng=1,3,9
-aarch64 c-full isa-l=0,1,2,3 libdeflate=1,2,6 libdeflate+PRs=1,2,6 libslz=1,2,3,4 zlib=1 zlib-ng=2,6
-aarch64 c-max 7zip=3,5,7,10 ect=3,5,9 isa-l=3 libdeflate=9,10,11,12 libdeflate+PRs=9,10,11,12 zlib=9 zlib-ng=9 zopfli=5,15 zultra=1
-aarch64 c-max-kinds 7zip=3,5,7,10 ect=3,5,9 isa-l=3 libdeflate=9,10,11,12 libdeflate+PRs=9,10,11,12 zlib=9 zlib-ng=9 zopfli=5,15 zultra=1
-aarch64 c-max-1024 7zip=3,5,7,10 ect=3,5,9 isa-l=3 libdeflate=9,10,11,12 libdeflate+PRs=9,10,11,12 zlib=9 zlib-ng=9 zopfli=5,15 zultra=1
-aarch64 c-new isa-l=0,2 libdeflate=1,4,7,8,9,10,11,12 libdeflate+PRs=1,4,5,7,8,9,10,11,12 libslz=1,2,3,4 miniz_oxide=9 zlib=3,9 zlib-ng=2,3,4,5,6,8,9 zlib-rs=9
-aarch64 cs-64k apple-zlib=2,5 chromium=3,9 cloudflare=5,6,9 isa-l=0,1,2,3 libslz=1,2,3,4 miniz_oxide=1,3 zlib=1,3,6,9 zlib-ng=1,2,3,4,5,6,7,8,9 zlib-rs=5,6,9
-aarch64 c-stored libdeflate=0 zlib=0 zlib-ng=0 zlib-rs=0
-aarch64 d-plain 7zip apple apple-zlib chromium isa-l libdeflate libdeflate+PRs libslz miniz miniz_oxide wuffs zlib zlib-ng zlib-rs zune-inflate
-aarch64 c-plain fdeflate=1,4,5 isa-l=0,1,2,3 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12 libslz=1,2,3,4 miniz_oxide=1 zlib=1,3,6,9 zlib-ng=1,2,3,4,5,6,7,8,9 zlib-rs=5,7,8,9
-aarch64 kplain apple-zlib chromium crc-fast crc32fast+simd-adler32 isa-l libdeflate libslz miniz wuffs zlib zlib-ng zlib-rs
+aarch64 d-made ferroflate isa-l libdeflate libdeflate+PRs sirocco zlib
+aarch64 d-zlib ferroflate isa-l libdeflate sirocco zlib zlib-ng
+aarch64 d-gzip ferroflate isa-l libdeflate sirocco zlib zlib-ng
+aarch64 d-new 7zip apple apple-zlib chromium cloudflare dougallj ferroflate isa-l libdeflate libdeflate+PRs libslz miniz miniz_oxide sirocco wuffs zenflate zflate zlib zlib-ng zlib-rs zlib-turbo zune-inflate
+aarch64 ds-64k ferroflate isa-l sirocco zlib zlib-ng
+aarch64 ds-4k ferroflate isa-l sirocco zlib zlib-ng
+aarch64 k crc-fast crc32fast+simd-adler32 dougallj isa-l libdeflate libslz miniz zenflate zlib zlib-ng
+aarch64 c-64 ferroflate=3,4,5 isa-l=0,1,3 lastpng-deflate=6 libdeflate=1,6,8,11,12 libdeflate+PRs=1,2,6,8,10,11,12 libslz=1 sirocco=1,6,8 zenflate=23,26,30 zlib=3,9
+aarch64 c-256 fdeflate=1 ferroflate=2,5,6,9 isa-l=0,2 lastpng-deflate=2,4,5,6 libdeflate=1,3,4,5,7,8,10,11,12 libdeflate+PRs=1,2,3,4,5,6,7,8,10,11,12 libslz=1,4 sirocco=1,2,3,8 zenflate=23,26,30 zflate=5,6,9 zlib=1,3,6,9 zlib-ng=7
+aarch64 c-1024 ferroflate=9 isa-l=0,2 lastpng-deflate=5,6 libdeflate=1,2,3,4,5,6,7,8,10,11,12 libdeflate+PRs=1,2,3,4,5,6,7,8,10,11,12 libslz=1,2,3,4 miniz_oxide=9 sirocco=1,2,3,7,8,9 zenflate=9,23,26,30 zflate=5,6,9 zlib=1,3,6,9 zlib-ng=7,9 zlib-rs=9 zlib-turbo=9
+aarch64 c-4096 ferroflate=1,2,3,4,5,6,7,8,9,10 isa-l=0,1 lastpng-deflate=1,5,6 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,2,4,5,6,7,8,9,10,11,12 libslz=1,2,3,4 miniz_oxide=9 sirocco=1,2,3,5,6,7,8,9 zenflate=10,23,26,30 zflate=3,5,6,9 zlib=1,3,6,9 zlib-ng=6,9
+aarch64 c-16384 ferroflate=1,2,3,4,5,6,7,8,9,10 isa-l=0,1,2,3 lastpng-deflate=1,2,4,5,6 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,2,5,6,7,8,9,10,11,12 libslz=1,2,3 miniz_oxide=1 sirocco=1,2,3,5,6,7,8,9 zenflate=23,26,30 zflate=1,3,5,6,9 zlib=1,3,6,9 zlib-ng=1,3,5,6,7,8,9
+aarch64 c-65536 fdeflate=1 ferroflate=1,2,3,4,5,6,7,9,10 isa-l=0,1,2,3 lastpng-deflate=1,2,5,6 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,5,6,7,9,10,11,12 libslz=1,2,4 miniz_oxide=1 sirocco=1,2,3,4,5,6,7,8,9 zenflate=18,23,26,30 zflate=3,5,9 zlib=1,3,6,9 zlib-ng=3,4,5,6,7,8,9 zlib-rs=9 zlib-turbo=3,9
+aarch64 c-whole chromium=3 fdeflate=1 ferroflate=1,2,3,4,5,6,7,8,9,10 isa-l=0,1,2,3 lastpng-deflate=1,2,5,6 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,5,6,7,10,11,12 libslz=1,2,4 miniz_oxide=1 sirocco=1,2,3,5,6,7,8,9 zenflate=23,26,30 zflate=3,5 zlib=1,3,6,9 zlib-ng=4,5,6,7,8,9 zlib-rs=9 zlib-turbo=3,9
+aarch64 c-kinds fdeflate=1 ferroflate=1,4,7,9,10 isa-l=0,1,2,3 lastpng-deflate=1,2,3,6 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,4,5,6,8,9,10,11,12 libslz=1,2,3,4 sirocco=1,3,6,9 zenflate=1,5,15,22 zflate=1,3,6 zlib=1,6 zlib-ng=1,3
+aarch64 c-full isa-l=0,1,2,3 libdeflate=1,2,6 libdeflate+PRs=1 libslz=1,2,3,4 zlib=1 zlib-ng=2,6
+aarch64 c-max 7zip=3,5,7 ect=3,5,9 ferroflate=10 isa-l=3 lastpng-deflate=5,6 libdeflate=9,10,11,12 zenflate=23,26,30 zlib=9 zlib-ng=9 zlib-turbo=10,11,12 zultra=1
+aarch64 c-max-kinds 7zip=3,5,7 ect=3,5,9 ferroflate=10 isa-l=3 lastpng-deflate=5,6 libdeflate=9,10,11,12 zenflate=23,26,30 zlib=9 zlib-ng=9 zlib-turbo=10,11,12 zultra=1
+aarch64 c-max-1024 7zip=3,5,7 ect=3,5,9 ferroflate=10 isa-l=3 lastpng-deflate=5,6 libdeflate=9,10,11,12 zenflate=23,26,30 zlib=9 zlib-ng=9 zlib-turbo=10,11,12 zultra=1
+aarch64 c-new ferroflate=9 isa-l=0,2 lastpng-deflate=1,2,3,4,5,6 libdeflate=1,2,3,4,5,6,7,8,10,11,12 libdeflate+PRs=1,2,3,4,5,6,7,8,10,11,12 libslz=1,2,3,4 miniz_oxide=1,3,6,9 sirocco=1,2,3,5,6,7,8,9 zenflate=5,9,10,11,13,15,18,22,23,26,30 zflate=3,5,6,9 zlib=1,3,6,9 zlib-ng=1,2,4,6,7,8,9 zlib-rs=1,2,3,4,5,6,7,8,9 zlib-turbo=1,3,4,6,9
+aarch64 cs-64k chromium=3 ferroflate=1,2,3,4,5,6,7,8,9,10 isa-l=0,1,2,3 lastpng-deflate=1,2,5,6 libslz=1,2,3,4 miniz_oxide=1 sirocco=1,2,3,5,6,7,8,9 zlib=1,3,6,9 zlib-ng=3,4,5,6,7,8,9 zlib-rs=9 zlib-turbo=3,9
+aarch64 cs-1k chromium=3 ferroflate=1,2,3,4,5,6,7,8,9,10 isa-l=0,1,2,3 libslz=1,2,3,4 miniz_oxide=1 sirocco=1,2,3,5,6,7,8,9 zlib=1,3,6,9 zlib-ng=3,4,5,6,7,8,9 zlib-rs=9 zlib-turbo=3,9
+aarch64 c-stored ferroflate=0 libdeflate=0 sirocco=0 zenflate=0 zflate=0 zlib=0 zlib-ng=0 zlib-rs=0 zlib-turbo=0
+aarch64 d-plain 7zip apple apple-zlib ferroflate isa-l libdeflate libdeflate+PRs libslz miniz miniz_oxide sirocco wuffs zenflate zflate zlib zlib-ng zlib-rs zlib-turbo zune-inflate
+aarch64 c-plain fdeflate=1 ferroflate=1,2,3,4,5,6,7,9,10 isa-l=0,1,2,3 libdeflate=1,2,3,4,5,6,7,8,9,10,11,12 libdeflate+PRs=1,5,6,7,9,10,11,12 libslz=1,2,4 miniz_oxide=1 sirocco=1,2,3,4,5,6,7,8,9 zenflate=18,23,26,30 zflate=3,5,9 zlib=1,3,6,9 zlib-ng=3,4,5,6,7,8,9 zlib-rs=9 zlib-turbo=3,9
+aarch64 kplain apple-zlib crc-fast crc32fast+simd-adler32 isa-l libdeflate libslz miniz wuffs zenflate zflate zlib zlib-ng zlib-rs zlib-turbo
