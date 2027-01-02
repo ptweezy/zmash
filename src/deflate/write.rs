@@ -87,7 +87,7 @@ fn in_groups(table: &Table, part: &Part, out: &mut BitWriter) {
                     }
                     words = &words[TRIPLE..];
                     all
-                } else if words.len() <= BEFORE
+                } else if words.get(BEFORE).is_none()
                     && let Some(group) = literals.first_chunk::<GROUP>()
                 {
                     // Shifts are cheaper than four loads, but many x86 CPUs can do only two per cycle.
