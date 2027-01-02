@@ -203,7 +203,7 @@ def load(name):
 
 
 def complete(data):
-    """Only the CPUs on which all libraries were timed. On the others, the fastest one may be missing, so they don't count in averages"""
+    """Only the CPUs on which all libraries were timed. Without the fastest one, zmash would look better than it is"""
     libs = {c: {lib for lib, _ in numbers["c", 0]} for c, numbers in data.items()}
     return {c: data[c] for c in data if libs[c] == set().union(*libs.values())}
 
@@ -921,8 +921,7 @@ def main():
         return add(sys.argv[2], sys.argv[3:])
     if sys.argv[1:]:
         sys.exit(__doc__)
-    data = {c: load(c) for c in CPUS if (DATA / f"{c}.tsv").exists()}
-    full = complete(data)
+    data = complete({c: load(c) for c in CPUS if (DATA / f"{c}.tsv").exists()})
     first = [c for c in ("zen5", "alderlake", "m4", "n2") if c in data]
     rest = [c for c in data if c not in first]
     for kind, theme in THEMES.items():
@@ -930,7 +929,7 @@ def main():
             (ROOT / f"docs/cpus-{cpus}{kind}.svg").write_text(grid(those, theme))
         for name, which in ("levels", first), ("levels-more", rest):
             (ROOT / f"docs/{name}{kind}.svg").write_text(level_lines(data, theme, which))
-        (ROOT / f"docs/average{kind}.svg").write_text(average_lines(full, theme))
+        (ROOT / f"docs/average{kind}.svg").write_text(average_lines(data, theme))
         (ROOT / f"docs/memory{kind}.svg").write_text(memory_lines(theme))
         (ROOT / f"docs/sizes{kind}.svg").write_text(binary_sizes(theme))
     some = {("libslz", 1), ("isa-l", 0), ("isa-l", 1), ("isa-l", 3), ("zlib-ng", 1), ("zlib", 6), ("libdeflate+PRs", 1), ("ect", 9), ("zopfli", 15)} | {("libdeflate+PRs", l) for l in (2, 5, 6, 7, 9, 10, 12)}
@@ -939,15 +938,14 @@ def main():
     grid_words, lines_words = "How many times as fast zmash is as the best other library, for each task and CPU", "Speed and ratio of every level of zmash and other libraries, with a chart for each CPU"
     grids = lambda up: "\n\n".join(f"**{name}**\n\n{picture(f'cpus-{cpus}', f'{grid_words}, {name}', up)}" for cpus, name, _ in both(data))
     few = {c: data[c] for c in SOME if c in data}
-    those = f"all {len(data)} CPUs" if len(full) == len(data) else f"the {len(full)} CPUs on which all of these libraries were timed"
-    average = f"The average of {those}, in which each one counts the same (geometric mean):\n\n"
+    average = f"The average of all {len(data)} CPUs, in which each one counts the same (geometric mean):\n\n"
     parts = {
         "cpus": grids(""), "levels": picture("levels", lines_words), "level table": all_levels(few, some),
         "decoding table": decoding(few, 0), "machines": machines(data), "small table": small(data),
     }  # fmt: skip
     fill(ROOT / "docs/design.md", parts)
     parts = {
-        "average": average + picture("average", AVERAGE, "docs/"), "goals": to_beat(full), "improve": improve(data), "cpus": grids("docs/"), "factors": "\n\n".join(factors(those) for _, _, those in both(data)), "levels": picture("levels", lines_words, "docs/") + "\n\n" + picture("levels-more", lines_words, "docs/"),
+        "average": average + picture("average", AVERAGE, "docs/"), "goals": to_beat(data), "improve": improve(data), "cpus": grids("docs/"), "factors": "\n\n".join(factors(those) for _, _, those in both(data)), "levels": picture("levels", lines_words, "docs/") + "\n\n" + picture("levels-more", lines_words, "docs/"),
         "level table": all_levels(data), "files": files_alone(data), "smallest": smallest(), "memory": picture("memory", MEMORY_WORDS, "docs/") + "\n\n" + memory(), "decoding table": decoding(data, 0), "small decoding table": "\n\n".join(f"{SIZES[s]}:\n\n{decoding(data, s)}" for s in (64, 1024, 4096)), "machines": machines(data),
         "sequencing decoding table": sequencing(data, "d"), "sequencing level table": sequencing(data, "c"),
     }  # fmt: skip
