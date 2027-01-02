@@ -495,7 +495,7 @@ impl Compressor {
             // Behind a first message that isn't short, the others find more.
             SMALL + (seen == NOBODY && new >= TAKES) as u8
         } else {
-            1 + if (new < TAKES.min(limit)) | self.long && seen < self.ready { seen } else { 0 }
+            1 + if (new < TAKES) | self.long && seen < self.ready { seen } else { 0 }
         };
         if seen == SMALL && !small && self.ready < 100 {
             self.ready *= 2;

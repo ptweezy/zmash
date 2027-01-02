@@ -352,12 +352,9 @@ impl StreamCompressor {
         let (mut from, mut padded) = (0, now);
         // Our own memory for output, if the caller doesn't have enough room, and where that begins
         let (mut own, mut start): (&mut [u8], usize) = (&mut [], 0);
-        if alone & direct {
-            if stored & parts.long.is_none() {
-                // At level 0, nothing ever is in there. But tests/capi.c expects that a stream needs memory at each level.
-                Reused::find(&mut parts.short)?;
-            }
-        } else {
+        // (At level 0, a stream that needs no buffer still asks for the memory of one, because tests/capi.c expects that at each level.)
+        let none = stored & parts.short.is_none() & parts.long.is_none();
+        if none | !(alone & direct) {
             // This also finds the memory for the output, and that may be all.
             let new = if alone { &[] } else { now };
             let inside = !direct & !waits;
