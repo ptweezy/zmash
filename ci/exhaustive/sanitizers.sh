@@ -17,7 +17,14 @@ export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
 strict="-std=c99 -g -Wall -Wextra -Werror -Icapi/include -fno-omit-frame-pointer -fno-sanitize-recover=all"
 
 # What makes Cargo build everything with a sanitizer. RUSTFLAGS would replace the library's own settings instead of adding to them.
-with() { echo "build.rustflags=['-Zsanitizer=$1','-Cforce-frame-pointers=yes'$([ "$1" != memory ] || echo "${ORIGINS:+,'-Zsanitizer-memory-track-origins'}")]"; }
+with() {
+	local more=
+	[ "$1" != memory ] || more=${ORIGINS:+",'-Zsanitizer-memory-track-origins'"}
+	# ThreadSanitizer doesn't see what assembly does. For older ARM CPUs, src/mem.rs needs some to hand memory from one thread to another, and
+	# then there are reports of races that don't exist. With this feature, it is a single instruction, which the compiler knows.
+	[ "$1" != thread ] || ! grep -qsw atomics /proc/cpuinfo || more=",'-Ctarget-feature=+lse'"
+	echo "build.rustflags=['-Zsanitizer=$1','-Cforce-frame-pointers=yes'$more]"
+}
 library() { # SANITIZER: builds libzmash.a with it, and prints its path
 	cargo rustc -q --release -p zmash-capi --target "$target" --target-dir "$out/$1" --config "$(with "$1")" --crate-type staticlib -Zbuild-std=core,alloc
 	echo "$out/$1/$target/release/libzmash.a"
