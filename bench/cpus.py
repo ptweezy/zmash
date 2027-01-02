@@ -15,7 +15,7 @@
 For a new version: run cpus.sh on every machine, add its numbers, run this again. "What to improve next" then has a new order and new goals, and so have the targets.
 """
 import math, re, statistics, sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -202,6 +202,12 @@ def load(name):
     return out
 
 
+def complete(data):
+    """Only the CPUs on which all libraries were timed. On the others, the fastest one may be missing, so they don't count in averages"""
+    libs = {c: {lib for lib, _ in numbers["c", 0]} for c, numbers in data.items()}
+    return {c: data[c] for c in data if libs[c] == set().union(*libs.values())}
+
+
 def files_in(data):
     """The names of the files that some CPU has numbers for, one by one"""
     return sorted({size for numbers in data.values() for _, size in numbers if isinstance(size, str)})
@@ -311,14 +317,18 @@ def improve(data):
 
 
 def to_beat(data):
-    """How often zmash itself is the best of all libraries whose output is as small"""
-    fast = lambda test, sizes, levels: [x[0] for d in data.values() for size in sizes for l in levels if (x := beside(d, test, size, l)) and x[0] < math.inf]
-    less = [least[0] / kb for them in in_use().values() for (lib, _), (kb, output) in them.items() if lib == US and (least := as_small(them, output))]
+    """How often zmash itself is the best of all libraries whose output is as small, and which other ones are the best of the others"""
+    fast = lambda test, sizes, levels: [(x[0], re.sub(r" -\d+$", "", x[1])) for d in data.values() for size in sizes for l in levels if (x := beside(d, test, size, l)) and x[1]]
+    less = [(least[0] / kb, called(least[1])) for them in in_use().values() for (lib, _), (kb, output) in them.items() if lib == US and (least := as_small(them, output))]
     rows = [
         ("Speed of compression", fast("c", SIZES, LEVELS)), ("Speed of decompression", fast("d", SIZES, [None])),
         ("Speed of compression, sequencing data", fast("c", DNA, LEVELS)), ("Speed of decompression, sequencing data", fast("d", DNA, [None])), ("Memory", less),
     ]  # fmt: skip
-    return table(["The library to beat", "is zmash itself", "is another one"], [[what, f"{sum(f >= 1 for f in them)} of {len(them)} cases", str(sum(f < 1 for f in them))] for what, them in rows])
+    often = lambda them: ", ".join(f"{who} {n / len(them):.0%}" for who, n in Counter(who for _, who in them).most_common(3))
+    return table(
+        ["The library to beat", "is zmash itself", "is another one", "The best of the others, most often"],
+        [[what, f"{sum(f >= 1 for f, _ in them)} of {len(them)} cases", str(sum(f < 1 for f, _ in them)), often(them)] for what, them in rows],
+    )
 
 
 # ---- the targets for contributors
@@ -716,7 +726,10 @@ def size_chart(by_size, theme):
     py, g = speed_scale(theme, [them[lib, level][0] for them in by_size.values() for lib in libs], (100, 200, 500, 1000, 2000))
     g += ratio_scale(theme, "Size of the data", [(px(n), SIZES[s]) for n, s in enumerate(by_size)])
     for lib in libs:
-        g += drawn(lib, [(px(n), py(them[lib, level][0])) for n, them in enumerate(by_size.values())], theme)
+        points = [(px(n), py(them[lib, level][0])) for n, them in enumerate(by_size.values())]
+        if lib == "sirocco":  # mostly the best other one here, so it has a line and its name
+            g += [*line(points, theme["other"], 1), text(points[0][0], points[0][1] - 9, called(lib), "middle", "soft")]
+        g += drawn(lib, points, theme)
     return g
 
 
@@ -791,15 +804,21 @@ def memory_by_level(them, whole, ratios, theme):
     g += ratio_scale(theme, "Ratio: smaller output →", [(px(r), f"{r:g}") for r in ratios])
     for (lib, l), (kb, r) in shown.items():
         by[lib].append((l, px(r), py(kb)))
-    for lib in [lib for lib in (*reversed(LOOKS), US) if lib in by]:
-        points, own, done = sorted(by[lib]), lib == US, []
-        g += drawn(lib, [p[1:] for p in points], theme)
+    marks, words, taken = [], [], []
+    for lib in [lib for lib in (US, *NAMED, *(lib for lib in LOOKS if lib not in NAMED)) if lib in by]:  # What comes first is on top
+        points, own = sorted(by[lib]), lib == US
+        marks[:0] = drawn(lib, [p[1:] for p in points], theme)
         for l, x, y in points[:1] + points[:0:-1] if lib not in OTHERS else ():
-            if lib in ("ect", "zopfli", "libslz"):
-                g.append(text(x - 10, y + 4, called(lib), "end", "soft"))
-            elif all(abs(x - a) >= 13 or abs(y - b) >= 15 for a, b in done):  # where no other number is in the way
-                done.append((x, y))
-                g.append(text(x, y + (-10 if own else 18), str(l), "middle", "bold" if own else "soft"))
+            if lib in NAMED:
+                words.append(text(x - 10, y + 4, called(lib), "end", "soft"))
+                taken += [(x - 10 - 13 * n, y + 4) for n in range(4)]
+                continue
+            y += -10 if own else 18
+            if all(abs(x - a) >= 13 or abs(y - b) >= 12 for a, b in taken):  # where no other number is in the way, and no point of zmash
+                taken.append((x, y))
+                words.append(text(x, y, str(l), "middle", "bold" if own else "soft"))
+        taken += [(x, y + 4) for _, x, y in points if own]
+    g += marks + words
     least = {l: as_small(them, output) for (lib, l), (_, output) in them.items() if lib == US and l in LEVELS}
     return boxes("Level, and times less memory than others with output as small:", [(str(l), least[l][0] / them[US, l][0] if least[l] else math.inf) for l in LEVELS], theme) + g
 
@@ -903,6 +922,7 @@ def main():
     if sys.argv[1:]:
         sys.exit(__doc__)
     data = {c: load(c) for c in CPUS if (DATA / f"{c}.tsv").exists()}
+    full = complete(data)
     first = [c for c in ("zen5", "alderlake", "m4", "n2") if c in data]
     rest = [c for c in data if c not in first]
     for kind, theme in THEMES.items():
@@ -910,7 +930,7 @@ def main():
             (ROOT / f"docs/cpus-{cpus}{kind}.svg").write_text(grid(those, theme))
         for name, which in ("levels", first), ("levels-more", rest):
             (ROOT / f"docs/{name}{kind}.svg").write_text(level_lines(data, theme, which))
-        (ROOT / f"docs/average{kind}.svg").write_text(average_lines(data, theme))
+        (ROOT / f"docs/average{kind}.svg").write_text(average_lines(full, theme))
         (ROOT / f"docs/memory{kind}.svg").write_text(memory_lines(theme))
         (ROOT / f"docs/sizes{kind}.svg").write_text(binary_sizes(theme))
     some = {("libslz", 1), ("isa-l", 0), ("isa-l", 1), ("isa-l", 3), ("zlib-ng", 1), ("zlib", 6), ("libdeflate+PRs", 1), ("ect", 9), ("zopfli", 15)} | {("libdeflate+PRs", l) for l in (2, 5, 6, 7, 9, 10, 12)}
@@ -919,14 +939,15 @@ def main():
     grid_words, lines_words = "How many times as fast zmash is as the best other library, for each task and CPU", "Speed and ratio of every level of zmash and other libraries, with a chart for each CPU"
     grids = lambda up: "\n\n".join(f"**{name}**\n\n{picture(f'cpus-{cpus}', f'{grid_words}, {name}', up)}" for cpus, name, _ in both(data))
     few = {c: data[c] for c in SOME if c in data}
-    average = f"The average of all {len(data)} CPUs, in which each one counts the same (geometric mean):\n\n"
+    those = f"all {len(data)} CPUs" if len(full) == len(data) else f"the {len(full)} CPUs on which all of these libraries were timed"
+    average = f"The average of {those}, in which each one counts the same (geometric mean):\n\n"
     parts = {
         "cpus": grids(""), "levels": picture("levels", lines_words), "level table": all_levels(few, some),
         "decoding table": decoding(few, 0), "machines": machines(data), "small table": small(data),
     }  # fmt: skip
     fill(ROOT / "docs/design.md", parts)
     parts = {
-        "average": average + picture("average", AVERAGE, "docs/"), "goals": to_beat(data), "improve": improve(data), "cpus": grids("docs/"), "factors": "\n\n".join(factors(those) for _, _, those in both(data)), "levels": picture("levels", lines_words, "docs/") + "\n\n" + picture("levels-more", lines_words, "docs/"),
+        "average": average + picture("average", AVERAGE, "docs/"), "goals": to_beat(full), "improve": improve(data), "cpus": grids("docs/"), "factors": "\n\n".join(factors(those) for _, _, those in both(data)), "levels": picture("levels", lines_words, "docs/") + "\n\n" + picture("levels-more", lines_words, "docs/"),
         "level table": all_levels(data), "files": files_alone(data), "smallest": smallest(), "memory": picture("memory", MEMORY_WORDS, "docs/") + "\n\n" + memory(), "decoding table": decoding(data, 0), "small decoding table": "\n\n".join(f"{SIZES[s]}:\n\n{decoding(data, s)}" for s in (64, 1024, 4096)), "machines": machines(data),
         "sequencing decoding table": sequencing(data, "d"), "sequencing level table": sequencing(data, "c"),
     }  # fmt: skip

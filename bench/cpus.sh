@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # cpus.sh [compress|decompress|pieces|checksums|smallest|files|memory|dna] - times this library beside the fastest others on this machine, in the tests that
-# the tables of docs/design.md and RESULTS.md are made from, and prints one line per measurement. Takes about ten minutes (6 on a Ryzen 7
-# 9800X3D, 17 on a Cortex-A76), or with a word, only this part of them. "smallest" are the other libraries that make the smallest output,
-# whatever it takes: one round of 2 to 4 minutes, or 9 on a Cortex-A76. "files" is only done when asked for: the table of the smallest output,
+# the tables of docs/design.md and RESULTS.md are made from, and prints one line per measurement. Takes about ten minutes (9 on a Ryzen 7
+# 9800X3D, 21 on a Cortex-A76), or with a word, only this part of them. "smallest" are the other libraries that make the smallest output,
+# whatever it takes: one round of 3 to 5 minutes, or 10 on a Cortex-A76. "files" is only done when asked for: the table of the smallest output,
 # file by file, is the same for all CPUs.
-# It takes about ten minutes on four cores, and cpus.py adds it as "files". "memory" is how much memory each library has in use, only when
-# asked for, too, and only on Linux. It takes about two minutes, and cpus.py adds it as "memory".
+# It takes about 24 minutes on an Apple M1, and cpus.py adds it as "files". "memory" is how much memory each library has in use, only when
+# asked for, too, and only on Linux. It takes about a minute with 16 threads, and cpus.py adds it as "memory".
 # "dna" is sequencing data, only when asked for, in about two minutes: it needs 'dna.py ~/bench-data'. 'dna.py table' shows the numbers, and
 # cpus.py adds them as "dna".
 # The other libraries and the test data come from 'TAGS="gccn clangn" setup.sh ~/bench-data all' (or the folder that BENCH_DATA names).
