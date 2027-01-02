@@ -18,7 +18,6 @@ use super::write::write;
 #[cfg(test)]
 use super::{Parts, table::CONSTANTS};
 use crate::common::*;
-use crate::cpu::hidden;
 #[cfg(test)]
 use crate::mem::{Junk, Reused, spoil};
 use crate::mem::{Plain, keep, seen_as};
@@ -155,16 +154,10 @@ impl Header {
         let (runs, codes) = table::before(table);
         // How many symbols there are in front of this one. Those of the offsets have taken the place of the first 32.
         let sum = |symbol: usize| runs.sums[symbol % 512];
-        // Every second offset has one extra bit more than those before it, and so has every fourth length, except for the last one, 285. If the
-        // compiler knew how many rounds these are, it would write down all of them.
-        let mut extra = 13 * (sum(32) + sum(285));
-        for i in 0..hidden(13usize) {
-            no_unrolling();
-            extra -= sum(4 + 2 * i) + sum((265 + 4 * i).min(285));
-        }
+        let extra = extra_size(counts);
         // Static codewords of literals and lengths have 8 bits, except for those of 9 and 7. The others have 5.
-        let fixed = (extra + 5 * sum(32) + 8 * sum(288) + 2 * sum(256) - sum(144) - sum(280)) as u64;
-        size += extra as u64;
+        let fixed = extra + (5 * sum(32) + 8 * sum(288) + 2 * sum(256) - sum(144) - sum(280)) as u64;
+        size += extra;
         // This is about how long a header is. It takes longer than the codes, and half of the messages with 256 bytes don't need it.
         let parts = codes[LITLEN][1] + codes[0][1];
         if size + 90 + 6 * parts as u64 >= fixed {
