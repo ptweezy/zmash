@@ -56,7 +56,7 @@ Higher is faster, and further to the right is smaller output. The scale for the 
 | libdeflate + PRs, level 12 | 2.934 | 19 | 12 | 12 | 12 | 20 | 11 | 6.0 |
 | Zopfli, level 15 | 2.940 | 0.51 | 0.33 | 0.36 | 0.33 | 0.54 | 0.33 | 0.17 |
 | ECT, level 9 | 2.943 | 0.92 | 0.62 | 0.61 | 0.58 | 0.77 | 0.59 | 0.28 |
-| **zmash, level 10** | 2.952 | **23** | **14** | **16** | **13** | **22** | **9.7** | **4.7** |
+| **zmash, level 10** | 2.952 | **23** | **14** | **16** | **13** | **22** | **9.7** | **4.6** |
 <!-- end -->
 
 The ratios are those on the first CPU that has the level. On ARM, those of ISA-L and of levels 1 to 3 of zmash differ by up to 1.5%, because they have different code there. ECT reaches 2.946 with its strongest settings (-30250), at 0.05 MB/s. The results have [the smallest output for each file](../RESULTS.md#smallest-output).
@@ -178,7 +178,7 @@ Small inputs have a match finder of their own at levels 1 to 8, on all CPUs and 
 | **zmash, level 3** | 1.18: 277, 203, 308 | 1.55: 234, 152, 244 | 1.94: 347, 242, 379 | 2.19: 600, 447, 712 |
 | **zmash, level 8** | 1.18: 279, 204, 307 | 1.55: 236, 151, 247 | 1.94: 347, 243, 378 | 2.22: 216, 157, 231 |
 | **zmash, level 9** | 1.18: 19, 14, 20 | 1.55: 43, 30, 48 | 1.95: 65, 43, 68 | 2.24: 83, 56, 86 |
-| **zmash, level 10** | 1.19: 1.6, 1.0, 1.7 | 1.58: 2.2, 1.4, 2.2 | 1.99: 4.7, 3.0, 4.6 | 2.27: 9.9, 6.4, 9.2 |
+| **zmash, level 10** | 1.19: 1.5, 1.0, 1.6 | 1.58: 2.1, 1.3, 2.1 | 1.99: 4.5, 2.9, 4.4 | 2.27: 9.6, 6.2, 8.8 |
 | libslz, level 1 | 1.12: 170, 64, 74 | 1.31: 452, 213, 250 | 1.46: 769, 490, 552 | 1.52: 975, 723, 893 |
 | libdeflate + PRs, level 1 | 1.18: 169, 119, 156 | 1.50: 211, 158, 208 | 1.84: 400, 306, 389 | 2.07: 626, 472, 600 |
 | libdeflate + PRs, level 6 | 1.17: 85, 57, 85 | 1.52: 135, 88, 149 | 1.90: 172, 106, 196 | 2.20: 191, 127, 198 |
@@ -301,18 +301,18 @@ Some targets are certain to have SIMD with 16 bytes, but nothing in the library 
 - **Language**: Rust, without dependencies and without its standard library. It needs Rust 1.100 or newer, because recent versions can do more without unsafe code. A thin layer (`capi/`) makes a C library out of it.
 - **Unsafe code** is denied by default. Most code gets by without it at no cost: arrays of a fixed size with an index that can't be too large, one check in front of a loop instead of one inside, and small wrappers for SIMD loads and stores. What remains is in a few small modules with safe interfaces.
 - **CPU support**: every solution should work on as many CPUs as possible. So each part has a good version in plain code for all of them, including 32-bit and big-endian ones, and versions for the instructions that most CPUs have (AVX2, NEON). The best one is chosen at run time.
-- **Binary size** isn't the primary goal, but a priority. With everything in it, the library has to stay smaller than libdeflate and zlib, the libraries that are most like it, and it may only grow where that clearly pays off in speed or output size. **The goal is at most 78 KB of code and read-only data on x86-64 and 61 KB on 64-bit ARM**, with all levels and decompression in pieces. That is what libdeflate 1.25 has with its own settings on x86-64, and what Ubuntu's libdeflate has on 64-bit ARM. zmash has 93 KB and 77 KB, so it misses this goal, and it's larger than libdeflate: the engine of level 10 alone has 18 KB on x86-64, and the loop with one look-up for each match 3 KB on 64-bit ARM. So there is no room for more unless something else gets smaller.
+- **Binary size** isn't the primary goal, but a priority. With everything in it, the library has to stay smaller than libdeflate and zlib, the libraries that are most like it, and it may only grow where that clearly pays off in speed or output size. **The goal is at most 78 KB of code and read-only data on x86-64 and 61 KB on 64-bit ARM**, with all levels and decompression in pieces. That is what libdeflate 1.25 has with its own settings on x86-64, and what Ubuntu's libdeflate has on 64-bit ARM. zmash has 93 KB and 78 KB, so it misses this goal, and it's larger than libdeflate: the engine of level 10 alone has 18 KB on x86-64, and the loop with one look-up for each match 3 KB on 64-bit ARM. So there is no room for more unless something else gets smaller.
 
   | KB of code and read-only data | x86-64 | 64-bit ARM |
   |---|---:|---:|
-  | zmash | 93 | 77 |
+  | zmash | 93 | 78 |
   | libdeflate 1.25, its own settings with gcc | 78 | 58 |
   | libdeflate, newest source, its own settings with gcc | 90 | 62 |
   | libdeflate 1.23 in Ubuntu 26.04 (for newer CPUs) | 79 (73) | 61 |
   | zlib 1.3.1 in Ubuntu 26.04 (for newer CPUs) | 94 (96) | 88 |
   | ISA-L, only its DEFLATE part | about 200 | |
 
-  Some builds are smaller than that: if a compiler makes everything as small as possible (`-Os`), libdeflate has 63 KB and zlib 58 KB on x86-64, the older libdeflate in Ubuntu 24.04 has 62 KB, and on macOS, libdeflate has 52 KB and zmash 75 KB. zmash's compiler gets settings that keep it from making copies of loops and larger functions (`.cargo/config.toml`). Without them, the library would be about 24 KB larger, and nothing would be faster by more than a few percent.
+  Some builds are smaller than that: if a compiler makes everything as small as possible (`-Os`), libdeflate has 63 KB and zlib 58 KB on x86-64, the older libdeflate in Ubuntu 24.04 has 62 KB, and on macOS, libdeflate has 52 KB and zmash 76 KB. zmash's compiler gets settings that keep it from making copies of loops and larger functions (`.cargo/config.toml`). Without them, the library would be about 24 KB larger, and nothing would be faster by more than a few percent.
 
   Speed comes from a few loops, and only these exist more than once. Everything that happens once per block or per call has a single version for all CPUs and levels. Beyond that, these habits keep the library small:
 
