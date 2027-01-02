@@ -171,15 +171,21 @@ fn log_float(x: u32) -> u32 {
     let square = x as i32 as f32 * x as i32 as f32;
     (square * square).to_bits() >> 17
 }
+/// The same without floats
 #[inline(always)]
 fn log_int(x: u32) -> u32 {
     if x == 0 {
         return 0;
     }
+    // The square of a number whose highest bit is set has at most one 0 in front of its first 1. Most CPUs have an instruction that counts them, but
+    // some RISC-V ones would need about 30.
+    let zeros = |x: u32| if cfg!(target_arch = "riscv64") { !x >> 31 } else { x.leading_zeros() };
     let square = |x: u32| (x as u64 * x as u64 >> 32) as u32;
-    let (a, x) = (x.leading_zeros(), square(x << x.leading_zeros()));
-    let (b, x) = (x.leading_zeros(), square(x << x.leading_zeros()));
-    let c = x.leading_zeros();
+    let a = x.leading_zeros();
+    let x = square(x << a);
+    let b = zeros(x);
+    let x = square(x << b);
+    let c = zeros(x);
     64 * (253 - 4 * a - 2 * b - c) + (x << c >> 25)
 }
 
