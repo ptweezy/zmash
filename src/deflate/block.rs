@@ -353,7 +353,7 @@ impl<'a, 'o> Stream<'a, 'o> {
                 self.write(true);
             }
             let known = self.segment.known;
-            let [done, long] = self.take(&mut maker);
+            let long = self.take(&mut maker);
             // With the highest number, no other finder takes over.
             let long = long ^ (self.least < u32::MAX && by_chance(4));
             self.any_long |= long;
@@ -374,7 +374,7 @@ impl<'a, 'o> Stream<'a, 'o> {
             }
             self.changed = self.gain(self.waiting.wrapping_sub(1)) == 0;
             self.waiting += 1;
-            if done {
+            if maker.is_done() {
                 if end == self.segment.input.len() {
                     self.write(true);
                 }
@@ -453,14 +453,14 @@ impl<'a, 'o> Stream<'a, 'o> {
         self.work.header.precode_lens
     }
 
-    /// Makes one more piece, as large as there is room for in the list, but doesn't add it to the others yet. Returns whether
-    /// this was all, and whether its tokens are so long that the match finder for long matches is the better one. That one isn't
-    /// as fast as the others where a match goes on and on.
+    /// Makes one more piece, as large as there is room for in the list, but doesn't add it to the others yet. Returns whether its tokens
+    /// are so long that the match finder for long matches is the better one. That one isn't as fast as the others where a match goes on
+    /// and on.
     #[cfg_attr(not(target_arch = "aarch64"), inline(never))]
-    fn take(&mut self, maker: &mut Maker) -> [bool; 2] {
+    fn take(&mut self, maker: &mut Maker) -> bool {
         // In a dictionary, only the symbols can be of interest.
         if self.segment.known && !self.learns {
-            return [true; 2];
+            return true;
         }
         // If the list may get full, blocks get written first. A piece that still has too many tokens gets cut there, and the rest is the next
         // one. At levels 4 to 8, half of the list stays free: what waits also says whether the data has changed, and so which strings get looked
@@ -470,7 +470,7 @@ impl<'a, 'o> Stream<'a, 'o> {
             self.write(false);
         }
         let Work { counter, recent, blocks, .. } = &mut *self.work;
-        let Some([piece, after]) = some(&mut blocks.pieces, self.waiting) else { return [true; 2] };
+        let Some([piece, after]) = some(&mut blocks.pieces, self.waiting) else { return true };
         let word = piece.word as usize;
         let (next, direct) = prof!(list, maker.fill(self.list, word));
         count!(tokens, next - word);
@@ -505,10 +505,7 @@ impl<'a, 'o> Stream<'a, 'o> {
         }
         piece.gain = UNKNOWN;
         (after.at, after.word) = (maker.at, next as u32);
-        [
-            maker.is_done(),
-            (if maker.matches.count <= 1 { 0 } else { bytes as u64 }) >= tokens as u64 * self.least as u64,
-        ]
+        (if maker.matches.count <= 1 { 0 } else { bytes as u64 }) >= tokens as u64 * self.least as u64
     }
 
     /// How much smaller the output gets if a piece is joined with the next one, or [`UNKNOWN`] if there is no such piece
