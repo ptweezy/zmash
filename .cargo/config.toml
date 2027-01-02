@@ -1,9 +1,10 @@
-# In builds from this folder, the compiler makes fewer copies of code: it unrolls only short loops with a known count, makes
-# vectors of loops but no copies of those or for their last rounds, puts only small functions into others, and lets branches share
-# what they end with if that is two instructions or more. What has to be fast here works on several bytes or entries at once already.
-# Elsewhere, the copies only take room. There is also no padding in front of loops, which would take 2 KB on x86-64 and make nothing
-# faster. And it makes most C functions small rather than fast, but not zmash_compress and zmash_decompress, which would take up to 4%
-# longer for tiny messages on a Cortex-A76.
+# In builds from this folder, the compiler makes fewer copies of code: it unrolls only short loops with a known count, makes vectors
+# of loops but no copies of those or for their last rounds, puts only small functions into others, copies neither loads nor more
+# than three instructions to save a jump, and lets branches share what they end with if that is two instructions or more. What has
+# to be fast here works on several bytes or entries at once already. Elsewhere, the copies only take room. There is also no padding
+# in front of loops, which would take 2 KB on x86-64, or of functions on Apple's CPUs, 1.3 KB, and make nothing faster. And it makes
+# most C functions small rather than fast, but not zmash_compress and zmash_decompress, which would take up to 4% longer for tiny
+# messages on a Cortex-A76.
 #
 # Cargo leaves all of this out if RUSTFLAGS is set, even to nothing, or if there are rustflags for the target, such as
 # target.*.rustflags in ~/.cargo/config.toml. To add something to it, use --config "build.rustflags=['-C...']".
@@ -12,6 +13,8 @@ rustflags = [
     "-Cllvm-args=-unroll-runtime=false -unroll-threshold=100 -inline-threshold=75 -force-vector-interleave=1",
     "-Cllvm-args=-enable-epilogue-vectorization=false -rotation-max-header-size=4 -unswitch-threshold=10",
     "-Cllvm-args=-tail-dup-placement=false -max-bytes-for-alignment=1 -tail-merge-size=2",
+    "-Cllvm-args=-jump-threading-threshold=3 -enable-load-pre=false",
+    "-Cllvm-args=-aarch64-code-layout-opt-align-functions=4",
     "-Cllvm-args=-force-attribute=zmash_adler32:optsize -force-attribute=zmash_compress_bound:optsize",
     "-Cllvm-args=-force-attribute=zmash_compressor_free:optsize -force-attribute=zmash_compressor_new:optsize",
     "-Cllvm-args=-force-attribute=zmash_crc32:optsize -force-attribute=zmash_decompressor_free:optsize",
