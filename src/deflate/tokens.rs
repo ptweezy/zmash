@@ -99,14 +99,13 @@ const LONG: u32 = 1 << 31;
 /// [`LONG`] if it is too long, and behind all of these the token that it has if it isn't.
 type Batch = [[u8; 4]; 2 * BATCH];
 
-/// The next matches, up to 64. If there are fewer, then anything can follow.
+/// The next matches, up to 64, and where the one behind them starts. After that, anything can follow.
 struct Next<'a> {
     start: &'a [u32; BATCH + 1],
     end: &'a [u32; BATCH + 1],
     offset: &'a [u32; BATCH + 1],
-    /// The number of the last one, and how many literals follow it
+    /// The number of the last one
     last: usize,
-    literals: usize,
     /// From where in the input all positions are counted
     base: usize,
 }
@@ -174,13 +173,13 @@ pub(crate) struct Maker<'a> {
     pub(crate) at: usize,
     /// The next match to look at
     pub(crate) next: usize,
-    pub(crate) matches: &'a Matches,
+    pub(crate) matches: &'a mut Matches,
     /// What is behind the piece doesn't matter, but if there is something, the literals behind the last matches can be read faster.
     input: &'a [u8],
 }
 
 impl<'a> Maker<'a> {
-    pub(crate) fn new(input: &'a [u8], [at, end]: [usize; 2], matches: &'a Matches) -> Maker<'a> {
+    pub(crate) fn new(input: &'a [u8], [at, end]: [usize; 2], matches: &'a mut Matches) -> Maker<'a> {
         Maker { input, end, at, matches, next: 1 }
     }
 
@@ -190,15 +189,9 @@ impl<'a> Maker<'a> {
     }
 
     /// Where the next match starts, or the end if there is none
-    #[inline(never)]
+    #[inline(always)]
     fn next_match(&self) -> usize {
-        if self.next <= self.matches.count
-            && let Some(start) = self.matches.lists.get(self.next)
-        {
-            self.matches.base + *start as usize
-        } else {
-            self.end
-        }
+        self.matches.base + *there(self.matches.lists.get(self.next)) as usize
     }
 
     /// Makes tokens until all are done or the list is nearly full. They begin at the word `start` of the list, behind which there
@@ -209,16 +202,17 @@ impl<'a> Maker<'a> {
         let List { batch, words: list } = list;
         let more = list.more();
         let mut words = Words { list, input: self.input, at: start + HEAD, part: start, direct: 0 };
+        // The literals behind the last match go on up to the end, as if another one began there, so that goes into the list as its start.
+        *there(self.matches.lists.get_mut(self.matches.count + 1)) = self.end.wrapping_sub(self.matches.base) as u32;
         words.literals(self.at, self.next_match() - self.at);
-        let m = self.matches;
+        let m = &*self.matches;
         let room = most_words(self.end - self.at);
         while self.next <= m.count && words.at + room - (MOST_WORDS + SHORT) <= more {
             let part = |list: usize| batch_of(m, list, self.next);
             let (start, end, offset) = (part(0), part(1), part(2));
             let last = (m.count - self.next).min(BATCH - 1);
             self.next += last + 1;
-            let literals = self.next_match() - (m.base + end[last] as usize);
-            next_matches(&mut words, batch, &Next { start, end, offset, last, literals, base: m.base });
+            next_matches(&mut words, batch, &Next { start, end, offset, last, base: m.base });
             debug_assert!(words.at + MOST_WORDS + VIEW <= words.list.len());
         }
         self.at = self.next_match();
@@ -351,7 +345,7 @@ fn next_plain(words: &mut Words, _: &mut Batch, next: &Next) {
     for i in 0..=last {
         no_unrolling();
         let (start, end) = (next.start[i], next.end[i]);
-        let literals = if i == last { next.literals } else { next.start[i + 1].wrapping_sub(end) as usize };
+        let literals = next.start[i + 1].wrapping_sub(end) as usize;
         let (len, from) = (end.wrapping_sub(start), next.base + end as usize);
         // Nearly always, the token and up to 16 literals behind it are all there is.
         let [match_, to @ ..]: &mut [_; 1 + AT_ONCE] = words.next();
@@ -380,16 +374,10 @@ fn next_in<const N: usize>(
     spread: impl Fn(&[u8; AT_ONCE], &mut [[u8; 4]; AT_ONCE]),
 ) {
     prepare::<N>(batch, next);
-    // There may be no match after the last one, so both the number of its literals and whether it is too long still have to be
-    // found out.
-    let last = next.last % BATCH;
-    let len = next.end[last].wrapping_sub(next.start[last]);
-    let literals = next.literals as u32 | if len < (MIN_MATCH + ROWS) as u32 { 0 } else { LONG };
-    batch[last] = literals.to_le_bytes();
     let input = words.input.get(next.base..).unwrap_or_default();
     // `here` is how far the tokens go in the part of the list that is in view.
     let (mut to, mut here) = (words.view(), 0usize);
-    'matches: for i in 0..=last {
+    'matches: for i in 0..=next.last % BATCH {
         no_unrolling();
         let (mut count, mut p) = (u32::from_le_bytes(batch[i]) as usize, next.end[i] as usize);
         to[here % (BATCH * LONG_RUN)] = batch[BATCH + i];

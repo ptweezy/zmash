@@ -239,13 +239,13 @@ impl Case {
             let list: Vec<_> = matches.iter().map(|m| [m[0] - base, m[1] - base, m[2]]).collect();
             let tokens = matches.iter().fold(*end, |tokens, m| tokens + 1 - (m[1] - m[0]));
             let counts = counts([from, *end], &self.input, matches);
-            let matches = list_of(base, &list, 0x5555_5555);
+            let mut matches = list_of(base, &list, 0x5555_5555);
             if !self.blocks {
-                stream.add(&matches, *end)?;
+                stream.add(&mut matches, *end)?;
             } else if self.pieces.len() == 1 && tokens % 2 == 0 && *end <= 1 << 15 {
                 // A single piece is a block in any case, so then `blocks` is just a random choice. The list has room for all of its tokens.
                 stream.few = true;
-                stream.add(&matches, *end)?;
+                stream.add(&mut matches, *end)?;
             } else {
                 let sizes = block_sizes(&mut stream, &counts, *end);
                 stream.block(*end, &mut tokens_of([from, *end], &self.input, &matches), sizes)?;
@@ -494,8 +494,8 @@ fn behind_the_matches() {
         for len in [3, 34, 35, 300] {
             let (input, start, end) = (vec![7; 105 + len], 100, 100 + len);
             let tokens = [0, 0x5555_5555, !0].map(|left| {
-                let matches = list_of(0, &[[start, end, 1]], left);
-                let mut maker = Maker::new(&input, [0, input.len()], &matches);
+                let mut matches = list_of(0, &[[start, end, 1]], left);
+                let mut maker = Maker::new(&input, [0, input.len()], &mut matches);
                 let (words, _) = maker.fill(&mut *list, 0);
                 assert!(maker.is_done());
                 list.words[..words].to_vec()
@@ -610,7 +610,7 @@ fn samples_that_mislead() {
         for end in ends.chain([input.len()]) {
             // All matches are in the last piece.
             let all = if end == input.len() { all } else { &[] };
-            stream.add(&list_of(0, all, 0), end).unwrap_or_else(|_| panic!("{name}: larger than stored bytes"));
+            stream.add(&mut list_of(0, all, 0), end).unwrap_or_else(|_| panic!("{name}: larger than stored bytes"));
         }
         let n = stream.finish();
         check(&out[..n], input, name);

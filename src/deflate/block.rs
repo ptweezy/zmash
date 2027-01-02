@@ -30,8 +30,8 @@ zeroable! {
     /// nothing else happens. A match has at least 3 bytes but can be as long as the piece: it gets split here.
     ///
     /// The three lists are apart, because that suits SIMD on both sides: `vpcompressd` can write 16 entries at a time,
-    /// which needs some room behind the last one. In return, the encoder may read there, too, so the lists have to be
-    /// [`SLACK`](Matches::SLACK) longer than the entries in use. What is in there doesn't matter.
+    /// which needs some room behind the last one. In return, the encoder may read there, too, and it puts the end of the piece behind the
+    /// last start. So the lists have to be [`SLACK`](Matches::SLACK) longer than the entries in use. What is in there doesn't matter.
     #[repr(C)]
     #[derive(Clone, Copy)]
     pub(crate) struct Matches<T: ?Sized = [u32]> {
@@ -334,7 +334,7 @@ impl<'a, 'o> Stream<'a, 'o> {
     /// with it, everything gets written.
     ///
     /// The output never gets larger than if the whole segment were stored, however the pieces are cut.
-    pub(crate) fn add(&mut self, matches: &Matches, end: usize) -> Result<(), NoSpace> {
+    pub(crate) fn add(&mut self, matches: &mut Matches, end: usize) -> Result<(), NoSpace> {
         if self.few {
             // This is all of the segment, even if a finder has stopped in front of the last few bytes, where it can't look anything up.
             debug_assert!(self.at() == self.segment.from && self.segment.input.len() < end + 8, "only a part");
@@ -760,13 +760,13 @@ fn are_right(tokens: &[[u8; 4]], input: &[u8], mut at: usize) -> bool {
 /// Writes a whole segment as a single block with the static codes, or stores it if that isn't larger. Without a look at how often there
 /// is what, messages of 64 bytes take half as many instructions. There has to be room for all tokens in the list.
 #[inline(never)]
-pub(crate) fn write_few(segment: &Segment, matches: &Matches, out: &mut BitWriter, list: &mut List, table: &Table) {
+pub(crate) fn write_few(segment: &Segment, matches: &mut Matches, out: &mut BitWriter, list: &mut List, table: &Table) {
     let Segment { input, padded, from, last, .. } = *segment;
     debug_assert!(matches.are_right(input, [from, input.len()]), "a match that isn't one");
-    let mut maker = Maker::new(padded, [from, input.len()], matches);
     let before = out.bits();
     let in_vain = are_in_vain(segment, matches);
     if !in_vain || cfg!(debug_assertions) {
+        let mut maker = Maker::new(padded, [from, input.len()], matches);
         let (words, _) = maker.fill(list, 0);
         debug_assert!(maker.is_done());
         out.put(last as u64 | (BLOCK_STATIC as u64) << 1, 3);

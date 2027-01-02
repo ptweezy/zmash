@@ -573,11 +573,11 @@ impl Compressor {
                     // Behind others, such messages hardly ever need other codes: what they have in common with those is in the matches.
                     let whole = |bytes| segment.from != 0 || are_varied(bytes, tokens);
                     if tokens <= few && (self.level <= 2 || segment.input.last_chunk().is_none_or(whole)) {
-                        write_few(segment, &finder.way, out, list, &constants.table);
+                        write_few(segment, &mut finder.way, out, list, &constants.table);
                         return Ok(());
                     }
                 }
-                way = small.then_some(&finder.way);
+                way = small.then_some(&mut finder.way);
                 (list, work)
             }
         };

@@ -69,7 +69,7 @@ impl Repeats {
             ends[i - 1] = ends[i - 1].min(starts[i]);
         }
         (self.found.base, self.found.count) = (from, count);
-        stream.add(&self.found, to)
+        stream.add(&mut self.found, to)
     }
 
     /// Goes on with the next piece of a stream. If the finder is `new`, it doesn't know yet what is in front of that. It looks at

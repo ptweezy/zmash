@@ -264,7 +264,7 @@ impl Middle {
             let done = next == input.len();
             if (done && !known) | (next + CHUNK > from + PART && at < input.len()) {
                 self.lists.base = from;
-                prof!(encode, stream.add(&self.lists, at))?;
+                prof!(encode, stream.add(&mut self.lists, at))?;
                 prof!(prices, self.prices.update(stream, stream.changed));
                 (from, self.lists.count) = (at, 0);
             }

@@ -150,7 +150,7 @@ simd! {
                         at = prof!(walk, work.walk(input, at.max(start), end, one, first));
                         i += 1;
                         if last {
-                            prof!(join, stream.add(&work.matches, from + at))?;
+                            prof!(join, stream.add(&mut work.matches, from + at))?;
                         } else {
                             work.behind[group] = work.counts;
                             at = if group == 0 { size } else { 0 };
