@@ -550,9 +550,9 @@ def machines(data):
 # ---- pictures. Each one comes for a light and a dark page
 
 THEMES = {
-    "": dict(back="#ffffff", ink="#191919", soft="#5f5f5f", grid="#e4e4e4", us="#257de0", other="#8a8a8a", second="#f47230", third="#00b894",
+    "": dict(back="#ffffff", ink="#191919", soft="#5f5f5f", grid="#e4e4e4", us="#257de0", other="#8a8a8a", second="#f47230", third="#00b894", fourth="#821a78",
              win=("#dcebfc", "#b6d5f8", "#84b9f3", "#2370cd"), tie="#ececec", loss="#f6b3ae", deep="#ffffff"),
-    "-dark": dict(back="#0d1117", ink="#efefef", soft="#a8a8a8", grid="#2b3038", us="#338ced", other="#8a8a8a", second="#e76624", third="#00a888",
+    "-dark": dict(back="#0d1117", ink="#efefef", soft="#a8a8a8", grid="#2b3038", us="#338ced", other="#8a8a8a", second="#e76624", third="#00a888", fourth="#a04aa2",
                   win=("#12304f", "#17467a", "#1b64be", "#9dc8f7"), tie="#30343b", loss="#a33a3a", deep="#0d1117"),
 }  # fmt: skip
 FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif"
@@ -612,13 +612,12 @@ def grid(data, theme):
     return svg(width, y + 14, "How many times as fast zmash is as the best other library, for each task and CPU", theme, body)
 
 
-# How each library looks in the charts of all levels: color, shape
-LOOKS = {"libdeflate+PRs": ("second", "circle"), "isa-l": ("third", "triangle"), "zlib-ng": ("other", "diamond"), "zlib": ("other", "square"),
-         "sirocco": ("other", "triangle"), "zenflate": ("other", "circle"), "lastpng-deflate": ("other", "down"),
-         "zlib-turbo": ("other", "square"), "ferroflate": ("other", "diamond"),
+# How each library looks in the charts with lines: color, shape. The four colors can be told apart in all pairs, also by people who are color-blind.
+OTHERS = "sirocco", "zenflate", "lastpng-deflate", "zlib-turbo"  # only small dots, which all look the same: others are faster with output as small
+LOOKS = {"libdeflate+PRs": ("second", "circle"), "ferroflate": ("fourth", "down"), "isa-l": ("third", "triangle"), "zlib-ng": ("other", "diamond"),
+         "zlib": ("other", "square"), **dict.fromkeys(OTHERS, ("other", "circle")),
          "ect": ("other", "circle"), "zopfli": ("other", "circle"), "libslz": ("other", "circle")}  # fmt: skip
 NAMED = "ect", "zopfli", "libslz"  # have their names beside their points. The legend has the others
-DOTS = "sirocco", "zenflate", "lastpng-deflate", "zlib-turbo", "ferroflate"  # without lines and numbers in the charts of all levels, where those would cover each other
 
 
 def mark(shape, x, y, color, theme, r=4.5):
@@ -672,6 +671,14 @@ def line(points, color, wide=2):
     return [f'<polyline fill="none" stroke="{color}" stroke-width="{wide}" points="{" ".join(f"{x:.1f},{y:.1f}" for x, y in points)}"/>'] if len(points) > 1 else []
 
 
+def drawn(lib, points, theme):
+    """A library in a chart: its points with a line, or only small dots"""
+    color, shape = LOOKS.get(lib, ("us", "circle"))
+    if lib in OTHERS:
+        return [mark(shape, x, y, theme[color], theme, 3) for x, y in points]
+    return line(points, theme[color], 3 if lib == US else 2) + [mark(shape, x, y, theme[color], theme, 5.5 if lib == US else 4.5) for x, y in points]
+
+
 def level_chart(them, speeds, theme, away):
     """Speed and size of the output of every level, with a line for each library. What is too far to the left goes into `away`"""
     px = lambda r: LEFT + (r - R0) / (R1 - R0) * (W - LEFT - RIGHT)
@@ -685,27 +692,20 @@ def level_chart(them, speeds, theme, away):
             away[lib, l].append(ratio)
     top = min(("isa-l", "zlib-ng"), key=lambda lib: min((y for l, _, y in by.get(lib, []) if l == 1), default=H))
     for lib in [lib for lib in reversed(LOOKS) if lib in by]:
-        color, shape = theme[LOOKS[lib][0]], LOOKS[lib][1]
         points = sorted(by[lib])
-        if lib in DOTS:
-            g += [mark(shape, x, y, color, theme, 3.5) for _, x, y in points]
-            continue
-        g += line([p[1:] for p in points], color)
-        g += [mark(shape, x, y, color, theme) for _, x, y in points]
-        for l, x, y in points:
+        g += drawn(lib, [p[1:] for p in points], theme)
+        for l, x, y in points if lib not in OTHERS else ():
             if lib in ("ect", "zopfli"):
                 near = abs(by["ect"][0][2] - by["zopfli"][0][2]) < 14 if len(by["ect"]) == len(by["zopfli"]) == 1 else False
                 g.append(text(x - 10, y + 5 + (0 if not near else -4 if lib == "ect" else 5), called(lib), "end", "soft"))
             elif lib == "libdeflate+PRs" and l >= 10:  # They are almost above each other
                 g.append(text(x - 9, y + 4 + (l - 11) * 4, str(l), "end", "soft"))
-            elif not (lib == "libdeflate+PRs" and l == 8):  # as small as level 9
-                above = lib == "libdeflate+PRs" and l < 9 or lib == top and l == 1  # where fewer other lines are
+            elif (lib, l) not in (("libdeflate+PRs", 8), ("ferroflate", 5)):  # where the next level is almost the same
+                above = lib == "libdeflate+PRs" and l < 9 or lib == "ferroflate" and l not in (7, 8, 9) or lib == top and l == 1  # where fewer other lines are
                 g.append(text(x, y + (-9 if above else 18), str(l), "middle", "soft"))
     own = sorted(by[US])
-    g += line([p[1:] for p in own], theme["us"], 3)
-    for l, x, y in own:
-        g += [mark("circle", x, y, theme["us"], theme, 5.5), text(x + (9 if l >= 9 else 3), y - 10, str(l), "middle", "bold")]
-    return g
+    g += drawn(US, [p[1:] for p in own], theme)
+    return g + [text(x + (9 if l >= 9 else 3), y - 10, str(l), "middle", "bold") for l, x, y in own]
 
 
 def size_chart(by_size, theme):
@@ -716,9 +716,7 @@ def size_chart(by_size, theme):
     py, g = speed_scale(theme, [them[lib, level][0] for them in by_size.values() for lib in libs], (100, 200, 500, 1000, 2000))
     g += ratio_scale(theme, "Size of the data", [(px(n), SIZES[s]) for n, s in enumerate(by_size)])
     for lib in libs:
-        color, shape = LOOKS.get(lib, ("us", "circle"))
-        points = [(px(n), py(them[lib, level][0])) for n, them in enumerate(by_size.values())]
-        g += line(points, theme[color], 3 if lib == US else 2) + [mark(shape, x, y, theme[color], theme, 5.5 if lib == US else 4.5) for x, y in points]
+        g += drawn(lib, [(px(n), py(them[lib, level][0])) for n, them in enumerate(by_size.values())], theme)
     return g
 
 
@@ -730,10 +728,10 @@ def panel(i, name, about, parts):
 def legend(theme, note, away, libs):
     """What is above all charts: the libraries, and a note. libs: all that the charts have"""
     x, out = LEFT, []
-    for lib in [US] + [lib for lib in LOOKS if lib in libs and lib not in NAMED]:
+    for lib in [US] + [lib for lib in LOOKS if lib in libs and lib not in (*NAMED, *OTHERS)] + [lib for lib in OTHERS if lib in libs][:1]:
         color, shape = LOOKS.get(lib, ("us", "circle"))
-        words = called(lib)
-        out += [mark(shape, x + 6, 20, theme[color], theme, 5), text(x + 18, 25, words, kind="bold" if lib == US else "")]
+        words = called(lib) if lib not in OTHERS else ", ".join(called(lib) for lib in OTHERS if lib in libs)
+        out += [mark(shape, x + 6, 20, theme[color], theme, 5 if lib not in OTHERS else 3), text(x + 18, 25, words, kind="bold" if lib == US else "")]
         x += 44 + 7.4 * len(words)
     size = lambda r: f"{min(r):.2f}" if f"{min(r):.2f}" == f"{max(r):.2f}" else f"{min(r):.2f} to {max(r):.2f}"
     left_out = [f"{called(lib, l)} (ratio {size(r)})" for (lib, l), r in sorted(away.items())]
@@ -794,10 +792,9 @@ def memory_by_level(them, whole, ratios, theme):
     for (lib, l), (kb, r) in shown.items():
         by[lib].append((l, px(r), py(kb)))
     for lib in [lib for lib in (*reversed(LOOKS), US) if lib in by]:
-        color, shape = LOOKS.get(lib, ("us", "circle"))
         points, own, done = sorted(by[lib]), lib == US, []
-        g += line([p[1:] for p in points], theme[color], 3 if own else 2) + [mark(shape, x, y, theme[color], theme, 5.5 if own else 4.5) for _, x, y in points]
-        for l, x, y in points[:1] + points[:0:-1]:
+        g += drawn(lib, [p[1:] for p in points], theme)
+        for l, x, y in points[:1] + points[:0:-1] if lib not in OTHERS else ():
             if lib in ("ect", "zopfli", "libslz"):
                 g.append(text(x - 10, y + 4, called(lib), "end", "soft"))
             elif all(abs(x - a) >= 13 or abs(y - b) >= 15 for a, b in done):  # where no other number is in the way
@@ -815,9 +812,8 @@ def memory_by_size(tests, theme):
     py, g = lowest_first(theme, [kb for _, them in columns for kb in them.values()])
     g += ratio_scale(theme, "Size of the data (in pieces: 1 MB in pieces of 64 KB)", [(px(n), name) for n, (name, _) in enumerate(columns)])
     for lib in (*reversed(LOOKS), US):
-        color, shape = LOOKS.get(lib, ("us", "circle"))
         points = [(px(n), py(them[lib])) for n, (_, them) in enumerate(columns) if lib in them]
-        g += line(points, theme[color], 3 if lib == US else 2) + [mark(shape, x, y, theme[color], theme, 5.5 if lib == US else 4.5) for x, y in points]
+        g += drawn(lib, points, theme)
         if lib == "libslz":
             g.append(text(points[0][0], points[0][1] - 10, called(lib), "middle", "soft"))
     return boxes("Size, and times less memory than the best other library:", [(name, min(kb for lib, kb in them.items() if lib != US) / them[US]) for name, them in columns], theme) + g
