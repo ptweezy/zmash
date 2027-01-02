@@ -148,6 +148,14 @@ impl Segment {
     /// `waits`, nothing happens there as long as there are some in the second half.
     #[inline(always)]
     pub(super) fn behind(&mut self, next: Option<&Segment>, lanes: &mut Row, waits: bool) {
+        if !VECTORS {
+            // Each lane also needs what is behind the next one if that one is short.
+            for lane in (0..LANES).rev() {
+                no_unrolling();
+                lanes[lane] &= self.behind_one(next, lane);
+            }
+            return;
+        }
         let far = self.part.min(ROWS) * LANES;
         let next = |row: usize| next.map_or(0, |next| next.cost.as_flattened()[row * LANES + far]);
         let base = next(REACH - 1);
@@ -178,9 +186,6 @@ impl Segment {
             }
             let these: &mut [u8; HALF] = chunk_mut(lanes, from);
             for i in 0..HALF {
-                if !VECTORS {
-                    no_unrolling();
-                }
                 these[i] &= mask(change[i] != 0) as u8;
             }
             if from == 0 {
@@ -194,24 +199,29 @@ impl Segment {
         }
     }
 
-    /// The same for a single lane, if those behind it are done
-    #[inline(always)]
-    pub(super) fn behind_one(&mut self, next: Option<&Segment>, lane: usize) {
-        let far = self.part.min(ROWS) * LANES;
-        let mut first = 0;
+    /// The same for a single lane, if those behind it are done. Returns all bits if it has other costs behind it now.
+    #[inline(never)]
+    pub(super) fn behind_one(&mut self, next: Option<&Segment>, lane: usize) -> u8 {
+        let part = self.part.min(ROWS);
+        if lane * part >= self.len {
+            // It has none of the input.
+            return 0;
+        }
+        let (mut first, mut change) = (0, 0);
         for row in (REACH - 3 - (self.longest | 13) as usize..REACH).rev() {
             no_unrolling();
-            let at = row * LANES + far;
-            let cost = if lane == LANES - 1 {
-                next.map_or(0, |next| next.cost.as_flattened()[at])
-            } else {
-                self.cost.as_flattened()[at + 1 + lane]
-            };
+            // The last lane comes in front of the first one of the next segment.
+            let (from, other) = if lane < LANES - 1 { (Some(&*self), lane + 1) } else { (next, 0) };
+            let cost = from.map_or(0, |from| from.cost.as_flattened()[(row + part) * LANES + other]);
             if row == REACH - 1 {
                 first = cost;
             }
-            self.cost[row][lane] = cost.wrapping_sub(first);
+            let (new, to) = (cost.wrapping_sub(first), &mut self.cost[row][lane]);
+            change |= new ^ *to;
+            *to = new;
         }
+        // The next segment doesn't change from turn to turn.
+        mask(change != 0 && lane != LANES - 1) as u8
     }
 
     /// The position of a lane's row
