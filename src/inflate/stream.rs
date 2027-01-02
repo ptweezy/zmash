@@ -110,11 +110,13 @@ pub(super) const SMALL: usize = 4096;
 const HEADER: usize = 300;
 
 /// Copies the first `n` bytes. If there are only a few, another number each time, `memcpy` often guesses wrong what to do for them.
-/// So this does the same for all numbers up to 16. (Other crates compile `decompress` themselves, and with it this.)
+/// So this does the same for all numbers up to 16. But that takes 12 loads on 32-bit ARM, and RISC-V loads each byte by itself. So these have
+/// `memcpy` for all numbers. (Other crates compile `decompress` themselves, and with it this.)
 #[inline]
 fn copy(from: &[u8], to: &mut [u8], n: usize) {
     const MASKS: [[u8; 16]; 2] = [[0xff; 16], [0; 16]];
-    if let (Some(new), Some(old)) = (from.first_chunk(), to.first_chunk_mut())
+    if !cfg!(any(target_arch = "arm", target_arch = "riscv32", target_arch = "riscv64"))
+        && let (Some(new), Some(old)) = (from.first_chunk(), to.first_chunk_mut())
         && let Some(mask) = MASKS.as_flattened().get(16usize.wrapping_sub(n)..).and_then(|rest| rest.first_chunk())
     {
         let [new, now, mask] = [*new, *old, *mask].map(u128::from_ne_bytes);
