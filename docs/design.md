@@ -99,7 +99,7 @@ The servers and the i7-8700B are GitHub's machines. Others may use them at the s
 
 The memory that a process gets from the system can change its speed, on a Cortex-A72 by up to 15%. So four processes do each test, one after the other, and 16 for decompression on the Cortex-A72. The result is their median.
 
-**Other libraries** are built from the newest source of each, released or not. For libdeflate, ISA-L and zlib-ng, that includes open pull requests that make them faster. [bench/setup.sh](../bench/setup.sh) lists all versions. They are compiled for the CPU at hand (`-march=native`, or `-mcpu=native` on ARM), with clang, or with gcc where clang can't build them, and on a Cortex-A72: libdeflate, ISA-L, zlib-ng, zlib-rs, zlib, Cloudflare zlib, Chromium zlib, miniz_oxide, libslz, Intel QPL (software path), 7-Zip, Zopfli and ECT. A first comparison that picks the fastest ones also has miniz, zultra, klauspost/compress, Wuffs, zune-inflate, fdeflate, dougallj's zlib, AOCL-Compression, Apple's zlib and libcompression, crc32fast, simd-adler32 and crc-fast.
+**Other libraries** are built from the newest source of each, released or not. For libdeflate, ISA-L and zlib-ng, that includes open pull requests that make them faster. [bench/setup.sh](../bench/setup.sh) lists all versions. They are compiled for the CPU at hand (`-march=native`, or `-mcpu=native` on ARM), with clang, or with gcc where clang can't build them, and on a Cortex-A72: libdeflate, ISA-L, zlib-ng, zlib-rs, zlib, Cloudflare zlib, Chromium zlib, miniz_oxide, sirocco, zenflate, lastpng-deflate, libslz, Intel QPL (software path), 7-Zip, Zopfli and ECT. lastpng-deflate only makes zlib streams: for raw data, the benchmark takes off their header and checksum, but the time for the checksum counts. The levels of zenflate are its efforts, which go up to 200. Those above 30 take no part, because the output of version 0.6.1 can be wrong there. A first comparison that picks the fastest ones also has miniz, zultra, klauspost/compress, Wuffs, zune-inflate, fdeflate, dougallj's zlib, AOCL-Compression, Apple's zlib and libcompression, crc32fast, simd-adler32 and crc-fast.
 
 **Data** are the Silesia files, 18 other kinds (JSON, CSV, logs, HTML, DNA, base64, Python code, a program, periods and so on), and pieces of 64 bytes to 64 KB. "Whole files" on this page means 1 MiB from the middle of each of the 12 Silesia files. Speeds are total bytes divided by total time, so slow files count most.
 
@@ -252,7 +252,7 @@ In inputs of up to 4 KB, each of the four ways has the whole input for itself in
 
 Nothing here estimates what the block encoder does: prices are read from the table that writes the block, and the price of a new block is the size of its header, which comes from the encoder, too. Symbols that a block doesn't use yet cost 4 bits more than with the static codes.
 
-The ratio is 2.947. Among other libraries, the smallest outputs are 2.946 (ECT -30250, at about a hundredth of the speed) and 2.940 (Zopfli). All CPUs make the same output, with the same code.
+The ratio is 2.947. Among other libraries, the smallest outputs are 2.946 (ECT -30250, at about a hundredth of the speed), 2.941 (lastpng-deflate -6) and 2.940 (Zopfli). All CPUs make the same output, with the same code.
 
 ### 5. Long matches: one finder for levels 1 to 8
 
