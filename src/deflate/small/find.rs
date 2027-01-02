@@ -67,14 +67,14 @@ zeroable! {
     /// With the numbers in front, compilers need fewer bytes to get at them.
     #[repr(C)]
     pub(crate) struct Finder {
-        /// The length of the text
-        len: usize,
-        /// Where the text begins in the table. Everything before it doesn't count any more, so it needn't be cleared.
-        base: usize,
         /// Where the last match of the `way` ends
         at: usize,
         /// How many literals and matches the new bytes are with those of the `way`
         pub(in crate::deflate) tokens: usize,
+        /// The length of the text
+        len: usize,
+        /// Where the text begins in the table. Everything before it doesn't count any more, so it needn't be cleared.
+        base: usize,
         /// The matches of the way through the whole text, for the block encoder: start, end and distance
         pub(in crate::deflate) way: Matches<[u32; 3 * WAY]>,
         /// For each hash value the last key that had it, which is hash value << 16 | position since the table was cleared

@@ -72,12 +72,12 @@ zeroable! {
         origin: usize,
         /// The place of the input's first byte in what the loops see, or less than 0 if it's in front of that
         first: i64,
-        /// The number of the next string
-        count: u16,
         /// The hash has so many bits less than 32.
         pub(super) shift: u32,
+        /// The number of the next string
+        count: u16,
         /// Strings that are looked at, each with the place of its last byte. (On 64-bit ARM, arrays that begin at a multiple of 4096 take less code.)
-        strings: [u16; PLACES + 2048 - size_of::<usize>() - 8],
+        strings: [u16; PLACES + 2048 - size_of::<usize>() - 7],
         /// A copy of the window and of the new bytes
         text: Text,
         /// For each hash of 3 bytes, the number of the last string with it, or junk. Strings are numbered as they come, and the numbers go around.

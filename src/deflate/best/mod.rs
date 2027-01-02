@@ -157,7 +157,6 @@ zeroable! {
     #[repr(C, align(64))]
     struct Passes {
         which: usize,
-        way: Way,
         /// How far the way goes on behind the start of each lane
         over: [u32; MOST * LANES + 1],
         /// How often each symbol comes in the block that gets prices
@@ -180,6 +179,8 @@ zeroable! {
         on: Row,
         work: Work,
         long: Long,
+        /// It is large, so it's behind the others: what is near the start takes less code.
+        way: Way,
         segments: [Segment; MOST],
     }
 }
