@@ -691,6 +691,7 @@ impl Region<'_, '_, '_> {
                     for bits in &mut bits[..EOB] {
                         *bits = (*bits).max(512 * low).min(512 * high);
                     }
+                    // (These are two loops because LLVM's code for Hexagon leaves out the last rounds of a single one with a condition.)
                     let end = if lap == NEAR { OFFSETS } else { SYMBOLS };
                     for i in LENGTHS..end {
                         no_unrolling();
