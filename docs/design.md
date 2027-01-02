@@ -109,6 +109,7 @@ The ratios are those on the first CPU that has the level. On ARM, those of ISA-L
 | EPYC 7763 | Zen 3 | server | AVX2 |
 | Core i5-12400T | Alder Lake | desktop | AVX2 |
 | Xeon 6975P-C | Granite Rapids | server | AVX-512 |
+| Xeon 8573C | Emerald Rapids | server | AVX-512 |
 | Xeon 8370C | Ice Lake | server | AVX-512 |
 | Core i7-8700B | Coffee Lake | Mac mini | AVX2 |
 | Apple M4 | M4 | Mac mini | NEON |

@@ -19,11 +19,11 @@ Where zmash is weakest today. Everything here is a number that a script can chec
 |---|---|---|---|---|---|
 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 2 | Cortex-A72 | **0.55×** | libdeflate + PRs -1 | 1.03×: 47% less time | Cortex-A76 0.67×, Apple M1 1.01× |
 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 3 | Cortex-A72 | **0.55×** | ferroflate -1 | 1.03×: 47% less time | Cortex-A76 0.66×, Apple M1 1.00× |
-| Decompression in pieces, pieces of 1 KB | Ryzen 7 9800X3D (Zen 5) | **0.63×** | sirocco | 1.03×: 39% less time | EPYC 9V45 0.64×, Core i5-12400T 0.68× |
+| Decompression in pieces, pieces of 1 KB | Ryzen 7 9800X3D (Zen 5) | **0.63×** | sirocco | 1.03×: 39% less time | EPYC 9V45 0.64×, Xeon 8573C 0.67× |
 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 1 | Cortex-A72 | **0.66×** | libdeflate + PRs -1 | 1.03×: 35% less time | Cortex-A76 0.82×, Core i5-12400T 1.03× |
 | Checksums, CRC-32, 64 bytes | Core i7-8700B (Coffee Lake) | **0.71×** | libdeflate + PRs | 1.03×: 31% less time | Neoverse N2 1.06×, Cortex-A72 1.08× |
 | Decompression in pieces, pieces of 4 KB | Neoverse V3 | **0.72×** | sirocco | 1.03×: 30% less time | EPYC 7763 0.81×, Core i7-8700B 0.81× |
-| Checksums, CRC-32, 1 KB | Core i7-8700B (Coffee Lake) | **0.76×** | ISA-L | 1.03×: 26% less time | Xeon 6975P-C 0.91×, Apple M1 0.93× |
+| Checksums, CRC-32, 1 KB | Core i7-8700B (Coffee Lake) | **0.76×** | ISA-L | 1.03×: 26% less time | Xeon 8573C 0.91×, Xeon 6975P-C 0.91× |
 | Decompression, BAM, one piece from zlib -6 | Cortex-A76 | **0.77×** | libdeflate + PRs | 1.03×: 26% less time | Cortex-A72 0.84×, Ryzen 7 9800X3D 0.96× |
 | Decompression, BAM, blocks of 64 KB from zlib -6 | Cortex-A76 | **0.80×** | libdeflate + PRs | 1.03×: 22% less time | Cortex-A72 0.87×, Core i5-12400T 0.90× |
 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 7 | Cortex-A72 | **0.82×** | ferroflate -8 | 1.03×: 21% less time | Cortex-A76 0.96×, Apple M4 1.22× |
