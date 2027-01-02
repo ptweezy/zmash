@@ -443,7 +443,7 @@ def files_alone(data):
 def small(data):
     """Ratio and MB/s of a few levels for small inputs, on one CPU of each kind"""
     cpus, sizes, rows = [c for c in ("zen5", "alderlake", "m4") if c in data], (64, 256, 1024, 4096), []
-    for lib, level in [(US, 1), (US, 3), (US, 8), (US, 9), (US, 10), ("libslz", 1), ("libdeflate+PRs", 1), ("libdeflate+PRs", 6), ("libdeflate+PRs", 12), ("zopfli", 15), ("ect", 9)]:
+    for lib, level in [(US, 1), (US, 3), (US, 8), (US, 9), (US, 10), ("libslz", 1), ("libdeflate+PRs", 1), ("libdeflate+PRs", 6), ("libdeflate+PRs", 12), ("sirocco", 6), ("zenflate", 26), ("lastpng-deflate", 6), ("zopfli", 15), ("ect", 9)]:
         numbers = [[data[c]["c", size].get((lib, level)) for c in cpus] for size in sizes]
         if not any(x for them in numbers for x in them):
             continue
@@ -614,7 +614,10 @@ def grid(data, theme):
 
 # How each library looks in the charts of all levels: color, shape
 LOOKS = {"libdeflate+PRs": ("second", "circle"), "isa-l": ("third", "triangle"), "zlib-ng": ("other", "diamond"), "zlib": ("other", "square"),
+         "sirocco": ("other", "triangle"), "zenflate": ("other", "circle"), "lastpng-deflate": ("other", "down"),
          "ect": ("other", "circle"), "zopfli": ("other", "circle"), "libslz": ("other", "circle")}  # fmt: skip
+NAMED = "ect", "zopfli", "libslz"  # have their names beside their points. The legend has the others
+DOTS = "sirocco", "zenflate", "lastpng-deflate"  # without lines and numbers in the charts of all levels, where those would cover each other
 
 
 def mark(shape, x, y, color, theme, r=4.5):
@@ -622,7 +625,7 @@ def mark(shape, x, y, color, theme, r=4.5):
     if shape == "circle":
         return f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r}" {look}/>'
     a = r + 1
-    corners = {"triangle": ((0, -a), (a, a * 0.8), (-a, a * 0.8)), "diamond": ((0, -a - 0.5), (a + 0.5, 0), (0, a + 0.5), (-a - 0.5, 0)), "square": ((-r, -r), (r, -r), (r, r), (-r, r))}[shape]
+    corners = {"triangle": ((0, -a), (a, a * 0.8), (-a, a * 0.8)), "down": ((0, a), (a, -a * 0.8), (-a, -a * 0.8)), "diamond": ((0, -a - 0.5), (a + 0.5, 0), (0, a + 0.5), (-a - 0.5, 0)), "square": ((-r, -r), (r, -r), (r, r), (-r, r))}[shape]
     return f'<polygon points="{" ".join(f"{x + dx:.1f},{y + dy:.1f}" for dx, dy in corners)}" {look}/>'
 
 
@@ -683,6 +686,9 @@ def level_chart(them, speeds, theme, away):
     for lib in [lib for lib in reversed(LOOKS) if lib in by]:
         color, shape = theme[LOOKS[lib][0]], LOOKS[lib][1]
         points = sorted(by[lib])
+        if lib in DOTS:
+            g += [mark(shape, x, y, color, theme, 3.5) for _, x, y in points]
+            continue
         g += line([p[1:] for p in points], color)
         g += [mark(shape, x, y, color, theme) for _, x, y in points]
         for l, x, y in points:
@@ -720,18 +726,18 @@ def panel(i, name, about, parts):
     return f'<g transform="translate({i % 2 * W} {HEAD + i // 2 * H})">{"".join(parts)}</g>'
 
 
-def legend(theme, note, away):
-    """What is above all charts: the libraries, and a note"""
+def legend(theme, note, away, libs):
+    """What is above all charts: the libraries, and a note. libs: all that the charts have"""
     x, out = LEFT, []
-    for lib in (US, "libdeflate+PRs", "isa-l", "zlib-ng", "zlib"):
+    for lib in [US] + [lib for lib in LOOKS if lib in libs and lib not in NAMED]:
         color, shape = LOOKS.get(lib, ("us", "circle"))
         words = called(lib)
         out += [mark(shape, x + 6, 20, theme[color], theme, 5), text(x + 18, 25, words, kind="bold" if lib == US else "")]
         x += 44 + 7.4 * len(words)
     size = lambda r: f"{min(r):.2f}" if f"{min(r):.2f}" == f"{max(r):.2f}" else f"{min(r):.2f} to {max(r):.2f}"
-    left_out = " and ".join(f"{called(lib, l)} (ratio {size(r)})" for (lib, l), r in sorted(away.items()))
+    left_out = [f"{called(lib, l)} (ratio {size(r)})" for (lib, l), r in sorted(away.items())]
     if left_out:
-        note += f": {left_out}"
+        note += f": {' and '.join([*filter(None, [', '.join(left_out[:-1])]), left_out[-1]])}"
     return [*out, text(LEFT, 50, f"The numbers are levels. {note}. “Smallest”: no other library's output is as small.", kind="soft")]
 
 
@@ -743,7 +749,7 @@ def level_lines(data, theme, which):
         name, design, kind, _ = CPUS[c]
         parts = boxes(OUTPUT, [(str(l), beside(data[c], "c", 0, l)[0]) for l in LEVELS], theme) + level_chart(data[c]["c", 0], speeds, theme, away)
         charts.append(panel(i, name, ", ".join(w for w in (design, kind) if w not in name), parts))
-    head = legend(theme, "Left of the charts", away)
+    head = legend(theme, "Left of the charts", away, {lib for c in which for lib, _ in data[c]["c", 0]})
     return svg(2 * W, HEAD + (len(which) + 1) // 2 * H, "Speed and size of the output of every level, zmash beside other libraries", theme, head + charts)
 
 
@@ -763,7 +769,7 @@ def average_lines(data, theme):
     charts = [panel(0, f"Compression, average of {len(data)} CPUs", "files of 1 MB", parts)]
     parts = boxes("Size, and times as fast as the best other library:", [(SIZES[s], factor("d", s, None)) for s in sizes], theme)
     charts.append(panel(1, f"Decompression, average of {len(data)} CPUs", "streams of zlib -6", parts + size_chart({s: numbers("d", s) for s in sizes}, theme)))
-    return svg(2 * W, HEAD + H, AVERAGE, theme, legend(theme, "Left of the first chart", away) + charts)
+    return svg(2 * W, HEAD + H, AVERAGE, theme, legend(theme, "Left of the first chart", away, {lib for lib, _ in [*them, *numbers("d", 0)]}) + charts)
 
 
 def lowest_first(theme, values):
@@ -825,7 +831,7 @@ def memory_lines(theme):
         ("Compression, small data", small, memory_by_level(tests["c", 4096], files * 4096, (2.1, 2.15, 2.2, 2.25, 2.3), theme)),
         ("Decompression", "streams of zlib -6", memory_by_size(tests, theme)),
     ]
-    head = legend(theme, "", {})[:-1]
+    head = legend(theme, "", {}, {lib for test in tests.values() for lib, _ in test})[:-1]
     head.append(text(LEFT, 50, "Lower is better. The numbers are levels. Below 1×, zmash needs more. “Smallest”: no other library's output is as small. x86-64, without input and output.", kind="soft"))
     return svg(2 * W, HEAD + 2 * H, MEMORY_WORDS, theme, head + [panel(i, *c) for i, c in enumerate(charts)])
 
@@ -911,6 +917,7 @@ def main():
         (ROOT / f"docs/memory{kind}.svg").write_text(memory_lines(theme))
         (ROOT / f"docs/sizes{kind}.svg").write_text(binary_sizes(theme))
     some = {("libslz", 1), ("isa-l", 0), ("isa-l", 1), ("isa-l", 3), ("zlib-ng", 1), ("zlib", 6), ("libdeflate+PRs", 1), ("ect", 9), ("zopfli", 15)} | {("libdeflate+PRs", l) for l in (2, 5, 6, 7, 9, 10, 12)}
+    some |= {("sirocco", l) for l in (1, 6, 9)} | {("zenflate", l) for l in (9, 15, 30)} | {("lastpng-deflate", l) for l in (1, 2, 6)}
     grid_words, lines_words = "How many times as fast zmash is as the best other library, for each task and CPU", "Speed and ratio of every level of zmash and other libraries, with a chart for each CPU"
     grids = lambda up: "\n\n".join(f"**{name}**\n\n{picture(f'cpus-{cpus}', f'{grid_words}, {name}', up)}" for cpus, name, _ in both(data))
     few = {c: data[c] for c in SOME if c in data}
