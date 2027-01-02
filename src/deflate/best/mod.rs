@@ -508,15 +508,13 @@ impl Region<'_, '_, '_> {
             sizes.0.min(sizes.1)
         };
         if number < PASSES {
-            // With a single offset, it matters less where a match ends, because all pieces get joined. With up to 128 bytes in a lane, pass 5 does it
-            // anyway.
+            // With a single offset, it matters less where a match ends, because all pieces get joined.
             let mut offsets = 0;
             for &count in &self.passes.counts[OFFSETS..SYMBOLS] {
                 no_unrolling();
                 offsets += (count > 0) as u32;
             }
-            let flat = is(FLAT) && offsets > 1 && size < bytes as u64 / 4;
-            self.flat = flat && (number == PASSES - 1 || self.source.rows > 128);
+            self.flat = is(FLAT) && offsets > 1 && size < bytes as u64 / 4;
             self.pass(b, number);
         }
         // The stream stores the bytes of a block if they take less. 65,535 of them have a header with 5 bytes. Such a block has no prices, and that's
