@@ -443,7 +443,7 @@ def files_alone(data):
 def small(data):
     """Ratio and MB/s of a few levels for small inputs, on one CPU of each kind"""
     cpus, sizes, rows = [c for c in ("zen5", "alderlake", "m4") if c in data], (64, 256, 1024, 4096), []
-    for lib, level in [(US, 1), (US, 3), (US, 8), (US, 9), (US, 10), ("libslz", 1), ("libdeflate+PRs", 1), ("libdeflate+PRs", 6), ("libdeflate+PRs", 12), ("sirocco", 6), ("zenflate", 26), ("lastpng-deflate", 6), ("zopfli", 15), ("ect", 9)]:
+    for lib, level in [(US, 1), (US, 3), (US, 8), (US, 9), (US, 10), ("libslz", 1), ("libdeflate+PRs", 1), ("libdeflate+PRs", 6), ("libdeflate+PRs", 12), ("sirocco", 6), ("zenflate", 26), ("lastpng-deflate", 6), ("zlib-turbo", 12), ("ferroflate", 10), ("zopfli", 15), ("ect", 9)]:
         numbers = [[data[c]["c", size].get((lib, level)) for c in cpus] for size in sizes]
         if not any(x for them in numbers for x in them):
             continue
@@ -615,9 +615,10 @@ def grid(data, theme):
 # How each library looks in the charts of all levels: color, shape
 LOOKS = {"libdeflate+PRs": ("second", "circle"), "isa-l": ("third", "triangle"), "zlib-ng": ("other", "diamond"), "zlib": ("other", "square"),
          "sirocco": ("other", "triangle"), "zenflate": ("other", "circle"), "lastpng-deflate": ("other", "down"),
+         "zlib-turbo": ("other", "square"), "ferroflate": ("other", "diamond"),
          "ect": ("other", "circle"), "zopfli": ("other", "circle"), "libslz": ("other", "circle")}  # fmt: skip
 NAMED = "ect", "zopfli", "libslz"  # have their names beside their points. The legend has the others
-DOTS = "sirocco", "zenflate", "lastpng-deflate"  # without lines and numbers in the charts of all levels, where those would cover each other
+DOTS = "sirocco", "zenflate", "lastpng-deflate", "zlib-turbo", "ferroflate"  # without lines and numbers in the charts of all levels, where those would cover each other
 
 
 def mark(shape, x, y, color, theme, r=4.5):
@@ -918,6 +919,7 @@ def main():
         (ROOT / f"docs/sizes{kind}.svg").write_text(binary_sizes(theme))
     some = {("libslz", 1), ("isa-l", 0), ("isa-l", 1), ("isa-l", 3), ("zlib-ng", 1), ("zlib", 6), ("libdeflate+PRs", 1), ("ect", 9), ("zopfli", 15)} | {("libdeflate+PRs", l) for l in (2, 5, 6, 7, 9, 10, 12)}
     some |= {("sirocco", l) for l in (1, 6, 9)} | {("zenflate", l) for l in (9, 15, 30)} | {("lastpng-deflate", l) for l in (1, 2, 6)}
+    some |= {("zlib-turbo", l) for l in (1, 6, 12)} | {("zflate", l) for l in (1, 6, 12)} | {("ferroflate", l) for l in (1, 4, 7, 9, 10)}
     grid_words, lines_words = "How many times as fast zmash is as the best other library, for each task and CPU", "Speed and ratio of every level of zmash and other libraries, with a chart for each CPU"
     grids = lambda up: "\n\n".join(f"**{name}**\n\n{picture(f'cpus-{cpus}', f'{grid_words}, {name}', up)}" for cpus, name, _ in both(data))
     few = {c: data[c] for c in SOME if c in data}

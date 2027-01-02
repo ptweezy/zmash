@@ -54,26 +54,28 @@ if wants compress; then
 	add libdeflate-prs libdeflate+PRs=1,2,3,4,5,6,7,8,9,10,11,12; add isal isa-l=0,1,2,3
 	add libslz libslz=1; add zlib-ng zlib-ng=1,2,3,6,9; add zlib zlib=6,9
 	add sirocco; add zenflate zenflate=1,9,15,22; add lastpng-deflate lastpng-deflate=1,2,3
-	t c -m c -r 5 -T 12 "${levels[@]}"
-	t c -m c -r 9 -T 9 -s 64,256,1024,4096 -B 32768 "${levels[@]}"
+	add zlib-turbo zlib-turbo=1,4,6,9; add zflate zflate=1,3,6,9; add ferroflate
+	t c -m c -r 5 -T 16 "${levels[@]}"
+	t c -m c -r 9 -T 12 -s 64,256,1024,4096 -B 32768 "${levels[@]}"
 fi
 if wants decompress; then
-	libs=$to/zmash.$X; for l in libdeflate-prs isal zlib-ng zlib sirocco zenflate; do add $l; done
+	libs=$to/zmash.$X; for l in libdeflate-prs isal zlib-ng zlib sirocco zenflate zlib-turbo zflate ferroflate; do add $l; done
 	z=$(find_it zlib) l=$(find_it libdeflate)
-	t d -m d -r 15 -T 5 -S "$z:6"
-	t d -m d -r 15 -T 5 -s 64,256,1024,4096,65536 -B 131072 -S "$z:6,$l:12"
+	t d -m d -r 15 -T 7 -S "$z:6"
+	t d -m d -r 15 -T 7 -s 64,256,1024,4096,65536 -B 131072 -S "$z:6,$l:12"
 fi
 if wants pieces; then
 	# gzip files that arrive bit by bit, like everything that a program gets from a network
-	libs=$to/zmash.$X; for l in isal zlib-ng zlib zlib-rs dougallj chromium cloudflare sirocco zenflate; do add $l; done
-	for n in 1024 4096 65536; do t "s$n" -m ds -f gzip -k "$n,65536" -r 15 -T 2 -S "$(find_it zlib):6"; done
+	libs=$to/zmash.$X; for l in isal zlib-ng zlib zlib-rs dougallj chromium cloudflare sirocco zenflate zlib-turbo ferroflate; do add $l; done
+	for n in 1024 4096 65536; do t "s$n" -m ds -f gzip -k "$n,65536" -r 15 -T 2.5 -S "$(find_it zlib):6"; done
 fi
 if wants checksums; then
-	libs=$to/zmash.$X; for l in libdeflate-prs isal zlib-ng zlib crcfast crc32fast dougallj zenflate; do add $l; done
-	t k -m k -r 20 -T 2 -s 64,-64,1024,-1024,65536,0 -B 262144
+	libs=$to/zmash.$X; for l in libdeflate-prs isal zlib-ng zlib crcfast crc32fast dougallj zenflate zlib-turbo zflate; do add $l; done
+	t k -m k -r 20 -T 2.5 -s 64,-64,1024,-1024,65536,0 -B 262144
 fi
 if wants smallest; then
-	libs= levels=() processes=1; add ect ect=9; add zopfli zopfli=15; add zenflate zenflate=23,26,30; add lastpng-deflate lastpng-deflate=5,6; libs=${libs#,}
+	libs= levels=() processes=1; add ect ect=9; add zopfli zopfli=15; add zenflate zenflate=23,26,30; add lastpng-deflate lastpng-deflate=5,6
+	add zlib-turbo zlib-turbo=10,11,12; add zflate zflate=10,12; libs=${libs#,}
 	t c -m c -r 1 "${levels[@]}"
 	t c -m c -r 1 -s 64,256,1024,4096 -B 32768 "${levels[@]}"
 fi
@@ -81,7 +83,7 @@ if wants files; then
 	# Only sizes count here, so all cores work at once
 	libs=$to/zmash.$X levels=(-L zmash=10)
 	add libdeflate-prs libdeflate+PRs=12; add 7zip 7zip=10; add zultra; add zopfli zopfli=15; add ect ect=9,10060,30250
-	add zenflate zenflate=30; add lastpng-deflate lastpng-deflate=6
+	add zenflate zenflate=30; add lastpng-deflate lastpng-deflate=6; add zlib-turbo zlib-turbo=12; add ferroflate ferroflate=10
 	for d in s1 g1; do
 		(cd "$B/corpus/$d" && ls | xargs -P "$(getconf _NPROCESSORS_ONLN)" -I{} "$to/bench" -R "$libs" -m c -r 1 "${levels[@]}" -- {} 2>"$to/err" | sed "s/^/f$d	/")
 		grep -E 'FAILED|skipped' "$to/err" >&2 || true
@@ -92,17 +94,18 @@ if wants dna; then
 	data=dna libs=$to/zmash.$X levels=()
 	add libdeflate-prs; add isal; add zlib-ng zlib-ng=1,2,3,6,9; add zlib zlib=1,6,9
 	add sirocco; add zenflate zenflate=1,9,15,22; add lastpng-deflate lastpng-deflate=1,2,3
+	add zlib-turbo zlib-turbo=1,4,6,9; add zflate zflate=1,3,6,9; add ferroflate
 	z=$(find_it zlib) l=$(find_it libdeflate)
-	t nc -m c -r 5 -T 6 -s 65280 -B 2097152 "${levels[@]}"
-	t nd -m d -r 15 -T 5 -s 65280 -S "$z:6,$l:6"
-	t nd -m d -r 9 -T 5 -S "$z:6"
+	t nc -m c -r 5 -T 8 -s 65280 -B 2097152 "${levels[@]}"
+	t nd -m d -r 15 -T 7 -s 65280 -S "$z:6,$l:6"
+	t nd -m d -r 9 -T 7 -S "$z:6"
 fi
 if wants memory; then
 	# This counts pages, which doesn't depend on what else the machine does, so all cores work at once. Each writes whole lines.
 	cc -std=gnu11 -O2 -rdynamic bench/memory.c -ldl -lpthread -o "$to/memory"
 	libs=$to/zmash.$X; m() { local f; f=$(find_it "$1"); [ -z "$f" ] || libs="$libs $f${2:+=$2}"; }
 	m libdeflate-prs 1,2,3,4,5,6,7,8,9,10,11,12; m isal; m zlib 1,6,9; m zlib-ng 1,6,9; m zlib-rs 1,6,9; m miniz_oxide 1,6,9; m libslz 1; m ect 9; m zopfli 15
-	m sirocco 1,6,9; m zenflate 1,9,15,22,30; m lastpng-deflate 1,2,3,6
+	m sirocco 1,6,9; m zenflate 1,9,15,22,30; m lastpng-deflate 1,2,3,6; m zlib-turbo 1,6,9,12; m zflate 1,6,9,12; m ferroflate 1,4,7,9,10
 	for f in "$B"/corpus/s1/*; do for l in $libs; do echo "$f $l"; done; done | xargs -P "$(getconf _NPROCESSORS_ONLN)" -L 1 \
 		sh -c '"$0" -s 1024,4096,65536,0 "$1:6" "$2" "$3" 2>&1 | sed -u "s/^/m	/"' "$to/memory" "$(find_it zlib)"
 fi
