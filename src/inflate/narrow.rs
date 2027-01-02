@@ -10,13 +10,14 @@ pub(super) const OFFSET_MAX: u32 = 32 - LITLEN_BITS as u32;
 /// So many bytes are copied at once.
 const UNIT: usize = if PLAIN_32 { 4 } else { 16 };
 
-/// The same as `fast` in `single.rs`. Tables with [`LITLEN_BITS`] have a loop of their own, in which the compiler knows how many bits the
-/// index has. If only a [`Large`] one can have so many, then the index contains all extra bits of a length, unless the entry is `SPECIAL`
-/// anyway.
+/// The same as `fast` in `single.rs`. Tables with more bits than any [`Small`] one have a loop of their own, in which the compiler knows how many
+/// there are, and that the index contains all extra bits of a length, unless the entry is `SPECIAL` anyway.
 #[inline(never)]
 pub(super) fn fast(t: &View, s: &mut Input, out: &mut Output) -> (u64, usize) {
-    if let Some(litlen) = t.litlen.first_chunk::<{ 1 << LITLEN_BITS }>() {
-        return fast_loop::<{ LITLEN_BITS > SMALL_BITS }>(|b| litlen[b as usize % (1 << LITLEN_BITS)], t, s, out);
+    if LITLEN_BITS > SMALL_BITS
+        && let Some(litlen) = t.litlen.first_chunk::<{ 1 << LITLEN_BITS }>()
+    {
+        return fast_loop::<true>(|b| litlen[b as usize % (1 << LITLEN_BITS)], t, s, out);
     }
     let Some(mask) = t.litlen.len().checked_sub(1) else { return (s.pos, out.at) };
     fast_loop::<false>(|b| t.litlen[b as usize & mask], t, s, out)
