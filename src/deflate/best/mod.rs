@@ -691,14 +691,15 @@ impl Region<'_, '_, '_> {
                     for bits in &mut bits[..EOB] {
                         *bits = (*bits).max(512 * low).min(512 * high);
                     }
-                    for i in LENGTHS..if lap == NEAR { OFFSETS } else { SYMBOLS } {
+                    let end = if lap == NEAR { OFFSETS } else { SYMBOLS };
+                    for i in LENGTHS..end {
                         no_unrolling();
-                        let price = 512 * (2 + (EXTRA[i - EOB - 1] & 95) as u16);
-                        bits[i] = price;
-                        if i >= OFFSETS {
-                            // Behind the offsets are the least prices of all that are farther away.
-                            bits[i + 31] = price;
-                        }
+                        bits[i] = 512 * (2 + (EXTRA[i - EOB - 1] & 95) as u16);
+                    }
+                    // Behind the offsets are the least prices of all that are farther away.
+                    for i in OFFSETS + 1..end {
+                        no_unrolling();
+                        bits[i + 31] = bits[i];
                     }
                 }
             }
