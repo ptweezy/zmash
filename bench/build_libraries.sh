@@ -74,7 +74,16 @@ b_zultra() { local d=$SRC/zultra/src; link zultra -I"$d" -I"$d/huffman" -I"$d/li
 b_wuffs() { link wuffs -w -I"$SRC/wuffs/release/c" "$AD/ad_wuffs.c"; }
 b_7z() { local d=$SRC/7zip f; mkdir -p "$B/7z"; for f in Alloc CpuArch HuffEnc LzFind LzFindOpt Sort; do $CC $F -w -DZ7_ST -c -o "$B/7z/$f.o" "$d/C/$f.c" || return 1; done; for f in CPP/7zip/Compress/{DeflateEncoder,DeflateDecoder,LzOutWindow,BitlDecoder} CPP/7zip/Common/{InBuffer,OutBuffer,StreamObjects,StreamUtils,CWrappers} CPP/Common/{MyWindows,MyString,MyVector,NewHandler,IntToString,StringConvert,UTFConvert}; do [ -f "$d/$f.cpp" ] || continue; $CXX $F -w -DZ7_ST -DNO_BLAKE2 -fvisibility=hidden -c -o "$B/7z/$(basename $f)_.o" "$d/$f.cpp" || return 1; done; linkxx 7zip -w -DZ7_ST -DVER='"26.06"' -I"$d" "$AD/ad_7z.cpp" "$B"/7z/*.o; }
 b_zlibrs() { local rf="-Cllvm-args=-enable-dfa-jump-thread"; [ -n "$NAT" ] && rf="$rf -Ctarget-cpu=native"; rf="$rf $RUSTOPT"; ( cd "$SRC/zlib-rs/libz-rs-sys-cdylib" && RUSTFLAGS="$rf" CARGO_TARGET_DIR="$B/zlibrs" cargo build -q --release ) 2>"$B/zlibrs.log" && z zlib-rs "$SRC/zlib" "$B/zlibrs/release/libz_rs.a" -DVER="\"0.6.10-$(ver zlib-rs)\"" -I"$B/zlib" -lm && whole zlib-rs "$B/zlibrs/release/libz_rs.$SO"; }
-b_rust() { mkdir -p "$B/rs/src" && sed "s|@SRC@|$SRC|" "$HERE/libraries-rs/Cargo.toml.in" > "$B/rs/Cargo.toml" && cp "$HERE/libraries-rs/src/lib.rs" "$B/rs/src/" && ( cd "$B/rs" && RUSTFLAGS="${NAT:+-Ctarget-cpu=native}" cargo build -q --release ) 2>"$B/rs.log" || return 1; local p n d s; for p in miniz_oxide:RS_MINIZ:miniz_oxide fdeflate:RS_FDEFLATE:fdeflate zune:RS_ZUNE:zune-image crc32fast:RS_CRC32FAST:crc32fast crcfast:RS_CRCFAST:crc-fast; do IFS=: read -r n d s <<<"$p"; link "$n" -D"$d" -DVER="\"$(ver "$s")\"" "$AD/ad_rust.c" "$B/rs/target/release/liblibraries_rs.a" -lm || return 1; done; }
+# Rust libraries: rs NAME FEATURES [RUSTFLAGS] builds those of libraries-rs. Cargo wants to see all that are listed there, also those
+# that aren't used. So the ones that aren't there have to go.
+rs() {
+	local d=$B/$1 line path; mkdir -p "$d/src" && cp "$HERE"/libraries-rs/src/*.rs "$d/src/" || return 1
+	while IFS= read -r line; do path=${line#*path = \"}; [ "$path" = "$line" ] || [ -d "${path%%\"*}" ] || continue; printf '%s\n' "$line"; done \
+		< <(sed "s|@SRC@|$SRC|" "$HERE/libraries-rs/Cargo.toml.in") >"$d/Cargo.toml"
+	( cd "$d" && RUSTFLAGS="${3:-} ${NAT:+-Ctarget-cpu=native}" cargo build -q --release --features "$2" ) 2>"$d.log"
+}
+rslink() { link "$1" -D"$2" -DVER="\"$(ver "$3")\"" "$AD/ad_rust.c" "$B/$4/target/release/liblibraries_rs.a" -lm; } # LIBRARY DEFINE FOLDER NAME
+b_rust() { rs rust miniz_oxide,fdeflate,zune-inflate,crc32fast,crc-fast,simd-adler32 && rslink miniz_oxide RS_MINIZ miniz_oxide rust && rslink fdeflate RS_FDEFLATE fdeflate rust && rslink zune RS_ZUNE zune-image rust && rslink crc32fast RS_CRC32FAST crc32fast rust && rslink crcfast RS_CRCFAST crc-fast rust; }
 b_go() { [ "$OS" = Linux ] && command -v go >/dev/null || return 1; mkdir -p "$B/go" && sed "s|@SRC@|$SRC|" "$HERE/libraries-go/go.mod.in" > "$B/go/go.mod" && cp "$HERE/libraries-go/main.go" "$B/go/" && ( cd "$B/go" && GOAMD64=${GOAMD64:-v3} GOFLAGS=-mod=mod go build -buildmode=c-shared -o "$O/libkp.so" . ) && $CC $F -fvisibility=hidden -shared -DVER="\"$(ver klauspost)\"" -I"$O" -o "$O/klauspost.so" "$AD/ad_go.c" "$O/libkp.so" -Wl,-rpath,'$ORIGIN'; }
 b_apple() { [ "$OS" = Darwin ] || return 1; link apple "$AD/ad_apple.c" -lcompression; }
 b_shapes() { link shapes -Wall "$AD/ad_shapes.c"; }
