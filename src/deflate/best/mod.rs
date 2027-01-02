@@ -821,7 +821,8 @@ impl Region<'_, '_, '_> {
                 match source.cpu {
                     Some(cpu) => path(cpu, segment, work, prices, lanes, hope),
                     None if path::VECTORS => plain(segment, work, prices, lanes, hope),
-                    None => single(segment, work, prices, lanes, 0..LANES, hope),
+                    // For a short input, there is less to go through, but all lanes need to know that there are no wishes.
+                    None => single(segment, work, prices, lanes, 0..source.lanes + hope as usize * LANES, hope),
                 }
             );
         }
