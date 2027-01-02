@@ -63,26 +63,41 @@ const BEFORE: usize = if cfg!(any(target_arch = "x86_64", target_arch = "x86")) 
 /// Appends 3 tokens at a time, and then 4 literals at a time.
 #[inline(always)]
 fn in_groups(table: &Table, part: &Part, out: &mut BitWriter) {
+    const { assert!(GROUP * LITLEN_LIMIT as usize <= Tail::MOST as usize) };
     let not_extra = if BEFORE != 0 { hidden(!0 >> 16) } else { 0 };
-    let mut words = crate::common::part(part.0, HEAD - BEFORE..);
+    let (mut words, mut literals) = (crate::common::part(part.0, HEAD - BEFORE..), part.1);
     loop {
         let mut left = None;
         if let Some(mut tail) = out.tail() {
-            while let Some(group) = words.first_chunk::<{ BEFORE + TRIPLE }>() {
-                let tokens: &[_; TRIPLE] = group.last_chunk().unwrap();
-                let all = join(if BEFORE != 0 {
-                    // The extra bits get into the highest 16 bits without a shift, of which many of these CPUs can do only two per
-                    // cycle, by reading what begins 6 bytes before them.
-                    let bytes = group.as_flattened();
-                    let extra = |i: usize| u64::from_le_bytes(*bytes[4 * HEAD - 6 + 4 * i..].first_chunk().unwrap());
-                    core::array::from_fn(|i| table[index(&tokens[i])] | extra(i) & !not_extra)
+            loop {
+                let all = if let Some(group) = words.first_chunk::<{ BEFORE + TRIPLE }>() {
+                    let tokens: &[_; TRIPLE] = group.last_chunk().unwrap();
+                    let all = join(if BEFORE != 0 {
+                        // The extra bits get into the highest 16 bits without a shift, of which many of these CPUs can do only two per
+                        // cycle, by reading what begins 6 bytes before them.
+                        let bytes = group.as_flattened();
+                        let extra =
+                            |i: usize| u64::from_le_bytes(*bytes[4 * HEAD - 6 + 4 * i..].first_chunk().unwrap());
+                        core::array::from_fn(|i| table[index(&tokens[i])] | extra(i) & !not_extra)
+                    } else {
+                        tokens.map(|token| whole_entry(table, token))
+                    });
+                    if unlikely(!Tail::fits(all.1)) {
+                        break;
+                    }
+                    words = &words[TRIPLE..];
+                    all
+                } else if words.len() <= BEFORE
+                    && let Some(group) = literals.first_chunk::<GROUP>()
+                {
+                    // Shifts are cheaper than four loads, but many x86 CPUs can do only two per cycle.
+                    let all = u32::from_le_bytes(*group);
+                    let byte = |i: usize| if BEFORE != 0 { group[i] } else { (all >> (8 * i)) as u8 };
+                    literals = &literals[GROUP..];
+                    join(core::array::from_fn::<_, GROUP, _>(|i| table[byte(i) as usize]))
                 } else {
-                    tokens.map(|token| whole_entry(table, token))
-                });
-                if unlikely(!Tail::fits(all.1)) {
                     break;
-                }
-                words = &words[TRIPLE..];
+                };
                 if !tail.append(all) {
                     left = Some(all);
                     break;
@@ -91,39 +106,18 @@ fn in_groups(table: &Table, part: &Part, out: &mut BitWriter) {
             let state = tail.state();
             out.set(state);
         }
-        // Three tokens where the output begins or ends, and one if three have too many bits, or at the end
+        // A group where the output begins or ends, and a single token if three have too many bits, or at the end
         out.append(if let Some((word, bits)) = left {
             word & !63 | bits & 63
         } else if let Some(&[.., token]) = words.first_chunk::<{ BEFORE + 1 }>() {
             words = &words[1..];
             whole_entry(table, token)
+        } else if let Some((&byte, rest)) = literals.split_first() {
+            literals = rest;
+            table[byte as usize]
         } else {
             break;
         });
-    }
-    write_literals(table, part.1, out);
-}
-
-#[inline(always)]
-fn write_literals(table: &Table, mut literals: &[u8], out: &mut BitWriter) {
-    const { assert!(GROUP * LITLEN_LIMIT as usize <= Tail::MOST as usize) };
-    loop {
-        if let Some(mut tail) = out.tail() {
-            while let Some(group) = literals.first_chunk::<GROUP>() {
-                // Shifts are cheaper than four loads, but many x86 CPUs can do only two per cycle.
-                let all = u32::from_le_bytes(*group);
-                let byte = |i: usize| if BEFORE != 0 { group[i] } else { (all >> (8 * i)) as u8 };
-                if !tail.append(join(core::array::from_fn::<_, GROUP, _>(|i| table[byte(i) as usize]))) {
-                    break;
-                }
-                literals = &literals[GROUP..];
-            }
-            let state = tail.state();
-            out.set(state);
-        }
-        let Some((&byte, rest)) = literals.split_first() else { break };
-        out.append(table[byte as usize]);
-        literals = rest;
     }
 }
 
