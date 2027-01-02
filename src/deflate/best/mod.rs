@@ -309,22 +309,19 @@ impl Region<'_, '_, '_> {
         let rows = if (129..136).contains(&rows) { 136 } else { rows };
         (source.lanes, source.rows) = ((rest / rows) as usize + 1, rows as usize);
         source.few = source.rows;
-        for (k, segment) in passes.segments.iter_mut().enumerate() {
+        let mut k = 0;
+        while k * LANES < source.lanes {
             no_unrolling();
-            if k * LANES < source.lanes {
-                prof!(lists, segment.lay(source, &mut passes.long, k));
-            }
+            prof!(lists, part_mut(&mut passes.segments, k).lay(source, &mut passes.long, k));
+            k = hidden(k + 1);
         }
         // The block that goes on is all that's left of the last region.
         passes.way.count = passes.tally();
         (passes.way.first, passes.way.offset) = (0, 0);
         (passes.which, passes.ends[1]) = (1, source.lanes);
         // Each digit is the number of a pass: those of level 10, and those of level 9
-        let mut all = [0x654_3210u32, 0x6210];
+        let mut left = if size < SMALL { 0x632u32 } else { 0x654_3210 };
         let mut fixed = u64::MAX;
-        if size < SMALL {
-            all = [0x632, 0x62];
-        }
         // With a match over more than two lanes or a quarter of the input, there may not be much else than repetitions.
         let repeats = 2 * (passes.segments[0].longest as usize + 3) > size.min(8 * self.source.rows);
         if size < 2 * SMALL || repeats {
@@ -332,10 +329,10 @@ impl Region<'_, '_, '_> {
             mix(&passes.counts, &self.stream.constants.table, 0, &mut passes.bits[1]);
             self.pass(1, PASSES);
             self.passes.count(1, 1);
-            // No other codes would be better if the best ones for its symbols take much more.
+            // No other codes would be better if the best ones for its symbols take much more: for repetitions, that's an eighth.
             let size;
             (size, fixed) = self.price(TRIAL - 1, 48, 0);
-            let least = choose(repeats, 36 * fixed / 32, 37 * fixed / 32 + 16);
+            let least = (37 - repeats as u64) * fixed / 32 + 16 * !repeats as u64;
             if least <= size {
                 return self.source.lanes;
             }
@@ -346,7 +343,7 @@ impl Region<'_, '_, '_> {
             self.passes.counts = self.passes.fronts[0];
         }
         self.literals();
-        let (mut count, mut left, mut total) = (1, all[self.source.less() as usize], 0);
+        let (mut count, mut total) = (1, 0);
         while left != 0 {
             let number = left as usize % 16;
             left >>= 4;
@@ -393,7 +390,7 @@ impl Region<'_, '_, '_> {
                 0x6543 => size <= 8 << 10 && before.min(total) >= 3 * (self.source.end - self.stream.at()) as u64,
                 _ => left == 0x654 && self.picked == 0,
             };
-            if enough {
+            if enough && !self.source.less() {
                 let [one, other] = self.passes.groups.each_ref().map(|all| all.as_flattened());
                 let mut i = self.source.lanes * SYMBOLS;
                 while i > 0 && one.get(i - 1) == other.get(i - 1) {
@@ -407,7 +404,7 @@ impl Region<'_, '_, '_> {
             if if self.source.less() { 1 << CUT } else { BORDERS } >> number & 1 != 0 {
                 count = prof!(ends, self.cut());
                 self.many = count >= (size / 1024).max(32);
-                if self.many {
+                if self.many || self.source.less() {
                     // After the last cut, only the last pass is left.
                     left = if number == 1 { 0x643 } else { 0x6 };
                 }
