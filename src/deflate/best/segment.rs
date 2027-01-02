@@ -144,12 +144,11 @@ impl Segment {
 
     /// Puts the first rows of each lane behind the end of the lane before it, with what they cost in the last pass, compared to the row right behind
     /// it. Behind the last lane is the first one of the next segment. At the end of the input, there have to be zeros: what an earlier input has left
-    /// in the next segment would change the way. Returns the lanes that are on and have other costs behind them now. If the first half of them
+    /// in the next segment would change the way. Of the `lanes`, only those stay on that have other costs behind them now. If the first half of them
     /// `waits`, nothing happens there as long as there are some in the second half.
     #[inline(always)]
-    pub(super) fn behind(&mut self, next: Option<&Segment>, on: &Row, waits: bool) -> Row {
+    pub(super) fn behind(&mut self, next: Option<&Segment>, lanes: &mut Row, waits: bool) {
         let far = self.part.min(ROWS) * LANES;
-        let mut lanes = [0; LANES];
         let next = |row: usize| next.map_or(0, |next| next.cost.as_flattened()[row * LANES + far]);
         let base = next(REACH - 1);
         let cost = Cell::from_mut(self.cost.as_flattened_mut()).as_slice_of_cells();
@@ -177,11 +176,19 @@ impl Segment {
             if from != 0 {
                 change[hidden(HALF - 1) % HALF] = 0;
             }
-            let these: &[u8; HALF] = chunk(on, from);
-            *chunk_mut(&mut lanes, from) =
-                core::array::from_fn::<_, HALF, _>(|i| if change[i] != 0 { these[i] } else { 0 });
-            if from == 0 || waits && lanes != [0; LANES] {
-                return lanes;
+            let these: &mut [u8; HALF] = chunk_mut(lanes, from);
+            for i in 0..HALF {
+                if !VECTORS {
+                    no_unrolling();
+                }
+                these[i] &= mask(change[i] != 0) as u8;
+            }
+            if from == 0 {
+                break;
+            }
+            if waits && *these != [0; HALF] {
+                *chunk_mut(lanes, 0) = [0; HALF];
+                break;
             }
             from = hidden(0);
         }

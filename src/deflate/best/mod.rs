@@ -794,7 +794,10 @@ impl Region<'_, '_, '_> {
         let behind = if (k + 1) * LANES < source.lanes { others.first() } else { None };
         // Only AVX2 does all lanes at once. Else, the first half only gets its turns after those of the second one, because it needs what these find.
         let waits = every && !first && (cfg!(not(target_arch = "x86_64")) || source.cpu.is_none());
-        let change = if hope { *on } else { prof!(path, segment.behind(behind, on, waits)) };
+        let mut change = *on;
+        if !hope {
+            prof!(path, segment.behind(behind, &mut change, waits));
+        }
         // The first turn is for all lanes, and the others are only for those that may get other steps.
         let lanes = if first { &*on } else { &change };
         let any = change != [0; LANES];
