@@ -302,7 +302,7 @@ pub(crate) fn pairs(list: &mut [[u8; 4]], mut at: usize, mut left: u32) -> usize
         let extra = (x | 4).ilog2() - 2;
         let slot = 4 * extra + (x >> extra);
         let length = (LENGTHS as u32 + slot) << ENTRY | x << (ENTRY - extra) & 0xffff;
-        *chunk_mut(list, at) = [length, offset].map(u32::to_le_bytes);
+        *there(part_mut(list, at..).first_chunk_mut()) = [length, offset].map(u32::to_le_bytes);
         at += 2;
     }
     at
