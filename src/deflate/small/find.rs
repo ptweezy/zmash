@@ -9,6 +9,8 @@
 //! 4. `last_hits` lists where these rows end, and `measure` compares the bytes on both sides, which gives whole matches.
 //! 5. `choose` finds the cheapest way through the chunk, from its last match to its first.
 //! 6. `walk` goes along that way, and makes the list of its matches.
+//!
+//! Without SIMD, `one_by_one` does the first three in one loop.
 use super::super::batches::equal;
 use super::super::block::{Matches, Segment, Work};
 use super::super::lanes::*;
@@ -197,9 +199,13 @@ impl Small {
     #[inline(always)]
     fn look_up(&mut self, text: &Text, from: usize, size: usize) {
         let (finder, chunk): (_, &mut Chunk) = (&mut self.finder, self.work.before());
-        prof!(hash, chunk.hash(text, from, size));
-        prof!(lookup, chunk.lookup(&mut finder.table, finder.base + from, size));
-        prof!(hits, chunk.hits(from, size));
+        if VECTORS {
+            prof!(hash, chunk.hash(text, from, size));
+            prof!(lookup, chunk.lookup(&mut finder.table, finder.base + from, size));
+            prof!(hits, chunk.hits(from, size));
+        } else {
+            prof!(lookup, chunk.one_by_one(text, &mut finder.table, finder.base, from, size));
+        }
     }
 
     /// Fills `matches` with those around the last hits of the rows, and returns how many there are.
@@ -355,6 +361,22 @@ impl Chunk {
             let back = Lanes(back);
             hits[row] = back.above(at).pick(Lanes::all(0), back.max(Lanes::all(0))).row();
             at = at.add(Lanes::all(LANES as i16));
+        }
+        self.hits[size % LIST..][..2 * LANES].fill(0);
+    }
+
+    /// Does what the three stages above do. Without SIMD, one loop takes less time and code.
+    #[inline(always)]
+    fn one_by_one(&mut self, text: &Text, table: &mut [u32; 1 << HASH_BITS], base: usize, from: usize, size: usize) {
+        for i in 0..size {
+            no_unrolling();
+            let (bytes, at) = (load32(text, (BEFORE + from + i) % TEXT), (from + i) as u32);
+            let hash = bytes.wrapping_mul(0x9e37).wrapping_add((bytes >> 16 & 0xff) * 0x79b1) & 0xffff;
+            let key = hash << 16 | (base as u32 + at);
+            let last = core::mem::replace(&mut table[(hash >> (16 - HASH_BITS)) as usize], key);
+            // If the last key had another hash value or is from before the text, that's more than the bytes in front of this one.
+            let back = key.wrapping_sub(last);
+            self.hits[i % LIST] = pick(back <= at, back, 0) as u16;
         }
         self.hits[size % LIST..][..2 * LANES].fill(0);
     }
