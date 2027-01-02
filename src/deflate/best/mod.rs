@@ -82,10 +82,10 @@ const OFFERS: usize = 1 << 3 | 1 << 4;
 const MOMENTUM: usize = 1 << 4 | 1 << 5;
 /// Prices for these come from codes that are nearly those of the stream.
 const TRIES: usize = 1 << 5 | 1 << 6 | 1 << PASSES;
-/// If matches are longer than so many lanes, a pass has a turn for each lane of a segment. There is a digit for each pass, the first one last, and
-/// one for the static codes in front of them. No match is longer than 15 lanes.
-const TURNS: u32 = 0x112f_2f2f;
-/// If only little is left of a block, these do that for all matches longer than a third of a lane. A match that ends with its lane, and not where it
+/// If matches are longer than so many thirds of a lane, a pass has a turn for each lane of a segment. There is a digit for each pass, the first one
+/// last, and one for the static codes in front of them. No match is longer than 5 lanes.
+const TURNS: u32 = 0x336f_6f6f;
+/// If only little is left of a block, these do that for all matches longer than a single third. A match that ends with its lane, and not where it
 /// should, matters more there.
 const FLAT: usize = 1 << 4 | 1 << 6;
 
@@ -385,12 +385,13 @@ impl Region<'_, '_, '_> {
             // find the many short matches in tables of numbers. So there it only counts if hardly any of the bytes in these blocks get smaller, or if
             // they take less than 32 bytes. Behind the trials, it counts for small inputs that take more than 3 bits for each byte: others may need
             // cheaper offsets. Behind pass 3, it counts if that one hasn't found any.
+            let bytes = (self.source.end - self.stream.at()) as u64;
             let enough = match left {
-                0x6_5432 => !(256..7 * (self.source.end - self.stream.at()) as u64).contains(&total),
-                0x6543 => size <= 8 << 10 && before.min(total) >= 3 * (self.source.end - self.stream.at()) as u64,
+                0x6_5432 => !(256..7 * bytes).contains(&total),
+                0x6543 => size <= 8 << 10 && before.min(total) >= 3 * bytes,
                 _ => left == 0x654 && self.picked == 0,
             };
-            if enough && !self.source.less() {
+            if !self.source.less() && enough {
                 let [one, other] = self.passes.groups.each_ref().map(|all| all.as_flattened());
                 let mut i = self.source.lanes * SYMBOLS;
                 while i > 0 && one.get(i - 1) == other.get(i - 1) {
@@ -739,8 +740,8 @@ impl Region<'_, '_, '_> {
             // segment can be short, so that matters more: there, it has to be from a turn with the same prices. If matches are longer than a lane,
             // each turn only makes one more lane right. As long as prices still change, that's only worth its time if they are longer than two.
             let Region { source, passes, .. } = &*self;
-            let least = choose(self.flat, source.rows / 3, (TURNS >> (4 * number)) as usize % 16 * source.rows);
-            let turns = if part(&passes.segments, k).longest as usize + 3 > least {
+            let least = if self.flat { 1 } else { (TURNS >> (4 * number)) as usize % 16 };
+            let turns = if 3 * (part(&passes.segments, k).longest as usize + 3) > least * source.rows {
                 LANES
             } else {
                 1 + (!source.less() && (2..=LANES).contains(&source.lanes)) as usize
