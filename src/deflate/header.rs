@@ -3,7 +3,7 @@ use super::bits::BitWriter;
 use super::codes::{Codes, HEADER, LITLEN, Runs, code, code_mut, parts};
 use super::table::{Reversed, Table, split, write_entries};
 use super::tables::*;
-use super::tokens::{ENTRY, HEAD};
+use super::tokens::{ENTRY, HEAD, OFFSETS};
 use super::write::write;
 use crate::common::*;
 #[cfg(test)]
@@ -46,13 +46,12 @@ impl Header {
         *self.counts.first_chunk_mut::<20>().unwrap() = [0; 20];
         let (mut at, mut sent) = (HEAD, 0);
         for number in 0..2 {
-            let (first, parts) = parts(code(codes, LITLEN * (1 - number)));
-            let mut start = first;
+            let (mut start, parts) = parts(code(codes, LITLEN * (1 - number)));
             for &[end, len] in parts {
                 at = put(&mut self.tokens, &mut self.counts, at, len, end - start);
                 start = end;
             }
-            sent += (start - first) << (3 + 5 * number);
+            sent += start << (3 + 5 * number);
         }
         self.count = at;
         self.tokens[0] = ((at - HEAD) as u32).to_le_bytes();
@@ -69,7 +68,7 @@ impl Header {
         }
         // At least four are sent.
         let precodes = (lens | 1 << 9).ilog2() / 3 + 1;
-        self.first = (sent + (precodes << 13) - (257 << 3 | 1 << 8 | 4 << 13)) as u64;
+        self.first = (sent + (precodes << 13) - ((257 << 3) + ((OFFSETS as u32 + 1) << 8) + (4 << 13))) as u64;
         self.precode_bits = 3 * precodes as u64;
         self.precode_lens = lens;
         let counts = &self.counts;
