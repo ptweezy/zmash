@@ -91,8 +91,8 @@ pub enum Flush {
 pub struct StreamCompressor {
     place: Place,
     parts: StreamParts,
-    compressor: Compressor,
     waiting: Waiting,
+    compressor: Compressor,
 }
 
 /// Where the input that waits is in [`Long::data`], or in [`Short::data`]
