@@ -393,11 +393,6 @@ mod avx2 {
     fn sixteens(x: u32) -> V {
         _mm256_set1_epi16(hidden(x) as i16)
     }
-    #[inline]
-    #[target_feature(enable = "avx2")]
-    fn both(x: [i8; 16]) -> V {
-        two(&x, &x)
-    }
     /// The lesser one of the numbers 0 and 2 of each, and then of the numbers 1 and 3
     #[inline]
     #[target_feature(enable = "avx2")]
@@ -425,7 +420,7 @@ mod avx2 {
     fn all_16(x: u16) -> V { _mm256_set1_epi16(x as i16) }
     fn known(x: u8) -> V { eights(x as u32) }
     fn known_16(x: u16) -> V { sixteens(x as u32) }
-    fn numbers() -> V { _mm256_setr_epi16(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) }
+    fn numbers() -> V { _mm256_cvtepu8_epi16(load128(crate::mem::table(&[0u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]))) }
     fn load_bytes(from: &Bytes, at: usize) -> V { load256::<[u8; 32]>(bytes_part(from, at)) }
     fn store_bytes(to: &mut Bytes, at: usize, v: V) { store256::<[u8; 32]>(bytes_part_mut(to, at), v) }
     fn and(a: V, b: V) -> V { _mm256_and_si256(a, b) }
@@ -439,20 +434,20 @@ mod avx2 {
     fn larger(a: V, b: V) -> V { _mm256_max_epi8(a, b) }
     fn sub(a: V, b: V) -> V { _mm256_sub_epi8(a, b) }
     fn look_up_256(table: &[u8; 256], x: V, most: u8) -> V {
-        let (mut all, mut x, mut at, top) = (_mm256_setzero_si256(), x, 0, _mm256_set1_epi8(112));
+        let (mut all, mut x, mut at, half, top) = (_mm256_setzero_si256(), x, 0, eights(16), eights(112));
         loop {
             no_unrolling();
             // An index with the highest bit gives 0: each part of the table is only for its numbers.
             let table: &[[u8; 16]; 2] = chunk(table.as_chunks().0, (at & 0xe0) / 16);
             let low = _mm256_shuffle_epi8(two(&table[0], &table[0]), _mm256_adds_epu8(x, top));
-            let high = _mm256_adds_epu8(_mm256_sub_epi8(x, _mm256_set1_epi8(16)), top);
+            let high = _mm256_adds_epu8(_mm256_sub_epi8(x, half), top);
             let high = _mm256_shuffle_epi8(two(&table[1], &table[1]), high);
             all = _mm256_or_si256(all, _mm256_or_si256(low, high));
             at += 32;
             if at > most as usize {
                 return all;
             }
-            x = _mm256_sub_epi8(x, _mm256_set1_epi8(32));
+            x = _mm256_sub_epi8(x, _mm256_add_epi8(half, half));
         }
     }
     fn table(x: &[u8; 16]) -> V { two(x, x) }
@@ -487,8 +482,9 @@ mod avx2 {
     fn twice(x: V) -> [V; 2] { [_mm256_unpacklo_epi8(x, x), _mm256_unpackhi_epi8(x, x)] }
     fn low_ones(x: V) -> V {
         // Without the bits above them, it's how many bits each half has.
-        let x = _mm256_andnot_si256(_mm256_sub_epi8(x, _mm256_set1_epi8(-1)), x);
-        let (bits, half) = (both([0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4]), eights(15));
+        let x = _mm256_andnot_si256(_mm256_add_epi8(x, eights(1)), x);
+        let bits = crate::mem::table(&[0u8, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4]);
+        let (bits, half) = (two(bits, bits), eights(15));
         let low = _mm256_shuffle_epi8(bits, _mm256_and_si256(x, half));
         let high = _mm256_shuffle_epi8(bits, _mm256_and_si256(_mm256_srli_epi16::<4>(x), half));
         _mm256_add_epi8(low, high)
