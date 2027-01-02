@@ -52,6 +52,7 @@ deflate/mod.rs segment: one of the limits is for CPUs without SIMD
 deflate/small/find.rs one_by_one: for CPUs without vectors
 deflate/stream.rs whole: for the interface for C, which has tests of its own
 deflate/tokens.rs float: for CPUs without vectors
+deflate/tokens.rs next_plain: for CPUs without vectors
 deflate/write.rs write_part: one way is for CPUs other than x86
 inflate/header.rs read: one way is for 32-bit CPUs without SIMD
 inflate/input.rs new: 64-bit ARM always asks for the end
