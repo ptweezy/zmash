@@ -4,6 +4,8 @@ What is new in each version, for people who use the library.
 
 ## Unreleased
 
+## 0.0.4 (2027-01-02)
+
 - **Faster:** level 9 takes 10 to 28% less time for up to 1 KB, and 3 to 12% less for 256 KB. Decompression takes up to 8% less in pieces, and on Apple's CPUs 4 to 6% less in one go from 16 KB on.
 - **Less memory:** for 1 MB on x86-64, levels 1 to 8 ask for 22 to 42% less, level 9 for 5.6 MB instead of 12.4, and decompression in one go has half as much in use.
 - The interface is the same as in 0.0.3.
