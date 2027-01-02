@@ -67,6 +67,8 @@ const ROUND_MIN: u64 = 8 << 10;
 /// From so many bits on, a block is worth the larger tables, with two symbols in many entries. On ARM CPUs without lanes and on 32-bit
 /// CPUs without SIMD, it has to be twice as long.
 const LARGE_MIN: u64 = 12 << 10;
+/// If the input comes in pieces, the one where a block starts has to have so many bits for the table of joint.rs.
+const PIECE_LEAST: u64 = 512;
 /// A block with less steps isn't worth it, either.
 const USEFUL_MIN: u32 = 500;
 /// So many steps in vain are all right.
@@ -569,8 +571,9 @@ impl Parallel {
                 let size = if is_rest { left } else { expected.max(self.size.wrapping_add(s.pos)) };
                 let is_long = size >= BLOCK_MIN;
                 let large_min = LARGE_MIN << (PLAIN_32 || ARM_SERVER && Loop::cpu().is_none()) as u32;
-                let can_join = joint::WORKS && out.data.len() >= joint::START && no_lanes();
-                // What is left of the input can be too little for the table of joint.rs. Then the block gets the other large one.
+                // Near the end of each piece of the input, the table of joint.rs is of no use. If this one is tiny, the next ones probably are, too.
+                let can_join = joint::WORKS && left >= PIECE_LEAST && out.data.len() >= joint::START && no_lanes();
+                // What is left of the input can be too little for that table. Then the block gets the other large one.
                 let is_short = joint::HAS_LEAST && is_rest && !s.more && size < joint::LEAST;
                 let more = if size >= large_min { Reused::find(large) } else { None };
                 if is_new || more.is_some() && t.are_small() {
@@ -1290,9 +1293,9 @@ mod tests {
         }
     }
 
-    /// On CPUs without lanes, a block has the table of joint.rs if the output is large enough, and what is left of the input. On ARM, that is all.
-    /// In WebAssembly, less is enough if more of the input comes later, or if there is more than the block probably needs. Otherwise, a block has the
-    /// other large table, and so does one of literals. That one can also be shorter.
+    /// On CPUs without lanes, a block has the table of joint.rs if the output is large enough, and what is left of the input, unless that comes in tiny
+    /// pieces. On ARM, that is all. In WebAssembly, less is enough if more of the input comes later, or if there is more than the block probably needs.
+    /// Otherwise, a block has the other large table, and so does one of literals. That one can also be shorter.
     #[test]
     fn blocks_without_lanes() {
         if !joint::WORKS {
@@ -1336,6 +1339,8 @@ mod tests {
             assert_eq!(table(matches, least - 8, Rest::Short, START, 1 << 16), other);
             assert_eq!(table(matches, 1 << 16, Rest::Short, START - 1, 1 << 17), "large");
             assert_eq!(table(literals, least, Rest::Short, START, 1 << 16), "large");
+            assert_eq!(table(matches, PIECE_LEAST, Rest::Unknown, START, 1 << 16), "joint");
+            assert_eq!(table(matches, PIECE_LEAST - 8, Rest::Unknown, START, 1 << 16), "large");
             if joint::HAS_LEAST {
                 assert_eq!(table(literals, least - 8, Rest::Short, START, 1 << 16), "large");
                 assert_eq!(table(matches, least - 8, Rest::Unknown, START, 1 << 16), "joint");
