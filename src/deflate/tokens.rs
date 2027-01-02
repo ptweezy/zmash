@@ -332,15 +332,13 @@ simd_fn! { Avx2 = "avx2,bmi1,bmi2,lzcnt,popcnt";
 fn next_avx2(words: &mut Words, batch: &mut Batch, next: &Next) {
     next_in::<8>(words, batch, next, |bytes, to| spread_avx2(bytes, to))
 }}
-#[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+/// The same tokens, one match after the other. Without SIMD, it isn't worth it to do some steps for all of them first, and on x86-64, only
+/// old CPUs need this. So it's short.
 #[inline(never)]
 fn next_plain(words: &mut Words, batch: &mut Batch, next: &Next) {
-    next_in::<4>(words, batch, next, spread)
-}
-/// The same tokens. On x86-64, only old CPUs need this, so it's short.
-#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
-#[inline(never)]
-fn next_plain(words: &mut Words, _: &mut Batch, next: &Next) {
+    if VECTORS && cfg!(not(target_arch = "x86_64")) {
+        return next_in::<4>(words, batch, next, spread);
+    }
     let (last, input) = (next.last % BATCH, words.input);
     for i in 0..=last {
         no_unrolling();
@@ -353,7 +351,14 @@ fn next_plain(words: &mut Words, _: &mut Batch, next: &Next) {
         if let Some(bytes) = input.get(from..).and_then(|rest| rest.first_chunk())
             && likely(literals <= AT_ONCE && len < (MIN_MATCH + ROWS) as u32)
         {
-            spread(bytes, to);
+            if VECTORS {
+                spread(bytes, to);
+            } else {
+                for (to, &byte) in to.iter_mut().zip(&bytes[..literals]) {
+                    no_unrolling();
+                    *to = ((byte as u32) << ENTRY).to_le_bytes();
+                }
+            }
             words.at += 1 + literals;
             continue;
         }
