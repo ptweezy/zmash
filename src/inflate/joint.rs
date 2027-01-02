@@ -115,7 +115,7 @@ pub(super) fn build((table, bytes): Table, codes: &mut Codes, space: &mut [u32; 
             lists[i][n][0] = num;
             for &symbol in code.of_length(n) {
                 no_unrolling();
-                let code = (v as u16).reverse_bits() as u32;
+                let code = c.reverse(v as usize) as u32;
                 let mut e = c.other(symbol);
                 if symbol < EOB as u16 {
                     e = entry(code, n as u32, 0, 0) + (1 << 10);
@@ -353,7 +353,7 @@ pub(super) fn run((entries, bytes): Table, t: &Small, s: &mut Input, out: &mut O
                 break (false, now);
             }
             let entry = |is_offset: bool, b: u64| {
-                u32::from_ne_bytes(*chunk(bytes, long(is_offset, ((b as u32).reverse_bits() >> 17) as usize)))
+                u32::from_ne_bytes(*chunk(bytes, long(is_offset, t.codes.constants.reverse(b as usize) >> 1)))
             };
             // Only lengths are negative.
             if unlikely(now as i32 >= 0) {

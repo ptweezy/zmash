@@ -177,10 +177,14 @@ impl Constants {
         // Literals come first among the codes of one length, and the CPU couldn't guess where they end.
         select_unpredictable(symbol < EOB as u16, LITERAL | (symbol as u32) << 16, self.other(symbol))
     }
-    /// The lowest 8 bits of v in reverse order
+    /// The lowest 16 bits of v in reverse order
     #[inline(always)]
-    fn reverse8(&self, v: usize) -> usize {
-        if REVERSED == 0 { (v as u8).reverse_bits() as usize } else { self.reversed[v % REVERSED] as usize }
+    pub(super) fn reverse(&self, v: usize) -> usize {
+        if REVERSED == 0 {
+            (v as u16).reverse_bits() as usize
+        } else {
+            (self.reversed[v % REVERSED] as usize) << 8 | self.reversed[(v >> 8) % REVERSED] as usize
+        }
     }
 }
 
@@ -278,7 +282,7 @@ pub(super) fn fill(table: &mut [u32], code: Code) {
     for n in 1..=table.len().trailing_zeros() as usize {
         double(table, 1 << (n - 1));
         for &symbol in code.of_length(n) {
-            *part_mut(table, c.reverse8(v) << 8 | c.reverse8(v >> 8)) = c.entry(symbol) + uses(n as u32);
+            *part_mut(table, c.reverse(v)) = c.entry(symbol) + uses(n as u32);
             v += 1 << (16 - n);
         }
     }
@@ -543,7 +547,7 @@ impl Large {
             double(table, 1 << (bits - 1));
             starts[bits] = num as u32;
             for &symbol in code.of_length(bits) {
-                let at = (c.reverse8(v) << 8 | c.reverse8(v >> 8)) & MASK;
+                let at = c.reverse(v) & MASK;
                 v += 1 << (16 - bits);
                 if symbol < EOB as u16 {
                     let literal = symbol as u32;
