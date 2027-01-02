@@ -30,9 +30,7 @@ zeroable! {
         pub(super) part: usize,
         /// So many rows from the end of each lane on take part in a pass.
         pub(super) few: usize,
-        /// Whether there are matches with more than 16 bytes
-        pub(super) any_long: bool,
-        /// All bits that the lengths of its longest matches have, minus 3
+        /// All bits that the lengths of its matches with more than 16 bytes have, minus 3, or 0 if there are none
         pub(super) longest: u8,
         /// All bits that its bytes have
         pub(super) most_byte: u8,
@@ -54,19 +52,18 @@ impl Segment {
         let mut at = 0;
         loop {
             no_unrolling();
-            all[0] |= u64::from_ne_bytes(*chunk(&long.own[BYTE], at));
-            all[1] |= u64::from_ne_bytes(*chunk(&long.own[LENS[1]], at));
-            at += 8;
+            all[0] |= u32::from_ne_bytes(*chunk(&long.own[BYTE], at));
+            all[1] |= u32::from_ne_bytes(*chunk(&long.own[LENS[1]], at));
+            at += 4;
             if at >= end {
                 break;
             }
         }
         let [bytes, lens] = all.map(|all| {
-            let all = all | all >> 32;
             let all = all | all >> 16;
             (all | all >> 8) as u8
         });
-        (self.any_long, self.longest, self.most_byte) = (lens > 0, lens, bytes);
+        (self.longest, self.most_byte) = (lens, bytes);
         for entry in 0..ENTRIES {
             no_unrolling();
             let mut which = entry;

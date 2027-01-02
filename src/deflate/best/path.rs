@@ -76,9 +76,10 @@ simd! {
     /// Finds the cheapest step from each position in some lanes. With `hope`, that's after a pass, and it notes where a match could still be the
     /// best step, if there is one with a cheaper offset that is farther away.
     pub(super) fn path(cpu, segment: &mut Segment, work: &mut Work, prices: &Prices, lanes: &Row, hope: bool) {
-        let Segment { rows, steps, cost, few: count, any_long, longest, most_byte, .. } = segment;
+        let Segment { rows, steps, cost, few: count, longest, most_byte, .. } = segment;
         let Work { ends, least, .. } = work;
-        let any_long = *any_long & !hope;
+        let longest = if hope { 0 } else { *longest as usize };
+        let any_long = longest > 0;
         let [none, ones, one, low, most] = [0, 255, 1, 15, MOST].map(|x| cpu.all(x));
         // Each round is for one vector, and all views of rows end with it.
         let parts = LANES / S::N;
@@ -94,7 +95,7 @@ simd! {
             }
         }
         // For long matches, this begins with the rows that the longest ones can reach.
-        let mut at = hidden((REACH - 4 - if any_long { *longest as usize } else { 0 }) * parts) + first;
+        let mut at = hidden((REACH - 4 - longest) * parts) + first;
         while at < ((*count).min(ROWS) + REACH - 4) * parts {
             no_unrolling();
             let (part, end) = (at % parts, S::N * (at + 1) + 4 * LANES);
@@ -292,11 +293,12 @@ fn from_mut<const K: usize>(rows: &mut [Row], at: usize) -> &mut [Half; K] {
 pub(super) fn plain(segment: &mut Segment, work: &mut Work, prices: &Prices, lanes: &Row, hope: bool) {
     // With SIMD on all CPUs, nobody calls this.
     there((!Cpu::ALWAYS).then_some(()));
-    let Segment { rows, steps, cost, few: count, any_long, longest, .. } = segment;
+    let Segment { rows, steps, cost, few: count, longest, .. } = segment;
     let Work { least, room, .. } = work;
     room.hope = mask(hope);
-    let any_long = *any_long && !hope;
-    let longest = if any_long { *longest as usize } else { 14 };
+    let longest = if hope { 0 } else { *longest as usize };
+    let any_long = longest > 0;
+    let longest = longest.max(14);
     for x in (0..longest + 1).rev() {
         room.slots[255 - x] = length_slot(x).0 as u8;
     }
@@ -584,8 +586,9 @@ mod tests {
     fn random(r: &mut Random, segment: &mut Segment, prices: &mut Prices) {
         let Segment { rows, cost, .. } = segment;
         let most = if cfg!(miri) { 40 } else { ROWS + 100 };
-        (segment.few, segment.any_long, segment.most_byte) = (1 + r.size(most), r.below(4) > 0, 255 >> r.below(4));
-        segment.longest = 0;
+        segment.few = 1 + r.size(most);
+        let any_long = r.below(4) > 0;
+        (segment.longest, segment.most_byte) = (0, 255 >> r.below(4));
         let rows = &mut rows[1..=segment.few.min(ROWS)];
         // Costs jump where a lane ends in the rows behind. No lane has fewer than 64 positions.
         let jumps = r.below(3) * r.below(9);
@@ -614,7 +617,7 @@ mod tests {
             const BEHIND: usize = 300;
             for i in [1, 0] {
                 let mut end = r.below(BEHIND + 60);
-                while segment.any_long && end < BEHIND + rows.len() {
+                while any_long && end < BEHIND + rows.len() {
                     let (len, symbol) = (17 + r.size(600), r.below(30) as u8);
                     for row in (end + 17).max(BEHIND)..(end + len + 1).min(BEHIND + rows.len()) {
                         let (entries, x) = (&mut rows[row - BEHIND], ((row - end).min(MAX_MATCH) - 3) as u8);
