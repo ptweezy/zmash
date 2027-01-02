@@ -513,7 +513,7 @@ macro_rules! hide {
                     ($back)(x)
                 }
                 #[cfg(not(all(any(target_arch = "x86_64", target_arch = "aarch64"), not(miri))))]
-                core::hint::black_box(self)
+                self
             }
         }
     )* };
@@ -550,7 +550,8 @@ impl Hide for core::arch::wasm32::v128 {
 }
 
 /// The same number, but the compiler doesn't know which one it is, so it can't write down all rounds of a loop with so many.
-/// Unlike with `black_box`, it stays in its register.
+/// Unlike with `black_box`, it stays in its register. This is for x86-64 and 64-bit ARM. For other CPUs, it does nothing, because there
+/// each number would go to memory and back, which takes more code and time than it saves.
 #[inline(always)]
 pub(crate) fn hidden<T: Hide>(x: T) -> T {
     x.hide()
