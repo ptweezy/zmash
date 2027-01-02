@@ -334,7 +334,7 @@ fn next_avx2(words: &mut Words, batch: &mut Batch, next: &Next) {
 }}
 /// The same tokens, one match after the other. Without SIMD, it isn't worth it to do some steps for all of them first, and on x86-64, only
 /// old CPUs need this. So it's short.
-#[inline(never)]
+#[cfg_attr(all(target_arch = "x86_64", target_feature = "sse2"), inline(never))]
 fn next_plain(words: &mut Words, batch: &mut Batch, next: &Next) {
     if VECTORS && cfg!(not(target_arch = "x86_64")) {
         return next_in::<4>(words, batch, next, spread);
