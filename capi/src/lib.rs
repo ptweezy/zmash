@@ -108,7 +108,7 @@ unsafe fn bytes<'a>(p: *const c_void, n: usize) -> Option<&'a [u8]> {
     }
     Some(if n == 0 { &[] } else { unsafe { core::slice::from_raw_parts(p.cast(), n) } })
 }
-/// A slice can't have more than `isize::MAX` bytes. No buffer does, but if the size is wrong, then at least the slice isn't.
+/// A slice can't have more than `isize::MAX` bytes. With 64 bits, no buffer does, but if the size is wrong, then at least the slice isn't.
 ///
 /// The caller may never have written to this memory, but the bytes of a slice need to have values. As the compiler has to assume that
 /// this gives them some, it can't make anything of the fact that they had none.
@@ -119,7 +119,7 @@ unsafe fn space<'a>(p: *mut c_void, n: usize) -> &'a mut [u8] {
     };
     #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     let p = core::hint::black_box(p);
-    let n = n.min(isize::MAX as usize);
+    let n = if size_of::<usize>() < 8 { n.min(isize::MAX as usize) } else { n & isize::MAX as usize };
     if n == 0 { &mut [] } else { unsafe { core::slice::from_raw_parts_mut(p.cast(), n) } }
 }
 
