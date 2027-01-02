@@ -326,8 +326,7 @@ impl Region<'_, '_, '_> {
         let repeats = 2 * (passes.segments[0].longest as usize + 3) > size.min(8 * self.source.rows);
         if size < 2 * SMALL || repeats {
             // The prices of the static codes are known from the start, so a single pass with many turns finds the smallest output with them.
-            mix(&passes.counts, &self.stream.constants.table, 0, &mut passes.bits[1]);
-            self.pass(1, PASSES);
+            self.fixed();
             self.passes.count(1, 1);
             // No other codes would be better if the best ones for its symbols take much more: for repetitions, that's an eighth.
             let size;
@@ -415,8 +414,7 @@ impl Region<'_, '_, '_> {
             // The static codes are the best ones after all.
             (count, self.passes.which) = (1, 1);
             self.passes.ends[1] = self.source.lanes;
-            mix(&self.passes.counts, &self.stream.constants.table, 0, &mut self.passes.bits[1]);
-            self.pass(1, PASSES);
+            self.fixed();
         }
         // If the input goes on, the last lane is done again in the next region, as what comes behind it isn't known. So is the last block if it's
         // short: the one before goes on, too.
@@ -426,6 +424,13 @@ impl Region<'_, '_, '_> {
             lanes = if start > (MOST - 3) * LANES { start } else { MOST * LANES - 1 };
         }
         lanes
+    }
+
+    /// A pass over all of the region with the static codes
+    #[inline(never)]
+    fn fixed(&mut self) {
+        mix(&self.passes.counts, &self.stream.constants.table, 0, &mut self.passes.bits[1]);
+        self.pass(1, PASSES);
     }
 
     /// Finds the tokens of the final way, and writes the blocks that end in the region.
