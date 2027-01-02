@@ -448,6 +448,9 @@ class Release(Folder):
                       f"[{NAME}-{VERSION}.crate](https://github.com/{notes.REPOSITORY}/releases/download/v{VERSION}/{NAME}-{VERSION}.crate).", text)
         self.assertNotIn("npm install", text)  # There is no such bundle this time.
         self.assertLess(len(text), 20_000)
+        shown = re.sub(r"<details>\n<summary><b>.*</b></summary>\n\n[\s\S]*?\n\n</details>\n", "", text)
+        self.assertEqual(text.count("<details>"), 3)
+        self.assertNotIn("|", shown)  # What is new, and the rest after a click
         self.assertIn("  PLATFORMS.md\n", (self.files / "SHA256SUMS").read_text())
         self.assertNotIn("NOTES.md", (self.files / "SHA256SUMS").read_text())
         self.assertIsNone(stop(files.check, self.files, files.seal(self.files)))
@@ -511,7 +514,7 @@ class Release(Folder):
             path.parent.mkdir(parents=True)
             path.write_text(text)
         _, text, _ = self.write_notes()
-        self.assertRegex(text, r"\n## Speed\n\n\[SPEED\.md\]\(https://\S*/SPEED\.md\) has it [a-z ]+\.\n$")
+        self.assertRegex(text, r"\n\[Speed beside other libraries\]\(https://\S*/SPEED\.md\) · \[All 320 platforms\]\(https://\S*/PLATFORMS\.md\)\n")
         tables = f"### Beside other libraries\n\n{'word ' * 1000}end\n\n### compare-arm\n\nNothing has changed.\n\n### Slower by 1%\n\n1.2 GB/s\n"
         self.assertEqual((self.files / "SPEED.md").read_text(), f"# Speed of {NAME} {VERSION}\n\n{tables}")
         self.assertIn("  SPEED.md\n", (self.files / "SHA256SUMS").read_text())
@@ -537,11 +540,11 @@ class Release(Folder):
     def test_changes_since(self):
         with mock.patch.object(versions, "before", lambda version: "0.0.9"):
             _, text, _ = self.write_notes()
-        self.assertIn(f"[All changes since 0.0.9](https://github.com/{notes.REPOSITORY}/compare/v0.0.9...v{VERSION})\n", text)
+        self.assertIn(f"\n[All changes since 0.0.9](https://github.com/{notes.REPOSITORY}/compare/v0.0.9...v{VERSION}) · ", text)
 
     def test_no_speeds(self):
         _, text, _ = self.write_notes()
-        self.assertIn("\n## Speed\n\nIt wasn't measured for this version.\n", text)
+        self.assertIn("\nSpeed: not measured · [All 320 platforms](", text)
         self.assertFalse((self.files / "SPEED.md").exists())
 
     # publish.sh

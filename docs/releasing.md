@@ -81,7 +81,7 @@ can change them.
    [crates.io](https://crates.io/crates/zmash). What is there stays there: nobody can replace it, and `cargo yank` only keeps new
    projects from using it.
 
-9. **Check it like a user**: download one file and `SHA256SUMS`, and try the commands in "Checking a download". In a new project, try
+9. **Check it like a user**: download one file and `SHA256SUMS`, and try the commands in the folded part "Checking a download". In a new project, try
    `cargo add zmash`.
 
 The packages for C and JavaScript don't go to any registry.

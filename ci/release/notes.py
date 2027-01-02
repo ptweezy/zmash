@@ -5,7 +5,7 @@ notes.py [--before PACKAGES.JSON] FILES [FOLDER...]
 
 FILES has the packages, packages.json and SHA256SUMS (see files.py). The folders have what the tests have left there: *.jsonl
 from ci/tested.sh, and *.md with tables of speeds. This adds to FILES
-  NOTES.md       the text of the release: what is new, the common platforms, how to check a download
+  NOTES.md       the text of the release: what is new, and folded below, the common platforms and how to use and check a download
   PLATFORMS.md   the list of all platforms, and what was tested on each
   SPEED.md       the tables of speeds, if there are any
 adds to packages.json how each platform was tested, and brings SHA256SUMS up to date. With the packages.json of the last release,
@@ -118,6 +118,11 @@ def table(titles, rows, right=()):
     return "\n".join([line(titles), rule, *map(line, rows)]) + "\n"
 
 
+def folded(title, text):
+    """What few readers need: GitHub only shows the title, and the rest after a click on it."""
+    return f"<details>\n<summary><b>{title}</b></summary>\n\n{text}\n\n</details>"
+
+
 def size(n):
     return f"{n / 1000:,.0f} KB" if n >= 10_000 else f"{n / 1000:.1f} KB"
 
@@ -182,8 +187,13 @@ def write(out, folders, before=None):
         for system, cpu, t in COMMON if t in by_target
     ]
     new = (versions.changes(version) or versions.changes() or ("", ""))[1]
-    if old := versions.before(version):
-        new += f"\n\n[All changes since {old}](https://github.com/{REPOSITORY}/compare/v{old}...v{version})"
+    old, speed = versions.before(version), speeds(folders)
+    links = [f"[All changes since {old}](https://github.com/{REPOSITORY}/compare/v{old}...v{version})"] if old else []
+    if speed:
+        (out / "SPEED.md").write_text(f"# Speed of {NAME} {version}\n\n{speed}\n", "utf-8")
+        files.write_sums(out)
+    links.append(f"[Speed beside other libraries]({base}/SPEED.md)" if speed else "Speed: not measured")
+    links.append(f"[All {len(platforms)} platforms]({base}/PLATFORMS.md)")
     use = ["- **C and C++:** each package has a header, a static library and mostly a shared one, and files for pkg-config and CMake."]
     for target, words in (
         ("crate", "**Rust:** `cargo add {name}@{version}`. The crate on [crates.io](https://crates.io/crates/{name}/{version}) is the same file as [{archive}]({url})."),
@@ -195,29 +205,23 @@ def write(out, folders, before=None):
         if p := by_target.get(target):
             use.append("- " + words.format(name=NAME, version=version, url=f"{base}/{p['archive']}", archive=p["archive"], sha256=p["sha256"]))
     missing = [f"- {t['what']} ({target}): {t['where'] or 'no reason given'}" for target in sorted(tests) for t in tests[target] if t["how"] == "untested"]
+    again = f" If you [build it yourself](https://github.com/{REPOSITORY}/blob/v{version}/{AGAIN}), you get the same bytes."
+    again *= (versions.ROOT / AGAIN).is_file()
     example = common[0][2][1:].split("]")[0] if common else f"{NAME}-{version}-x86_64-unknown-linux-gnu.tar.gz"
     parts = [
         new,
-        "## Packages\n\n" + table(["System", "", "Package", "Size", "Tested"], common, right=(3,))
-        + f"\nThese are the common ones. In all, there are {in_all} [PLATFORMS.md]({base}/PLATFORMS.md) lists them all.",
-        "## Using it\n\n" + "\n".join(use),
-        "## Checking a download\n\n```sh\n"
+        " · ".join(links),
+        folded("Packages", table(["System", "", "Package", "Size", "Tested"], common, right=(3,)) + f"\nThese are the common ones. In all, there are {in_all}"),
+        folded("Using it", "\n".join(use)),
+        folded("Checking a download", "```sh\n"
         "sha256sum -c --ignore-missing SHA256SUMS    # it isn't damaged (on a Mac: shasum -a 256 -c --ignore-missing SHA256SUMS)\n"
         f"gh attestation verify {example} \\\n"
         f"    --repo {REPOSITORY} --signer-workflow {REPOSITORY}/.github/workflows/release.yml --source-ref refs/tags/v{version}\n"
         "```\n\nThe second one needs [GitHub's command line tool](https://cli.github.com). It checks that this repository's release workflow has built\n"
-        "the file from this version's source.",
+        "the file from this version's source." + again),
     ]
-    if (versions.ROOT / AGAIN).is_file():
-        parts[-1] += f" If you [build it yourself](https://github.com/{REPOSITORY}/blob/v{version}/{AGAIN}), you get the same bytes."
     if missing:
         parts.append("## Not tested this time\n\n" + "\n".join(missing))
-    if speed := speeds(folders):
-        (out / "SPEED.md").write_text(f"# Speed of {NAME} {version}\n\n{speed}\n", "utf-8")
-        files.write_sums(out)
-        parts.append(f"## Speed\n\n[SPEED.md]({base}/SPEED.md) has it beside other libraries and the version before.")
-    else:
-        parts.append("## Speed\n\nIt wasn't measured for this version.")
     (out / files.NOTES).write_text("\n\n".join(parts) + "\n", "utf-8")
     print(in_all)
     if before:
