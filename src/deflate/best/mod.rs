@@ -443,8 +443,7 @@ impl Region<'_, '_, '_> {
                     *less = now as i32 - next as i32;
                 }
                 // In a stored block, each byte costs 8 bits.
-                let [now, next] = [now, next].map(|bits| ((bits[0] == 0) as i32) << 12);
-                way.byte = now - next;
+                way.byte = ((now[0] == 0) as i32 - (next[0] == 0) as i32) << 12;
             }
             // The best end of a block can also be in the first lane behind it. That one has the prices of the next block.
             let is_end = lane == *part(ends, b);
@@ -563,7 +562,7 @@ impl Region<'_, '_, '_> {
     }
 
     /// Gives a block another end, unless it takes more than `most` with it. Returns its size then.
-    #[inline(never)]
+    #[inline(always)]
     fn extend(&mut self, b: usize, end: usize, most: u64) -> Option<u64> {
         let old = core::mem::replace(part_mut(&mut self.passes.ends, b), end);
         let size = self.block(b, PASSES);
@@ -912,9 +911,9 @@ impl Source<'_> {
         let links: &[u16; WINDOW_SIZE + 1] = self.finder.back(len.min(find::TOP), place);
         // What each symbol of an offset costs, and what the cheapest one farther away does. All of them are less than 32.
         let (prices, further): (&[u16; 32], &[u16; 32]) = (chunk(bits, OFFSETS), chunk(bits, SYMBOLS));
-        let symbol = symbol % 32;
-        let mut price = prices[symbol] + 1;
-        let mut left = if further[symbol] < prices[symbol] { steps } else { 1 } as isize;
+        let mut price = prices[symbol % 32];
+        let mut left = if further[symbol % 32] < price { steps } else { 1 } as isize;
+        price += 1;
         let (mut far, mut best) = (0, 0);
         loop {
             no_unrolling();

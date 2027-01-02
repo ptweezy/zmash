@@ -107,7 +107,7 @@ impl Lens {
                 let mut i = hidden(1);
                 loop {
                     no_unrolling();
-                    if hidden(least) == !0 {
+                    if least == !0 {
                         self.list(counts, i, most as u32 >> 17)
                     } else {
                         self.find(numbers(), i)

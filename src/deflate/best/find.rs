@@ -137,8 +137,7 @@ impl Finder {
     }
 
     /// Makes the table larger, and enters all strings again.
-    #[cold]
-    #[inline(never)]
+    #[inline(always)]
     pub(super) fn grow(&mut self, shift: u32) {
         self.shift = shift;
         let number = self.count.wrapping_sub(NEW as u16);
