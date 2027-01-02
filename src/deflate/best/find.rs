@@ -72,16 +72,16 @@ zeroable! {
         origin: usize,
         /// The place of the input's first byte in what the loops see, or less than 0 if it's in front of that
         first: i64,
-        /// Strings that are looked at, each with the place of its last byte. (On 64-bit ARM, arrays that begin at a multiple of 4096 take less code.)
-        strings: [u16; PLACES + 2048 - size_of::<usize>() - 4],
-        /// A copy of the window and of the new bytes
-        text: Text,
-        /// For each hash of 3 bytes, the number of the last string with it, or junk. Strings are numbered as they come, and the numbers go around.
-        table: [u16; 1 << 16],
         /// The number of the next string
         count: u16,
         /// The hash has so many bits less than 32.
         pub(super) shift: u32,
+        /// Strings that are looked at, each with the place of its last byte. (On 64-bit ARM, arrays that begin at a multiple of 4096 take less code.)
+        strings: [u16; PLACES + 2048 - size_of::<usize>() - 8],
+        /// A copy of the window and of the new bytes
+        text: Text,
+        /// For each hash of 3 bytes, the number of the last string with it, or junk. Strings are numbered as they come, and the numbers go around.
+        table: [u16; 1 << 16],
         /// The lists. The first one has the nearest strings with the same hash of 3 bytes instead, one place earlier than where they end.
         near: [u16; (TOP - 1) * ROOM + PLACES + 32],
     }
@@ -149,7 +149,7 @@ impl Finder {
     }
 
     /// Forgets so many places at the start of the lists.
-    #[inline(never)]
+    #[inline(always)]
     pub(super) fn slide(&mut self, by: usize) {
         for list in self.near.as_chunks_mut::<ROOM>().0 {
             no_unrolling();
@@ -289,11 +289,14 @@ impl Finder {
             last = false;
         }
         // What's in front of the input doesn't matter, so for a small one, this doesn't touch all of the window.
-        let start = (first + FRONT as i64).clamp(count as i64, (count + FRONT + NEW) as i64) as usize;
-        text.copy_within(start..count + FRONT + NEW, start - count);
+        let first = first - count as i64;
+        let text = part_mut(text, (first + FRONT as i64).clamp(0, (FRONT + NEW) as i64) as usize..count + FRONT + NEW);
+        let mut all = text.len();
+        let n = all - count;
+        mem::keep(text, &mut all, n);
         self.at += count;
         self.count = self.count.wrapping_add(count as u16);
-        self.first -= count as i64;
+        self.first = first;
     }
 }
 
@@ -399,8 +402,8 @@ fn enter(
         // Where that string begins, and what is there. If it's too far away or has another hash, the table has had junk, or a number from another
         // time.
         let before = load32(text, FRONT + (at as u16).wrapping_sub(3).wrapping_sub(link) as usize);
-        let limit = (at as i64 - 2 - first).min(WINDOW as i64);
-        let real = ((link as i64) < limit) & (hash(before, shift) == hash(string, shift));
+        let limit = at as i64 - 2 - first;
+        let real = ((link as i64) < limit) & ((link as usize) < WINDOW) & (hash(before, shift) == hash(string, shift));
         let link = choose(real, link, NONE);
         lists[at].set(link);
         lists[ROOM + 1 + at].set(link);
