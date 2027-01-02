@@ -559,7 +559,7 @@ impl Compressor {
             _ => {
                 let first = Reused::find(&mut parts.first).ok_or(NoMemory)?;
                 if small {
-                    first.find(segment);
+                    first.find(constants, segment);
                     if segment.known {
                         return Ok(());
                     }

@@ -41,7 +41,7 @@ zeroable! {
         pub(crate) table: Table,
         pub(crate) reversed: Reversed,
         /// For each set of 8 bits: the numbers of those that are set, times 2 and times 2 plus 1, and how many there are. With these,
-        /// the fast match finders move the entries of a list with 16 bits each to where they belong.
+        /// the fast match finders and the one for small inputs move the entries of a list with 16 bits each to where they belong.
         pub(crate) orders: [[u8; 16]; 256],
         pub(crate) ones: [u8; 256],
     }

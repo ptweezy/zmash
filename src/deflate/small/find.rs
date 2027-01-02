@@ -12,6 +12,8 @@
 use super::super::batches::equal;
 use super::super::block::{Matches, Segment, Work};
 use super::super::lanes::*;
+use super::super::simd::VECTORS;
+use super::super::table::Constants;
 use super::super::tokens::{Few, List};
 use crate::common::*;
 use crate::cpu::hidden;
@@ -90,36 +92,22 @@ pub(crate) struct Chunk {
     /// Each entry has two little-endian numbers, for two positions.
     back: [[u8; 8]; LIST / 2],
     /// The distances of hits, and 0 for everything else
-    hits: [u16; LIST + 32],
+    hits: [u16; LIST + 2 * LANES],
     /// Where rows of hits end
-    last: [u16; LIST + 4],
+    last: [u16; LIST + LANES],
 }
 plain_struct! {
     Chunk {
         matches: [[u16; 4]; LIST],
         hashes: [[u16; LIST / 2]; 2],
         back: [[u8; 8]; LIST / 2],
-        hits: [u16; LIST + 32],
-        last: [u16; LIST + 4],
+        hits: [u16; LIST + 2 * LANES],
+        last: [u16; LIST + LANES],
     }
 }
 /// More than there can be, with the room that [`Matches`] need
 const WAY: usize = 1703;
 const _: () = assert!(WAY > MOST.div_ceil(3) + 2 * Matches::SLACK);
-
-/// For each mask of 4 bits, the numbers of those that are set, in 16 bits each, and on top how many there are
-const SET: [u64; 16] = {
-    let (mut set, mut i) = ([0; 16], 0);
-    while i < 4 * 16 {
-        let (mask, bit) = (i % 16, i as u64 / 16);
-        if mask >> bit & 1 != 0 {
-            let count = set[mask] >> 61;
-            set[mask] += (bit << (16 * count)) + (1 << 61);
-        }
-        i += 1;
-    }
-    set
-};
 
 /// The way through a chunk ends here, instead of with the number of a match.
 const END: usize = LIST - 1;
@@ -155,7 +143,7 @@ impl First {
     /// they only have to get into the table, and there can be [`LIMIT`] of them.
     // 64-bit ARM has enough registers for it within its caller, where it takes fewer bytes.
     #[cfg_attr(not(target_arch = "aarch64"), inline(never))]
-    pub(in crate::deflate) fn find(&mut self, segment: &Segment) {
+    pub(in crate::deflate) fn find(&mut self, constants: &Constants, segment: &Segment) {
         let First { small, text, .. } = self;
         let finder = &mut small.finder;
         let (new, whole) = (segment.input.get(segment.from..).unwrap_or_default(), segment.from == 0);
@@ -186,9 +174,8 @@ impl First {
         // The hash values of the last two positions before weren't complete.
         let mut next = from.saturating_sub(2);
         while next < small.finder.len {
-            let size = CHUNK.min(small.finder.len - next);
-            small.chunk(text, from, next, size, segment.known);
-            next += size;
+            small.chunk(constants, text, from, next, segment.known);
+            next += CHUNK;
         }
     }
 }
@@ -197,10 +184,11 @@ impl Small {
     /// Does all the work for a chunk. If this were part of the loop above, compilers would load the vectors that never change in front of
     /// it, and again after each call.
     #[inline(never)]
-    fn chunk(&mut self, text: &Text, from: usize, next: usize, size: usize, known: bool) {
+    fn chunk(&mut self, constants: &Constants, text: &Text, from: usize, next: usize, known: bool) {
+        let size = CHUNK.min(self.finder.len - next);
         self.look_up(text, next, size);
         if !known {
-            let count = self.measure(text, from, size, next);
+            let count = self.measure(constants, text, from, size, next);
             self.choose(count);
         }
     }
@@ -219,9 +207,9 @@ impl Small {
     /// This compares all bytes, also those of the hit. So whatever the hash table says, a match is always a real one. Only what is
     /// behind `from` counts.
     #[inline(always)]
-    fn measure(&mut self, text: &Text, from: usize, size: usize, first: usize) -> usize {
+    fn measure(&mut self, constants: &Constants, text: &Text, from: usize, size: usize, first: usize) -> usize {
         let chunk: &mut Chunk = self.work.before();
-        let count = prof!(last, chunk.last_hits(size));
+        let count = prof!(last, chunk.last_hits(constants, size));
         prof!(measure, {
             // The distance of the last long match, where it starts, and where it ends
             let mut long = (0, 0, 0);
@@ -368,36 +356,44 @@ impl Chunk {
             hits[row] = back.above(at).pick(Lanes::all(0), back.max(Lanes::all(0))).row();
             at = at.add(Lanes::all(LANES as i16));
         }
-        self.hits[size % LIST..][..32].fill(0);
+        self.hits[size % LIST..][..2 * LANES].fill(0);
     }
 
     /// Fills `last`, and returns how many there are. Hits at the same distance and at most 3 bytes apart belong together, because
     /// their 3 bytes leave no gap.
     #[inline(always)]
-    fn last_hits(&mut self, size: usize) -> usize {
+    fn last_hits(&mut self, constants: &Constants, size: usize) -> usize {
         let Chunk { hits, last, .. } = self;
+        if !VECTORS {
+            // One after the other, it's the same work with much less code.
+            let mut count = 0;
+            for i in 0..size {
+                no_unrolling();
+                let [hit, a, b, c] = *hits[i % LIST..].first_chunk().unwrap();
+                last[count % LIST] = i as u16;
+                count += ((hit != 0) & (hit != a) & (hit != b) & (hit != c)) as usize;
+            }
+            return count;
+        }
         // Those that begin 1 to 3 bytes behind the others. If the compiler knew how far that is, it would load them all together, and
         // take the vectors apart.
         let one = hidden(1) % 4;
-        let (mut count, mut at) = (0, 0);
-        for row in 0..size.div_ceil(16) {
+        let (mut count, mut at) = (0, Lanes::all(0));
+        for row in 0..size.div_ceil(LANES) {
             no_unrolling();
-            let hits: &[u16; 32] = hits[16 * row..].first_chunk().unwrap();
-            let from = |by: usize| -> &[u16; 16] { hits[by..].first_chunk().unwrap() };
+            let hits: &[u16; 3 * LANES] = hits[LANES * row..].first_chunk().unwrap();
+            let from = |by: usize| -> &Row { hits[by..].first_chunk().unwrap() };
             let (h, a, b, c) = (from(0), from(one), from(2 * one), from(3 * one));
-            let bit = |i: usize| (((h[i] != 0) & (h[i] != a[i]) & (h[i] != b[i]) & (h[i] != c[i])) as u16) << i;
-            let four = |i: usize| bit(i) | bit(i + 1) | bit(i + 2) | bit(i + 3);
+            let bit = |i: usize| (((h[i] != 0) & (h[i] != a[i]) & (h[i] != b[i]) & (h[i] != c[i])) as u8) << i;
+            let set = bit(0) | bit(1) | bit(2) | bit(3) | bit(4) | bit(5) | bit(6) | bit(7);
             // Compilers know that x86 has an instruction for this, as long as it is one number.
-            // The bit behind it ends the loop.
-            let mut mask = hidden((four(0) | four(4) | four(8) | four(12)) as usize) | 1 << 16;
-            while mask != 1 {
-                let set = SET[mask % 16];
-                let places = set + at;
-                *last[count % LIST..].first_chunk_mut().unwrap() = [0, 16, 32, 48].map(|by| (places >> by) as u16);
-                count += (set >> 61) as usize;
-                at += 0x0004_0004_0004_0004;
-                mask >>= 4;
-            }
+            let set = hidden(set as usize) % 256;
+            // The places of those that are set come to the front.
+            let order = &constants.orders[set];
+            let places = Lanes(each(|l| (load16(order, 2 * l) >> 9) as i16)).add(at);
+            *last[count % LIST..].first_chunk_mut().unwrap() = places.row();
+            count += constants.ones[set] as usize;
+            at = at.add(Lanes::all(LANES as i16));
         }
         count
     }
