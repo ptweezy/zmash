@@ -12,4 +12,7 @@ miniz_oxide = { path = "@SRC@/miniz_oxide/miniz_oxide", optional = true }
 zlib-rs = { path = "@SRC@/zlib-rs/zlib-rs", optional = true }
 fdeflate = { path = "@SRC@/fdeflate", optional = true }
 zune-inflate = { path = "@SRC@/zune-image/crates/zune-inflate", optional = true }
+sirocco = { path = "@SRC@/sirocco", optional = true }
+zenflate = { path = "@SRC@/zenflate", optional = true }
+lastpng-deflate = { path = "@SRC@/lastpng/deflate", optional = true }
 [workspace]

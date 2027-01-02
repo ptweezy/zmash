@@ -95,6 +95,9 @@ CRATES = {  # whose unsafe code is counted: where its sources are, and what it d
     "miniz_oxide": ("miniz_oxide/miniz_oxide", "decoder, encoder, Adler-32"),
     "zune-inflate": ("zune-image/crates/zune-inflate", "decoder"),
     "fdeflate": ("fdeflate", "decoder, encoder"),
+    "sirocco": ("sirocco", "decoder, encoder"),
+    "zenflate": ("zenflate", "decoder, encoder, checksums"),
+    "lastpng-deflate": ("lastpng/deflate", "encoder"),
     "crc32fast": ("crc32fast", "CRC-32"),
     "simd-adler32": ("simd-adler32", "Adler-32"),
 }

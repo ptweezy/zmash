@@ -41,8 +41,9 @@ CLANG = {
     ("alderlake", "c"): "cloudflare dougallj miniz 7zip zopfli ect zultra",
     ("alderlake", "d"): "7zip aocl miniz zlib isal zlib-ng zlib-rs libdeflate libdeflate-prs chromium cloudflare",
 }
-# The builds of the first two need SSE4.2, and the third one needs AVX2. The last one finds AVX-512 although bench -x hides it.
-NOT_PLAIN = "cloudflare", "dougallj", "klauspost", "chromium"
+# The builds of the first three need SSE4.2, and the fourth one needs AVX2. The last one finds AVX-512 although bench -x hides it.
+NOT_PLAIN = "cloudflare", "dougallj", "lastpng-deflate", "klauspost", "chromium"
+NO_FLUSH = ("lastpng-deflate",)  # can compress in pieces, but not send messages
 LIKE = {"m1": "m4"}  # has no baseline of its own
 UNTIMED = "sizes", "memory"  # don't time anything, so they needn't have the machine alone
 SAME_SIZES = "alderlake", "m1"  # have the architecture of another machine, so those two give the same there
@@ -52,7 +53,9 @@ FILES = {  # of the libraries whose file has another name
 }  # fmt: skip
 
 MAIN = ["libdeflate", "isa-l", "zlib"]  # the most similar ones: they take part in everything that they can do
-IN_MEMORY = [*MAIN, "zlib-ng", "zlib-rs", "miniz", "miniz_oxide", "libslz", "wuffs", "7zip", "zopfli", "ect"]  # whose memory is measured
+IN_MEMORY = [  # whose memory is measured
+    *MAIN, "zlib-ng", "zlib-rs", "miniz", "miniz_oxide", "sirocco", "zenflate", "lastpng-deflate", "libslz", "wuffs", "7zip", "zopfli", "ect",
+]  # fmt: skip
 SMALL = [64, 256, 1024, 4096, 16384, 65536]
 KINDS = "[gn]1"  # g1 is what corpus.py makes, and n1 can have more files of your own
 # Who makes streams for d-made, at which levels. ISA-L's level 10 is explained in its adapter, and "shapes" in its own.
@@ -162,10 +165,12 @@ def libraries(machine, name, test, baseline):
     if name in UNTIMED:
         return {lib: [] for lib in IN_MEMORY if name == "memory"}
     if name == "c-stored":
-        return {lib: [0] for lib in ("zlib", "zlib-ng", "zlib-rs", "libdeflate")}
+        return {lib: [0] for lib in ("zlib", "zlib-ng", "zlib-rs", "libdeflate", "sirocco", "zenflate")}
     d = read(f"{baseline}/{LIKE.get(machine, machine)}/{test.like or name}.tsv")
     if test.plain:
         d = {k: v for k, v in d.items() if k[0] not in NOT_PLAIN}
+    if name == "cs-1k":
+        d = {k: v for k, v in d.items() if k[0] not in NO_FLUSH}
     if test.everybody:
         return {lib: [] for lib, _ in d}
     if name[0] == "k":  # the "levels" of checksums say which one it is

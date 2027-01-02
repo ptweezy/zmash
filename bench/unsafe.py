@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """unsafe.py [-m] [-j] [NAME=]CRATE_FOLDER... - counts the unsafe code in Rust crates.
 
-It reads all modules that belong to the library, starting from src/lib.rs, without tests. Comments and strings don't
+It reads all modules that belong to the library, starting from src/lib.rs or lib.rs, without tests. Comments and strings don't
 count, and a macro counts once, however often it is used.
 
   blocks     unsafe { ... }
@@ -147,7 +147,10 @@ def modules(path, name="", folder=None):
 
 
 def crate(folder):
-    return {name: count(t) for name, t in modules(os.path.join(folder, "src/lib.rs"))}
+    path = os.path.join(folder, "src/lib.rs")
+    if not os.path.exists(path):  # lastpng-deflate has no folder src
+        path = os.path.join(folder, "lib.rs")
+    return {name: count(t) for name, t in modules(path)}
 
 
 def total(mods):

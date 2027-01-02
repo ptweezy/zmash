@@ -55,6 +55,36 @@ mod library {
         zune_inflate::DeflateDecoder::new(data).decode_zlib().unwrap()
     }
 }
+#[cfg(feature = "sirocco")]
+mod library {
+    use sirocco::{deflate::Level, Format};
+    pub fn pack(data: &[u8], level: usize) -> Vec<u8> {
+        sirocco::compress(Format::Zlib, Level::new(level as u8), data)
+    }
+    pub fn unpack(data: &[u8], size: usize) -> Vec<u8> {
+        sirocco::decompress(Format::Zlib, data, size).unwrap()
+    }
+}
+#[cfg(feature = "zenflate")]
+mod library {
+    pub fn pack(data: &[u8], level: usize) -> Vec<u8> {
+        zenflate::zlib_compress(data, zenflate::CompressionLevel::new(level as u32)).unwrap()
+    }
+    pub fn unpack(data: &[u8], size: usize) -> Vec<u8> {
+        zenflate::zlib_decompress(data, size).unwrap()
+    }
+}
+#[cfg(feature = "lastpng-deflate")]
+mod library {
+    use lastpng_deflate::{compress, Level, Options};
+    pub fn pack(data: &[u8], level: usize) -> Vec<u8> {
+        let levels = [Level::Ultrafast, Level::Fast, Level::Balance, Level::High, Level::Extra, Level::MaxEffort];
+        compress(data, levels[level - 1], Options::default())
+    }
+    pub fn unpack(_: &[u8], _: usize) -> Vec<u8> {
+        Vec::new() // it only compresses
+    }
+}
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();

@@ -51,6 +51,9 @@ rust           fdeflate       https://github.com/image-rs/fdeflate              
 rust           simd-adler32   https://github.com/mcountryman/simd-adler32        d93164f98d7fe2daf883f2e1bec82778dd26199a
 rust           crc32fast      https://github.com/srijs/rust-crc32fast            3daff451e52e0375686349a10948ab83cfb35212
 rust           crc-fast       https://github.com/awesomized/crc-fast-rust        3a853cc7daf2cd47cc4466f198680cabdfb0b5fa
+sirocco        sirocco        https://github.com/srijs/sirocco                   fdee909c99701f6bcae5e671b6fd839214855bbb
+zenflate       zenflate       https://github.com/imazen/zenflate                 4349e93ced97a18b0daf6744614d1847e39671b1
+lastpng        lastpng        https://github.com/homm/lastpng                    ada8ab9702bda7f7b15ca19a58b811b0a3e41ded
 '
 all=
 if [ "$names" = all ]; then
@@ -66,7 +69,7 @@ get() { # folder, repository, commit. Afterward, the folder is complete, or it i
 		rm -rf "$d"; GIT_DEFAULT_HASH=sha1 git init -q "$d"
 		case $1/$3 in libdeflate-prs/* | isa-l/[0-9a-f]*) merged "$d" "$2" "$3" && return || continue;; esac
 		git -C "$d" fetch -q --depth 1 "$2" "$3" && git -C "$d" -c advice.detachedHead=false checkout -q FETCH_HEAD || continue
-		[ -f "$d/.gitmodules" ] || return 0
+		[ -f "$d/.gitmodules" ] && [ "$1" != lastpng ] || return 0 # Its submodules are only pictures for its tests.
 		git -C "$d" remote add origin "$2" && git -C "$d" submodule -q update --init --recursive --depth 1 && return
 	done
 	rm -rf "$d"; return 1

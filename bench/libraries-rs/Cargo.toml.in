@@ -12,6 +12,9 @@ zune-inflate = { path = "@SRC@/zune-image/crates/zune-inflate", optional = true 
 crc32fast = { path = "@SRC@/crc32fast", optional = true }
 crc-fast = { path = "@SRC@/crc-fast", optional = true }
 simd-adler32 = { path = "@SRC@/simd-adler32", optional = true }
+sirocco = { path = "@SRC@/sirocco", optional = true }
+zenflate = { path = "@SRC@/zenflate", optional = true }
+lastpng-deflate = { path = "@SRC@/lastpng/deflate", optional = true }
 [profile.release]
 opt-level = 3
 lto = "fat"

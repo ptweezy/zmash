@@ -4,5 +4,11 @@
 use std::slice::{from_raw_parts as sl, from_raw_parts_mut as slm};
 const FAIL: usize = usize::MAX;
 
+#[cfg(feature = "lastpng-deflate")]
+mod lastpng;
 #[cfg(feature = "miniz_oxide")]
 mod rust;
+#[cfg(feature = "sirocco")]
+mod sirocco;
+#[cfg(feature = "zenflate")]
+mod zenflate;
