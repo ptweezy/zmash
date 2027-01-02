@@ -207,10 +207,10 @@ zeroable! {
     }
 }
 plain_struct! { Piece { at: usize, word: u32, rows: u32, size: u32, gain: u32, counts: Counts } }
-/// A piece and the two behind it, if they are there. This way, one look at `i` is enough.
+/// A piece and those behind it, if they are there. This way, one look at `i` is enough.
 #[inline(always)]
-fn three(pieces: &mut [Piece; PIECES], i: usize) -> Option<&mut [Piece; 3]> {
-    if i > PIECES - 3 { None } else { pieces[i..].first_chunk_mut() }
+fn some<const N: usize>(pieces: &mut [Piece; PIECES], i: usize) -> Option<&mut [Piece; N]> {
+    if i > PIECES - N { None } else { pieces[i..].first_chunk_mut() }
 }
 const UNKNOWN: u32 = !0;
 
@@ -372,7 +372,7 @@ impl<'a, 'o> Stream<'a, 'o> {
                 self.long = long;
                 break;
             }
-            self.changed = self.waiting > 0 && self.gain(self.waiting - 1) == 0;
+            self.changed = self.gain(self.waiting.wrapping_sub(1)) == 0;
             self.waiting += 1;
             if done {
                 if end == self.segment.input.len() {
@@ -470,8 +470,7 @@ impl<'a, 'o> Stream<'a, 'o> {
             self.write(false);
         }
         let Work { counter, recent, blocks, .. } = &mut *self.work;
-        let rest = blocks.pieces.get_mut(self.waiting..);
-        let Some([piece, after]) = rest.and_then(|pieces| pieces.first_chunk_mut()) else { return [true; 2] };
+        let Some([piece, after]) = some(&mut blocks.pieces, self.waiting) else { return [true; 2] };
         let word = piece.word as usize;
         let (next, direct) = prof!(list, maker.fill(self.list, word));
         count!(tokens, next - word);
@@ -512,10 +511,10 @@ impl<'a, 'o> Stream<'a, 'o> {
         ]
     }
 
-    /// How much smaller the output gets if a piece is joined with the next one, which is there, too
+    /// How much smaller the output gets if a piece is joined with the next one, or [`UNKNOWN`] if there is no such piece
     #[inline(never)]
     fn gain(&mut self, i: usize) -> u32 {
-        let Some([a, b, next]) = three(&mut self.work.blocks.pieces, i) else { return 0 };
+        let Some([a, b, next]) = some(&mut self.work.blocks.pieces, i) else { return UNKNOWN };
         if b.gain == UNKNOWN {
             let apart = a.size + b.size;
             let long = next.at - a.at > JOINED_MAX || apart > JOINED_SIZE;
@@ -543,7 +542,7 @@ impl<'a, 'o> Stream<'a, 'o> {
                     }
                 }
             );
-            if let Some([a, b, next]) = three(&mut self.work.blocks.pieces, done.wrapping_sub(1)) {
+            if let Some([a, b, next]) = some(&mut self.work.blocks.pieces, done.wrapping_sub(1)) {
                 add_all(&mut a.counts, &b.counts);
                 (a.rows, a.size) = (a.rows | b.rows, a.size + b.size - most);
                 (a.gain, next.gain) = (UNKNOWN, UNKNOWN);

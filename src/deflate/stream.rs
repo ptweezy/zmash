@@ -347,7 +347,7 @@ impl StreamCompressor {
         // before. (With `&` instead of `&&`, this takes less code.)
         let closed = stored | (flush as u8 >= Flush::Full as u8);
         // If nothing is in front of them, either, they can stay where they are.
-        let stay = stored | (waiting.short != 0) | (len <= STAY);
+        let stay = (waiting.short != 0) | (len <= STAY);
         let alone = closed & !waits & (waiting.end == 0) & stay;
         let (mut from, mut padded) = (0, now);
         // Our own memory for output, if the caller doesn't have enough room, and where that begins
