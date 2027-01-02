@@ -34,7 +34,7 @@ These stay as they are:
 Speed and output size of every level with files of 1 MB, and the speed of decompression from 64 bytes to 1 MB. Higher is faster, and the scale for the speed is logarithmic. For compression, further to the right is smaller.
 
 <!-- cpus.py average -->
-The average of the 13 CPUs on which all of these libraries were timed, in which each one counts the same (geometric mean):
+The average of all 14 CPUs, in which each one counts the same (geometric mean):
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ptweezy/zmash/main/docs/average-dark.svg"><img alt="Average of all CPUs: speed and ratio of every level, and speed of decompression for each size, of zmash and other libraries" src="docs/average.svg"></picture>
 <!-- end -->
@@ -63,7 +63,7 @@ The code and data of each whole library, on x86-64 and 64-bit ARM. Smaller is be
 
 ### More Results
 
-See [the results](RESULTS.md#direct-comparisons-at-every-level) for eleven more CPUs, decompression, small inputs and checksums, and what is still slower than in other libraries. [The design](docs/design.md) explains how it works.
+See [the results](RESULTS.md#direct-comparisons-at-every-level) for ten more CPUs, decompression, small inputs and checksums, and what is still slower than in other libraries. [The design](docs/design.md) explains how it works.
 
 ## Benchmark your CPU
 

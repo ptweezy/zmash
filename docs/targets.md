@@ -21,19 +21,19 @@ Where zmash is weakest today. Everything here is a number that a script can chec
 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 3 | Cortex-A72 | **0.55×** | ferroflate -1 | 1.03×: 47% less time | Cortex-A76 0.66×, Apple M1 1.00× |
 | Decompression in pieces, pieces of 1 KB | Ryzen 7 9800X3D (Zen 5) | **0.63×** | sirocco | 1.03×: 39% less time | EPYC 9V45 0.64×, Core i5-12400T 0.68× |
 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 1 | Cortex-A72 | **0.66×** | libdeflate + PRs -1 | 1.03×: 35% less time | Cortex-A76 0.82×, Core i5-12400T 1.03× |
-| Checksums, CRC-32, 64 bytes | Core i7-8700B (Coffee Lake) | **0.69×** | libdeflate + PRs | 1.03×: 33% less time | Neoverse N2 1.06×, Cortex-A72 1.08× |
-| Decompression in pieces, pieces of 4 KB | Neoverse V3 | **0.72×** | sirocco | 1.03×: 30% less time | EPYC 7763 0.81×, EPYC 9V74 0.83× |
+| Checksums, CRC-32, 64 bytes | Core i7-8700B (Coffee Lake) | **0.71×** | libdeflate + PRs | 1.03×: 31% less time | Neoverse N2 1.06×, Cortex-A72 1.08× |
+| Decompression in pieces, pieces of 4 KB | Neoverse V3 | **0.72×** | sirocco | 1.03×: 30% less time | EPYC 7763 0.81×, Core i7-8700B 0.81× |
+| Checksums, CRC-32, 1 KB | Core i7-8700B (Coffee Lake) | **0.76×** | ISA-L | 1.03×: 26% less time | Xeon 6975P-C 0.91×, Apple M1 0.93× |
 | Decompression, BAM, one piece from zlib -6 | Cortex-A76 | **0.77×** | libdeflate + PRs | 1.03×: 26% less time | Cortex-A72 0.84×, Ryzen 7 9800X3D 0.96× |
-| Checksums, CRC-32, 1 KB | Core i7-8700B (Coffee Lake) | **0.77×** | ISA-L | 1.03×: 25% less time | Xeon 6975P-C 0.91×, Apple M1 0.93× |
-| Checksums, CRC-32, 1 to 64 bytes | Core i7-8700B (Coffee Lake) | **0.78×** | zlib | 1.03×: 24% less time | Core i5-12400T 1.14×, EPYC 7763 1.17× |
 | Decompression, BAM, blocks of 64 KB from zlib -6 | Cortex-A76 | **0.80×** | libdeflate + PRs | 1.03×: 22% less time | Cortex-A72 0.87×, Core i5-12400T 0.90× |
 | Compression, NovaSeq FASTQ, blocks of 64 KB, level 7 | Cortex-A72 | **0.82×** | ferroflate -8 | 1.03×: 21% less time | Cortex-A76 0.96×, Apple M4 1.22× |
 | Decompression, NovaSeq FASTQ, one piece from zlib -6 | Cortex-A76 | **0.82×** | libdeflate + PRs | 1.03×: 20% less time | Apple M4 0.90×, Apple M1 0.91× |
-| Checksums, CRC-32, 1 to 1024 bytes | Core i7-8700B (Coffee Lake) | **0.83×** | libdeflate + PRs | 1.03×: 20% less time | Cortex-A72 1.06×, Cortex-A76 1.10× |
 | Decompression, BAM, blocks of 64 KB from libdeflate -6 | Cortex-A76 | **0.83×** | libdeflate + PRs | 1.03×: 19% less time | Cortex-A72 0.90×, Ryzen 7 9800X3D 0.90× |
 | Decompression, HiSeq FASTQ, one piece from zlib -6 | Cortex-A76 | **0.84×** | libdeflate + PRs | 1.03×: 18% less time | Apple M4 0.90×, Apple M1 0.91× |
 | Decompression, NovaSeq FASTQ, blocks of 64 KB from libdeflate -6 | Apple M1 | **0.85×** | sirocco | 1.03×: 18% less time | Core i5-12400T 0.85×, Cortex-A76 0.87× |
+| Checksums, CRC-32, 1 to 64 bytes | Core i7-8700B (Coffee Lake) | **0.86×** | zlib | 1.03×: 17% less time | Core i5-12400T 1.14×, EPYC 7763 1.17× |
 | Decompression, NovaSeq FASTQ, blocks of 64 KB from zlib -6 | Cortex-A76 | **0.86×** | libdeflate + PRs | 1.03×: 17% less time | Core i5-12400T 0.86×, Apple M1 0.88× |
+| Checksums, CRC-32, 1 to 1024 bytes | Core i7-8700B (Coffee Lake) | **0.87×** | libdeflate + PRs | 1.03×: 16% less time | Cortex-A72 1.06×, Cortex-A76 1.10× |
 | Decompression, HiSeq FASTQ, blocks of 64 KB from libdeflate -6 | Apple M1 | **0.87×** | sirocco | 1.03×: 15% less time | Core i5-12400T 0.88×, Ryzen 7 9800X3D 0.90× |
 | Decompression, files of 1 MB | Cortex-A76 | **0.87×** | libdeflate + PRs | 1.03×: 15% less time | Neoverse V3 0.93×, EPYC 7763 0.94× |
 | Checksums, Adler-32, 64 bytes | EPYC 9V45 (Zen 5) | **0.87×** | libdeflate + PRs | 1.03×: 15% less time | Apple M4 1.00×, Cortex-A76 1.03× |
