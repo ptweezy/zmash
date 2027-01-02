@@ -51,20 +51,19 @@ zeroable! {
     #[repr(C)]
     #[derive(Clone, Copy)]
     struct Run {
-        /// The sum of the counts of its symbols, which is 0 if they don't get codewords
-        count: u32,
         /// 8 times the binary logarithm of the part of the code space that each symbol should get
         class: u32,
-        /// The symbol after the last one, and how many there are
-        end: u16,
+        /// The symbol after the last one
+        end: u32,
+        /// How many there are, or 0 if they don't get codewords
         symbols: u16,
         /// How many of the symbols get a codeword that is one bit shorter
         shorter: u16,
         /// The run before it in the same list
-        before: u16,
+        before: u32,
     }
 }
-plain_struct! { Run { count: u32, class: u32, end: u16, symbols: u16, shorter: u16, before: u16 } }
+plain_struct! { Run { class: u32, end: u32, symbols: u16, shorter: u16, before: u32 } }
 
 /// Shares are put into classes: 8 steps for each power of two.
 const STEPS: usize = 8;
@@ -125,7 +124,7 @@ impl Runs {
         let (Runs { used, far, sums, runs }, mut total) = (self, 0u32);
         used[0] = [0; 2];
         masks(counts, &mut used[1..], far);
-        let all = |[low, high]: [u16; 2]| low as u32 | (high as u32) << 16;
+        let set = |[low, high]: [u16; 2]| low as u32 | (high as u32) << 16;
         let groups = counts.len() / 32 % 16;
         used[(groups + 1) % 16] = [0; 2];
         for (i, group) in counts.as_chunks::<32>().0.iter().enumerate() {
@@ -142,7 +141,7 @@ impl Runs {
         let mut symbols = 32 * groups as u32;
         if groups == 1 {
             // Some decoders reject a code with fewer than two symbols, so a neighbor gets a codeword, too, or the first two symbols.
-            let only = all(used[1]);
+            let only = set(used[1]);
             if only & only.wrapping_sub(1) == 0 {
                 let start = first + (only >> 1 | 1).ilog2();
                 code[..3].copy_from_slice(&[[first, 2], [start, 0], [start + 2, 1]]);
@@ -171,14 +170,13 @@ impl Runs {
             (shift, least) = (shift + 1, symbols);
         }
 
-        // For each step, there is a list of the runs that have it, and the space that they take together. Unused symbols are in lists of
-        // their own, which nothing looks at.
-        let (mut latest, mut needs) = ([0u32; 2 * STEPS], [0u32; 2 * STEPS]);
+        // For each step, there is a list of the runs that have it. All together, they take so much space. Unused symbols take none.
+        let (mut latest, mut all) = ([0u32; STEPS], 0u32);
         let (mut count, mut start, mut sum) = (0, 0, 0);
         for i in 0..groups {
-            let [before, now, after] = [i, i + 1, i + 2].map(|i| all(used[i % 16]));
+            let [before, now, after] = [i, i + 1, i + 2].map(|i| set(used[i % 16]));
             let (members, apart) = if smooth {
-                (fill_holes(before, now, after), all(far[i]))
+                (fill_holes(before, now, after), set(far[i]))
             } else {
                 (now as u64 | (after as u64) << 32, !0)
             };
@@ -192,28 +190,22 @@ impl Runs {
                 let of_run = next - sum_before;
                 start = end;
                 let class = log(of_run, symbols, shift);
-                let list = (class as usize % STEPS + STEPS * (of_run == 0) as usize) % (2 * STEPS);
-                needs[list] += symbols << (class / STEPS as u32 % 32);
+                let symbols = symbols & mask(of_run != 0);
+                let list = class as usize % STEPS;
+                all += symbols << (class / STEPS as u32 % 32);
                 count += 1;
                 let before = core::mem::replace(&mut latest[list], count as u32);
-                let (end, symbols, before) = (end as u16, symbols as u16, before as u16);
-                runs[count % ROOM] = Run { end, symbols, count: of_run, class, shorter: 0, before };
+                runs[count % ROOM] = Run { class, end, symbols: symbols as u16, shorter: 0, before };
             }
         }
 
-        // The space gets rounded up to a power of two. What is left is less than what one bit less for all would take.
-        let all: u32 = needs[..STEPS].iter().sum();
+        // The space gets rounded up to a power of two. What is left is less than what one bit less for all would take. It goes to one run
+        // after the other, as far as it fits. After all steps, the first one comes again, where one bit less takes twice as much by then.
         let longest = (2 * all - 1).ilog2();
-        let (mut left, mut step) = ((1 << longest) - all, STEPS - 1);
-        while needs[step % STEPS] <= left {
-            no_unrolling();
-            left -= needs[step % STEPS];
-            step -= 1;
-        }
-        // The rest goes to one run after the other, as far as it fits.
-        let mut list = step;
+        let (mut left, mut list) = ((1 << longest) - all, 0usize);
         while left != 0 {
-            let mut next = latest[list % STEPS];
+            list = list.wrapping_sub(1) % STEPS;
+            let mut next = latest[list];
             while next != 0 && left != 0 {
                 let run = &mut runs[next as usize % ROOM];
                 let share = run.class / STEPS as u32 % 32;
@@ -223,40 +215,27 @@ impl Runs {
                 if run.shorter == run.symbols {
                     (run.class, run.shorter) = (run.class + STEPS as u32, 0);
                 }
-                next = run.before as u32;
+                next = run.before;
             }
-            if list == 0 {
-                // From now on, one bit less takes twice the space, also for the steps above.
-                for run in &mut runs[..=count % ROOM] {
-                    no_unrolling();
-                    // This also goes over the first one, which isn't used.
-                    let more = if run.class % STEPS as u32 > step as u32 { STEPS as u32 } else { 0 };
-                    run.class = run.class.wrapping_add(more);
-                }
-                (step, list) = (STEPS - 1, STEPS);
-            }
-            list -= 1;
         }
         debug_assert!(longest <= limit as u32);
 
         // Now everything is known. Neighbors of the same length become one part.
-        let (mut part, mut bits, mut start, mut last) = (0, 0u32, 0, !0);
+        let (mut part, mut bits, mut start, mut last, mut sum) = (0, 0u32, 0, !0, 0);
         let (mut rest, mut fewer) = (&runs[1..][..count % ROOM], 0);
         while let Some((run, others)) = rest.split_first() {
             no_unrolling();
-            let shorter = (run.class % STEPS as u32 > step as u32) as u32;
-            let mut len = (longest - run.class / STEPS as u32 - shorter) & mask(run.count != 0);
-            let mut end = run.end as u32;
+            let mut len = (longest - run.class / STEPS as u32) & mask(run.symbols != 0);
+            let mut end = run.end;
             // If some of a run get one bit less, it has its turn twice: first with their number, and then with 0 for all others.
             fewer ^= run.shorter as u32;
             if unlikely(fewer != 0) {
                 (end, len) = (start + fewer, len - 1);
-                // This may be less than 0 for a moment.
-                bits = bits.wrapping_sub(sums[end as usize % ROOM] - sums[start as usize % ROOM]);
             } else {
-                bits = bits.wrapping_add(run.count * len);
                 rest = others;
             }
+            let before = core::mem::replace(&mut sum, sums[end as usize % ROOM]);
+            bits += (sum - before) * len;
             part += (len != last) as usize;
             code[part % ROOM] = [first + end, len];
             (start, last) = (end, len);
@@ -567,12 +546,13 @@ mod tests {
                 *count = level + (seed >> 40) as u32 % (NEAR as u32 + 2);
             }
             runs.make(&mut code, &counts, [0, 15], true);
-            let (mut run, mut sum) = (1, 0);
+            let (mut run, mut start, mut sum) = (1, 0, 0);
             for i in 0..288 {
                 sum += counts[i];
                 if i == 287 || counts[i].abs_diff(counts[i + 1]) > NEAR as u32 {
-                    assert_eq!((runs.runs[run].end, runs.runs[run].count), (i as u16 + 1, sum));
-                    (run, sum) = (run + 1, 0);
+                    let end = runs.runs[run].end as usize;
+                    assert_eq!((end, runs.sums[end] - runs.sums[start]), (i + 1, sum));
+                    (run, start, sum) = (run + 1, end, 0);
                 }
             }
         }
