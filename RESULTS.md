@@ -694,6 +694,8 @@ When a zmash compressor or decompressor is dropped, its memory, except for the l
 | Cortex-A72 | A72 | Raspberry Pi 4 | NEON |
 <!-- end -->
 
+On the Xeon 8573C and the Core i7-8700B, level 10 is a slightly older version, which takes 1 to 6% less time on most of the other CPUs.
+
 **Sizes at random.** If all messages have the same size, a CPU learns when each one ends, and never guesses wrong. That flatters every checksum. Real messages have different sizes, so there are also tests with random sizes of 1 to 64 and 1 to 1024 bytes, in a different order in each round.
 
 Not measured here: CPUs without AVX2 or NEON, large files, other kinds of data, and libraries that are rarely the fastest, such as miniz_oxide and QPL, and zlib-rs except for decompression in pieces.
