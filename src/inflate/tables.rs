@@ -52,6 +52,7 @@
 //!   takes the second one as an offset, and there is something else in its other bits (see [`Large::offset_x`]).
 use super::header::{Code, Codes, OFFSETS, REPEATS};
 use super::joint::{self, Joint};
+use super::lanes;
 use super::narrow::OFFSET_MAX;
 use super::step_bits::{Cell, Columns, StepBits, literal_column, offset_column};
 use crate::common::*;
@@ -430,7 +431,7 @@ fn shape(code: Code) -> (usize, usize, u32, u32, bool) {
         // If 39 of 40 symbols are literals with codes of the same length, the lanes don't meet.
         is_mixed &= share < (1 << 16) / 40 * 39;
     }
-    (shortest + 1, longest, bits, short, is_mixed && short <= (1 << 16) / 20 * 19)
+    (shortest + 1, longest, bits, short, lanes::EXIST && is_mixed && short <= (1 << 16) / 20 * 19)
 }
 
 impl Small {
@@ -464,7 +465,9 @@ impl Small {
             // What is left to `careful` gets no help from a table.
             (litlen[0], lanes_fit) = (UNKNOWN, false);
         } else if let Some(more) = large {
-            (more.is_ready, more.symbol_bits) = (false, symbol_bits);
+            if lanes::EXIST {
+                (more.is_ready, more.symbol_bits, more.matches) = (false, symbol_bits, [0; 3]);
+            }
             if HAS_X {
                 more.shortest = shortest;
             }
@@ -541,7 +544,6 @@ impl Large {
         let mut num_lengths = 0;
         let mut v = 0; // the next code, as the highest of 16 bits
         table[0] = UNKNOWN;
-        *matches = [0; 3];
 
         for bits in 1..=LITLEN_BITS {
             double(table, 1 << (bits - 1));
@@ -564,9 +566,11 @@ impl Large {
                 }
                 lengths[num_lengths & 31] = [at as u32, e];
                 let share = 1 << 16 >> bits;
-                // Symbols 268 and 273 are the first ones for more than 16 bytes, and for more than 32.
-                matches[(symbol >= 268) as usize + (symbol >= 273) as usize] += share;
-                *symbol_bits += share * (e & 63);
+                if lanes::EXIST {
+                    // Symbols 268 and 273 are the first ones for more than 16 bytes, and for more than 32.
+                    matches[(symbol >= 268) as usize + (symbol >= 273) as usize] += share;
+                    *symbol_bits += share * (e & 63);
+                }
                 lengths_with[(e as usize & 63).min(LITLEN_BITS)] |= 1 << num_lengths;
                 num_lengths += 1;
             }
@@ -581,6 +585,8 @@ impl Large {
                 let is_short = missing == 0 && len <= SHORT_MATCH as u32;
                 let more = if missing == 0 {
                     uses(bits as u32)
+                } else if !lanes::EXIST {
+                    LONG
                 } else {
                     let used = OPEN | bits as u32 | (bits as u32 + missing) << 9;
                     let known = (bits - code_bits(e)) as u32;

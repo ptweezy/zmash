@@ -434,6 +434,9 @@ pub(super) struct Parallel {
     debt: u32,
 }
 
+/// Whether there are lanes for this kind of CPU. Where there aren't, nobody finds out anything for them. The unit tests have them everywhere.
+pub(super) const EXIST: bool = Loop::WORKS || cfg!(test);
+
 pub(super) fn no_lanes() -> bool {
     !Loop::WORKS || Loop::cpu().is_none()
 }
@@ -508,11 +511,13 @@ impl Parallel {
         }
         self.symbols = symbols;
         self.symbol_bits = 8 << 10; // This is enough to decide.
-        self.debt = self.debt.saturating_sub((self.size / 2) as u32); // This is too little for more than 1 GB, which doesn't matter.
+        if EXIST {
+            self.debt = self.debt.saturating_sub((self.size / 2) as u32); // This is too little for more than 1 GB, which doesn't matter.
+            // Behind long matches, there can be a block without any. So whatever the last one was like, an empty window has room for a round.
+            self.ratio = self.ratio.min(1024);
+            self.pause = self.pause.saturating_sub(1);
+        }
         self.size = 0;
-        // Behind long matches, there can be a block without any. So whatever the last one was like, an empty window has room for a round.
-        self.ratio = self.ratio.min(1024);
-        self.pause = self.pause.saturating_sub(1);
     }
 
     /// So many bits are left, or there probably is room for the output of so many. Without that, whatever is behind the stream would count,
