@@ -101,7 +101,7 @@ pub(super) fn build((table, bytes): Table, codes: &mut Codes, space: &mut [u32; 
     let mut num = 0;
 
     let mut place = LITERALS; // where the next ones go
-    *table.first_chunk_mut().unwrap() = [END; 16];
+    table[0] = END;
     let mut next = [0u32; 2]; // the next code of both, as the highest of 16 bits
     for n in 1..=MAX_CODELEN {
         if n <= bits {

@@ -272,12 +272,12 @@ fn code_bits(e: u32) -> usize {
 /// Fills a table that is indexed by the next bits of the input. Its size is a power of two, from 32 on. What has no code gets
 /// [`UNKNOWN`].
 ///
-/// The table doubles with every index bit, which doesn't change the entries so far. Then the symbols whose codes have
-/// exactly this many bits are added.
+/// It starts with one entry, and doubles with every index bit, which doesn't change the entries so far. Then the symbols
+/// whose codes have exactly this many bits are added.
 #[inline(never)]
 pub(super) fn fill(table: &mut [u32], code: Code) {
     let c = &code.codes.constants;
-    *table.first_chunk_mut().unwrap() = [UNKNOWN; 16];
+    table[0] = UNKNOWN;
     let mut v = 0; // the next code, as the highest of 16 bits
     for n in 1..=table.len().trailing_zeros() as usize {
         double(table, 1 << (n - 1));
@@ -540,7 +540,7 @@ impl Large {
         let mut lengths_with = [0u32; 16];
         let mut num_lengths = 0;
         let mut v = 0; // the next code, as the highest of 16 bits
-        *table.first_chunk_mut().unwrap() = [UNKNOWN; 16];
+        table[0] = UNKNOWN;
         *matches = [0; 3];
 
         for bits in 1..=LITLEN_BITS {
