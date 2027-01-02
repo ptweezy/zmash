@@ -484,7 +484,7 @@ impl<'a, 'o> Stream<'a, 'o> {
         let sampled = (tokens >= MANY) & (self.price == SAMPLED) & !is_all;
         let mut weight = if sampled { WEIGHT } else { 1 };
         loop {
-            piece.rows = prof!(count, counter.count(words, input, weight, &mut piece.counts));
+            piece.rows = prof!(count, counter.count(words, input, piece.at, weight, &mut piece.counts));
             if is_all {
                 break;
             }
@@ -623,18 +623,13 @@ impl<'a, 'o> Stream<'a, 'o> {
             self.out.put(last as u64 | (BLOCK_STATIC as u64) << 1, 3);
             &self.constants.table
         };
-        if let Some(given) = &mut given {
-            let mut tokens = &mut **given;
-            while tokens.len() > HEAD {
-                // A head can't be for all of them. It takes the place of tokens that are written already.
-                let count = (tokens.len() - HEAD).min(COUNT - 1);
-                *there(tokens.first_chunk_mut()) = [count as u32, 0, 0].map(u32::to_le_bytes);
-                prof!(write, write(table, part(tokens, ..HEAD + count), &[], self.out));
-                tokens = part_mut(tokens, count..);
-            }
+        let words = if let Some(given) = &mut given {
+            *there(given.first_chunk_mut()) = [given.len() - HEAD, from, 0].map(|n| (n as u32).to_le_bytes());
+            &**given
         } else {
-            prof!(write, write(table, part(part(&self.list.words, at..), ..words), self.segment.input, self.out));
-        }
+            part(part(&self.list.words, at..), ..words)
+        };
+        prof!(write, write(table, words, self.segment.input, from, self.out));
         self.out.append(table[EOB]);
         // With counts of samples, the size was only an estimate until now.
         let size = self.out.position();
@@ -779,7 +774,7 @@ pub(crate) fn write_few(segment: &Segment, matches: &Matches, out: &mut BitWrite
         let (words, _) = maker.fill(list, 0);
         debug_assert!(maker.is_done());
         out.put(last as u64 | (BLOCK_STATIC as u64) << 1, 3);
-        write(table, part(&list.words, ..words), input, out);
+        write(table, part(&list.words, ..words), input, from, out);
         out.append(table[EOB]);
         if out.position() < before.size + stored_size(before.size, input.len() - from, last) {
             debug_assert!(!in_vain, "static codes would have been smaller");

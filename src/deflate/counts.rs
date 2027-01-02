@@ -39,18 +39,25 @@ impl Counter {
         self.entries.iter().all(|&n| n == 0)
     }
 
-    /// Counts all symbols of a piece, or those of a sample, each as [`WEIGHT`]. That or 1 is the `weight`. Returns a bit for each row of
-    /// matches in the table that may be needed.
+    /// Counts all symbols of a piece that begins at `from`, or those of a sample, each as [`WEIGHT`]. That or 1 is the `weight`. Returns a
+    /// bit for each row of matches in the table that may be needed.
     ///
     /// A sample has one group out of 17 or 19 tokens, and of so many literals that aren't tokens: which of the two changes after each 512 of
     /// them. Both are prime numbers, so in data with records, all their bytes are in it about equally often.
-    pub(crate) fn count(&mut self, words: &[[u8; 4]], input: &[u8], weight: u32, symbols: &mut Counts) -> u32 {
+    pub(crate) fn count(
+        &mut self,
+        words: &[[u8; 4]],
+        input: &[u8],
+        from: usize,
+        weight: u32,
+        symbols: &mut Counts,
+    ) -> u32 {
         let sample = weight > 1;
         let step = TOGETHER * weight as usize - sample as usize;
         let entries = &mut self.entries;
         // Where the next group of tokens, and of literals, begins. If that's behind the end of a part, it's in the next one.
         let mut next = [0; 2];
-        for (tokens, literals) in parts(words, input) {
+        for (tokens, literals) in parts(words, input, from) {
             let tokens = &tokens[HEAD..];
             if let Some(last) = tokens.len().checked_sub(TOGETHER) {
                 while next[0] <= last

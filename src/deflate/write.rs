@@ -5,10 +5,10 @@ use super::tokens::*;
 use crate::common::*;
 use crate::cpu::hidden;
 
-/// Appends all tokens of a list, and the literals of the input that belong to it.
+/// Appends all tokens of a list, and the literals that belong to it, which are somewhere in the input behind `from`.
 #[inline(never)]
-pub(crate) fn write(table: &Table, words: &[[u8; 4]], input: &[u8], out: &mut BitWriter) {
-    for part in parts(words, input) {
+pub(crate) fn write(table: &Table, words: &[[u8; 4]], input: &[u8], from: usize, out: &mut BitWriter) {
+    for part in parts(words, input, from) {
         #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
         if let Some(cpu) = crate::cpu::Avx2::of(crate::cpu::Features::so_far()) {
             write_avx2(cpu, table, &part, out);

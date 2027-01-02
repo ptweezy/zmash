@@ -5,9 +5,9 @@
 //! extra bits of an offset, as many as it has, followed by zeros.
 //!
 //! The list has parts, which begin with 3 words: how many tokens follow, and which literals come after them, that are read
-//! right from the input: their position, whose bits from 32 to 47 are above the number of tokens, and how many there are. That is
-//! for long runs only, because each new part costs a few mispredicted branches. The literals of a part, as well as the tokens in
-//! front of them, are whole groups of what gets counted and written at once.
+//! right from the input: the lowest 32 bits of their position, and how many there are. That is for long runs only, because each new
+//! part costs a few mispredicted branches. The literals of a part, as well as the tokens in front of them, are whole groups of what
+//! gets counted and written at once.
 use super::block::{BLOCK_MAX, Matches};
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 use super::simd::spread_avx2;
@@ -50,9 +50,7 @@ pub(crate) const fn most_words(bytes: usize) -> usize {
 /// fewer, there are more blocks in data with few matches, and their codes take time.
 pub(crate) const CAPACITY: usize = 64 << 10;
 const _: () = assert!(most_words(BLOCK_MAX) <= CAPACITY / 2);
-/// More tokens than a part can have, because no list has more words. The lowest 16 bits of a part's first word are their number.
-pub(crate) const COUNT: usize = 1 << 16;
-const _: () = assert!(CAPACITY <= COUNT);
+
 zeroable! {
     /// The tokens of some pieces. The words are in little-endian order, because some of them are read across their borders.
     #[repr(C)]
@@ -150,15 +148,20 @@ pub(super) fn float(x: u32) -> u32 {
     if x < 2 { (254 + x) << 22 } else { ((158 - zeros) << 23) + (x << zeros << 1 >> 9) }
 }
 
-/// The tokens in each part of a list, behind the words of its head, and the literals after them.
+/// The tokens in each part of a list, behind the words of its head, and the literals after them, which begin less than 4 GB behind `from` in
+/// the input.
 #[inline(always)]
-pub(crate) fn parts<'a>(words: &'a [[u8; 4]], input: &'a [u8]) -> impl Iterator<Item = (&'a [[u8; 4]], &'a [u8])> {
+pub(crate) fn parts<'a>(
+    words: &'a [[u8; 4]],
+    input: &'a [u8],
+    from: usize,
+) -> impl Iterator<Item = (&'a [[u8; 4]], &'a [u8])> {
     let mut rest = words;
     core::iter::from_fn(move || {
         let [count, start, literals]: [_; HEAD] = rest.first_chunk()?.map(u32::from_le_bytes);
         let tokens;
-        (tokens, rest) = rest.split_at_checked(HEAD + count as usize % COUNT)?;
-        let start = (start as u64 | (count as u64) >> 16 << 32) as usize;
+        (tokens, rest) = rest.split_at_checked(HEAD + count as usize)?;
+        let start = from + start.wrapping_sub(from as u32) as usize;
         Some((tokens, input.get(start..start.wrapping_add(literals as usize))?))
     })
 }
@@ -218,8 +221,8 @@ impl<'a> Maker<'a> {
             next_matches(&mut words, batch, &Next { start, end, offset, last, literals, base: m.base });
             debug_assert!(words.at + MOST_WORDS + VIEW <= words.list.len());
         }
-        words.close(0, 0);
         self.at = self.next_match();
+        words.close(self.at, 0);
         (words.part, words.direct)
     }
 }
@@ -274,8 +277,7 @@ impl Words<'_> {
     /// Ends the part, and starts the next one.
     #[inline(never)]
     fn close(&mut self, from: usize, literals: usize) {
-        let high = (from as u64 >> 32 << 16) as usize;
-        let head = [self.at - self.part - HEAD | high, from, literals].map(|n| (n as u32).to_le_bytes());
+        let head = [self.at - self.part - HEAD, from, literals].map(|n| (n as u32).to_le_bytes());
         *there(part_mut(self.list, self.part..).first_chunk_mut()) = head;
         (self.part, self.direct) = (self.at, self.direct + literals);
         self.at += HEAD;

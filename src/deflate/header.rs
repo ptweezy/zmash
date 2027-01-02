@@ -83,7 +83,7 @@ impl Header {
         out.put(self.precode_lens, self.precode_bits);
         let (entries, codes) = split(table);
         write_entries(entries, reversed, code(codes, HEADER), PRECODE + 16);
-        write(table, &self.tokens[..self.count % ROOM], &[], out);
+        write(table, &self.tokens[..self.count % ROOM], &[], 0, out);
     }
 }
 
