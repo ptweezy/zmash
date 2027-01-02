@@ -3,6 +3,7 @@
 use super::NoSpace;
 use super::block::{BLOCK_MAX, HISTORY, Matches, PADDING, Segment, Stream};
 use super::repeats::Repeats;
+use super::simd::VECTORS;
 use super::table::Constants;
 use crate::common::*;
 use crate::cpu::hidden;
@@ -220,9 +221,11 @@ pub(super) fn compress(
         (ends[0], offsets[0], *kept) = (0, 1, 0);
         copy[..FRONT].fill(0);
     }
+    // Only finders with SIMD want to know which strings they should look up, and what a match costs. Without vectors, there are none.
+    //
     // Eight bytes in 1..128 look like text, but not behind a table, whose rows can have letters, too. For small texts, looking for a table
     // would take 2 to 3% of the time.
-    if let Some(&bytes) = input.get(at..).and_then(|rest| rest.first_chunk()) {
+    if VECTORS && let Some(&bytes) = input.get(at..).and_then(|rest| rest.first_chunk()) {
         let bytes = u64::from_le_bytes(bytes);
         // The highest bit of each byte. The others come from it, because x86-64 takes 10 bytes for such a constant.
         let high = hidden(!0u64 / 255 << 7);
@@ -237,7 +240,7 @@ pub(super) fn compress(
     loop {
         let Segment { input, padded, base: before, .. } = stream.segment;
         // The static codes that a segment with few tokens gets have long ones for all literals.
-        let price = if stream.few { 0 } else { price(input, at) };
+        let price = if !VECTORS | stream.few { 0 } else { price(input, at) };
         let (mut start, last) = (at, found.parts::<ROOM>()[2][0]);
         found.count = 0;
         // The last match may have been cut at the end of a window or segment. The passes might not find it again, because
@@ -276,7 +279,7 @@ pub(super) fn compress(
             let origin = start.wrapping_sub(ahead);
             let (from, limit) = (at.wrapping_sub(origin), REACH.min(input.len().wrapping_sub(origin)));
             let care = (step == 1) as usize * stream.table as usize;
-            let strings = if stream.table == 0 { 0 } else { strings(window, [from, limit], places, care) };
+            let strings = if !VECTORS | (stream.table == 0) { 0 } else { strings(window, [from, limit], places, care) };
             *kept = strings;
             if strings == 0 {
                 stream.table = 0;
