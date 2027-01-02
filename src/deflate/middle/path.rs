@@ -36,8 +36,6 @@ zeroable! {
         /// Long matches that become possible in each row of a tile, for the segments of a register: their gains, or 0, their
         /// lengths - 1, and in how many more rows they are possible. Whoever reads them puts zeros there again.
         pub(super) long: [[Row; 4]; TILE],
-        /// The number of the first long match that is possible in each tile, for the segments of each half, or else in the ones behind it
-        numbers: [[[u16; 16]; LANES / 16]; ROWS / TILE + 1],
         /// For each tile and the end, how many of the next rows a match has already that began in front of them. 255 stands for
         /// all that there are.
         covered: [Row; ROWS / TILE + 1],
@@ -64,7 +62,7 @@ simd! {
     pub(super) fn find(cpu, work: &mut Middle) {
         let Middle { path, found, longs, prices, chunk, .. } = work;
         let Found { rows: Rows { way, codes, gain }, bytes, .. } = found;
-        let Path { highest, long: new_long, numbers, .. } = path;
+        let Path { highest, long: new_long, .. } = path;
         for list in &mut *bytes {
             no_unrolling();
             turn(cpu.into(), chunk.size, turned_mut(list));
@@ -81,21 +79,14 @@ simd! {
         const { assert!(NOTHING == 8) };
         let (more, eight, low) = (cpu.table(&prices.more), cpu.known(NOTHING), cpu.known(15));
         let losses = prices.loss.as_chunks::<2>().0.first_chunk::<3>().unwrap().each_ref().map(|loss| cpu.table(loss.as_flattened().first_chunk().unwrap()));
-        numbers[ROWS / TILE] = [[u16::MAX; 16]; LANES / 16];
         for part in 0..parts(chunk.size, S::N) {
             // The best match with 3 bytes or more: its gain, its step, and which bytes in front of it are the same, too
             let [mut most, mut old, mut front] = [none; 3];
             // The long match that is possible here: its gain, its length - 1, and in how many more rows it is
             let [mut long, mut long_len, mut long_rows] = [none; 3];
             for tile in (0..ROWS / TILE).rev() {
-                for i in 0..S::N / 16 {
-                    let half = (part + i) % (LANES / 16);
-                    numbers[tile][half] = numbers[tile + 1][half];
-                }
-                longs.events(part, tile, |last, long, number| {
+                longs.events(part, tile, |last, long| {
                     let (row, lane) = (last % ROWS, last / ROWS % LANES);
-                    let first = &mut numbers[tile].as_flattened_mut()[lane];
-                    *first = number.min(*first);
                     let price = prices.offset[offset_symbol(long.offset as u32) % 32];
                     let (gain, len) = long_match(last, long, gain, highest, tile, prices, price);
                     let new = new_long[row % TILE].as_flattened_mut();
@@ -367,13 +358,7 @@ impl Path {
             no_unrolling();
             row -= 1;
         }
-        (self.long_at(longs, lane * ROWS + tile * TILE + row).end as usize).saturating_sub((lane + 1) * ROWS)
-    }
-
-    /// The long match that is possible at a position. If there is none, it can be any.
-    #[inline(always)]
-    fn long_at(&self, longs: &Longs, at: usize) -> Long {
-        longs.last_from(self.numbers[at / TILE % (ROWS / TILE)].as_flattened()[at / ROWS % LANES], at)
+        (longs.at(lane * ROWS + tile * TILE + row).end as usize).saturating_sub((lane + 1) * ROWS)
     }
 
     /// Lists the matches on the way of a chunk that begins at `at`.
@@ -403,7 +388,7 @@ impl Path {
         for i in 0..long {
             no_unrolling();
             let to = (from + chosen.list[i % CHUNK] as usize) % LIST;
-            let long = self.long_at(longs, starts[to].wrapping_sub(at) as usize);
+            let long = longs.at(starts[to].wrapping_sub(at) as usize);
             (ends[to], offsets[to]) = (at.wrapping_add(long.end as u32), long.offset as u32 + 1);
         }
         lists.count += more;
@@ -417,7 +402,7 @@ impl Path {
         match code {
             0 => (end, 0),
             IS_LONG => {
-                let long = self.long_at(longs, at);
+                let long = longs.at(at);
                 (long.end as usize, long.offset)
             }
             code => (end, found.offset[at + (code >> 4) as usize]),

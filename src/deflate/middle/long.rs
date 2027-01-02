@@ -31,6 +31,9 @@ zeroable! {
     pub(super) struct Longs {
         /// The number of the last event in each tile + 1, or 0, for the segments of each register
         last: [[u16; ROWS / TILE]; 2],
+        /// The number of the first match that is possible in each tile, if there is one. In front of the first tile, there is room for the
+        /// others of a segment.
+        numbers: [u16; ROWS / TILE - 1 + CHUNK / TILE],
         /// The last match for each offset, or for one of those that have the same lowest bits: its offset, and where it ends
         newest: [[u8; 4]; 64],
         /// The matches in the order in which they begin. Those of use come last, and behind them is one that never begins.
@@ -191,6 +194,9 @@ impl Longs {
             while to > start {
                 no_unrolling();
                 let last = to - 1;
+                // The number is for this tile, and for all those in front of it that the segment may have. Where the match isn't possible any more, an
+                // earlier one puts its own number there later on, or nobody asks for one.
+                *self.numbers[last / TILE % (CHUNK / TILE)..].first_chunk_mut().unwrap() = [first as u16; ROWS / TILE];
                 let tile = &mut self.last[last / (S::N * ROWS) % 2][last / TILE % (ROWS / TILE)];
                 let Some(event) = self.events.get_mut(events) else { break };
                 *event = Event { last: last as u16, long: first as u16, before: *tile };
@@ -204,20 +210,20 @@ impl Longs {
     }
 
     /// Does something for each match that becomes possible in a tile of the segments of a register: it gets the last position
-    /// where it is, the match, and its number.
+    /// where it is, and the match.
     #[inline(always)]
-    pub(super) fn events(&self, part: usize, tile: usize, mut f: impl FnMut(usize, Long, u16)) {
+    pub(super) fn events(&self, part: usize, tile: usize, mut f: impl FnMut(usize, Long)) {
         let mut next = self.last[part % 2][tile] as usize;
         while let Some(event) = self.events.get(next.wrapping_sub(1)) {
-            f(event.last as usize, self.list[event.long as usize % MAX], event.long);
+            f(event.last as usize, self.list[event.long as usize % MAX]);
             next = event.before as usize;
         }
     }
 
-    /// The last match that begins at a position or in front of it, if that isn't one in front of match `i`
+    /// The match that is possible at a position. If there is none, it can be any.
     #[inline(always)]
-    pub(super) fn last_from(&self, i: u16, at: usize) -> Long {
-        let mut i = i as usize;
+    pub(super) fn at(&self, at: usize) -> Long {
+        let mut i = self.numbers[ROWS / TILE - 1 + at / TILE % (CHUNK / TILE)] as usize;
         while self.list[(i + 1) % MAX].start as usize <= at {
             no_unrolling();
             i += 1;
