@@ -149,14 +149,12 @@ impl Found {
         let end = first + bytes.len();
         set_bytes(crate::common::part_mut(&mut self.window, end..end + ROWS + 64), 0);
         crate::common::part_mut(&mut self.window, first..end).copy_from_slice(bytes);
-        // Bytes can be read across the window's end, wherever they begin. At its start and from there on, it has the same ones.
-        let is_start = first < AHEAD;
-        if is_start || first + CHUNK + AHEAD > WINDOW {
-            let (start, end) = self.window.split_at_mut(WINDOW);
-            let [start, end] = [start, end].map(|part| part.first_chunk_mut::<{ FRONT + AHEAD }>().unwrap());
-            let (from, to) = if is_start { (start, end) } else { (end, start) };
-            *to = *from;
-        }
+        // Bytes can be read across the window's end, wherever they begin. At its start and from there on, it has the same ones. At most one
+        // of the two is new now, and that can only be the start if the chunk begins there.
+        let (start, end) = self.window.split_at_mut(WINDOW);
+        let [start, end] = [start, end].map(|part| part.first_chunk_mut::<{ FRONT + AHEAD }>().unwrap());
+        let (new, old) = if first < AHEAD { (start, end) } else { (end, start) };
+        *old = *new;
         if from + chunk.size <= useful {
             return;
         }

@@ -232,8 +232,6 @@ impl Middle {
             self.prices.update(stream, number | known);
             self.goes_on = 0;
         }
-        // With a branch, there would be two copies of what comes next.
-        self.goes_on = pick(known, 0, self.goes_on);
         (stream.learns, stream.price) = (true, 500);
         self.lists.count = 0;
         // There's nothing in front of the first bytes of a stream to compare. So they aren't part of any chunk.
