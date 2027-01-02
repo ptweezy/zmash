@@ -501,7 +501,7 @@ impl Engine {
             return p.stored(s, out);
         }
         if p.stage == Stage::Static {
-            let max = out.max;
+            let (max, start) = (out.max, s.pos);
             out.max = max.min(out.at + STATIC_MAX);
             let t = STATIC.get(&mut self.static_tables).ok_or(NoMemory)?;
             let result = prof!(single, single::decode(t, None, s, out));
@@ -510,7 +510,11 @@ impl Engine {
             if is_short {
                 return result;
             }
-            Reused::find(&mut self.parts.tables).ok_or(NoMemory)?.set_static();
+            let t = Reused::find(&mut self.parts.tables).ok_or(NoMemory)?;
+            t.set_static();
+            if joint::WORKS && !joint::pays_off_static(s.pos - start) {
+                t.codes.end_bits += 16;
+            }
             p.stage = Stage::Codes;
         }
         self.long_block(p, s, out)

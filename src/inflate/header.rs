@@ -38,7 +38,7 @@ zeroable! {
     /// the tables are built in that order.
     #[repr(C, align(64))]
     pub(super) struct Codes {
-        /// The bits of the code for the end of the block, modulo 16
+        /// The bits of the code for the end of the block, modulo 16. For a static block, 16 is added, or 32 if joint.rs doesn't pay off for it.
         pub(super) end_bits: u32,
         /// The number of index bits of the `litlen` in `Small`, or 0 if the last block has the table of `Large` instead
         pub(super) bits: u32,

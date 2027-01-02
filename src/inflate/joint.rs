@@ -78,7 +78,14 @@ fn index_bits(codes: &Codes) -> usize {
 /// these four have no extra bits.
 pub(super) fn pays_off(codes: &Codes, first: u32, literals: u32) -> bool {
     let most = if first & 63 == 1 { 23 } else { 29 };
-    literals + (1 << 16 >> codes.end_bits) <= most << (16 - 5) && codes.offset().end(MAX_CODELEN) > 1 << 15
+    codes.end_bits < 32
+        && literals + (1 << 16 >> codes.end_bits) <= most << (16 - 5)
+        && codes.offset().end(MAX_CODELEN) > 1 << 15
+}
+/// The same for a static block. Its codes don't say what is in it, but the `bits` of the input that its first 8 KB took do: if these are very few, most
+/// matches are too long for the table, and if they are nearly as many as in the output, there are hardly any.
+pub(super) fn pays_off_static(bits: u64) -> bool {
+    (18 << 10..60 << 10).contains(&bits)
 }
 
 /// Builds the table. `space` can be anything, and is junk after that. The shortest litlen code has `shortest` bits.

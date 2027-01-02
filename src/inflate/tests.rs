@@ -124,6 +124,31 @@ fn memory_for_lanes() {
     }
 }
 
+/// The first 8 KB of a static block say whether the table of joint.rs pays off: not for literals alone, and not for long matches.
+#[test]
+fn table_for_static_blocks() {
+    crate::cpu::limit_cpu_features(0);
+    if joint::WORKS && lanes::no_lanes() {
+        let (mut r, codes) = (Rng::new(4), stream::Codes::fixed());
+        let mut has_table = |len| {
+            let mut s = stream::Stream::new();
+            s.begin(true, 1);
+            while s.out.len() < joint::START {
+                (0..100).for_each(|_| s.literal(&codes, r.below(144) as u8));
+                (0..if len == 0 { 0 } else { 100 }).for_each(|_| s.matched(&codes, stream::Match::new(len, 50)));
+            }
+            s.end(&codes);
+            s.finish();
+            let (mut d, mut out) = (Decompressor::new(), vec![0; s.out.len()]);
+            d.decompress(Format::Raw, &s.bytes, &mut out).unwrap();
+            assert!(out == s.out);
+            d.engine.parts.tables.as_ref().is_some_and(|t| t.codes.joint != 0)
+        };
+        assert_eq!([0, 3, 5, 258].map(&mut has_table), [false, true, true, false]);
+    }
+    crate::cpu::limit_cpu_features(!0);
+}
+
 /// Behind a stream with more than 1 KB, the next one is decoded at once, and not in two parts.
 #[test]
 fn short_streams_at_once() {
