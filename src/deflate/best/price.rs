@@ -40,11 +40,9 @@ pub(super) fn mix(counts: &Counts, table: &Table, part: u32, to: &mut Bits) {
             all.wrapping_add(*count)
         });
         let all = log(all + (all < 2) as u32) as i32;
-        // An unused symbol costs as much as if it came once, 3 bits more for the header, and at most 16. An offset costs no more than 9 at first:
-        // many of them can still get used, and they are cheaper together. A literal costs at least 10: in a block with only a few symbols, a new one
-        // makes the others dearer, too.
-        let most = if i > OFFSETS && part >= 32 { 9 } else { 16 };
-        let new = (all - 127 * 64 + 768).min(256 * most);
+        // An unused symbol costs as much as if it came once, 3 bits more for the header, and at most 16. A literal costs at least 10: in a block with
+        // only a few symbols, a new one makes the others dearer, too.
+        let new = (all - 127 * 64 + 768).min(256 * 16);
         loop {
             no_unrolling();
             i = hidden(i.wrapping_sub(1));
