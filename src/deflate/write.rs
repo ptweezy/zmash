@@ -112,7 +112,10 @@ fn in_groups(table: &Table, part: &Part, out: &mut BitWriter) {
         } else if let Some(&[.., token]) = words.first_chunk::<{ BEFORE + 1 }>() {
             words = &words[1..];
             whole_entry(table, token)
-        } else if let Some((&byte, rest)) = literals.split_first() {
+        } else if cfg!(target_arch = "aarch64")
+            && let Some((&byte, rest)) = literals.split_first()
+        {
+            // Literals come in groups, and only there can the tail be missing.
             literals = rest;
             table[byte as usize]
         } else {

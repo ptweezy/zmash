@@ -49,6 +49,7 @@ deflate/middle_plain/mod.rs look_up: on x86-64, there is only one table, because
 deflate/mod.rs of: this CPU has all finders with SIMD
 deflate/mod.rs run: the finder for long matches only takes over from another one, whose memory is there
 deflate/mod.rs segment: one of the limits is for CPUs without SIMD
+deflate/small/find.rs one_by_one: for CPUs without vectors
 deflate/stream.rs whole: for the interface for C, which has tests of its own
 deflate/tokens.rs float: for CPUs without vectors
 deflate/write.rs write_part: one way is for CPUs other than x86
@@ -83,6 +84,7 @@ inflate/store.rs get: all records of this CPU have three parts, see HAS_X
 inflate/store.rs walk: all records of this CPU say how many bits they have used, see HAS_X
 inflate/stream.rs whole: for the interface for C, which has tests of its own
 inflate/tables.rs build_for: x86-64 doesn't use joint.rs
+inflate/tables.rs build_pairs: one way is for CPUs without lanes
 inflate/tables.rs double: one way is only for x86-64, and for 32-bit CPUs without SIMD
 inflate/tables.rs extra_narrow: for CPUs with 32 bits
 inflate/tables.rs first: this CPU has an instruction that turns the bits of a number around
