@@ -85,7 +85,6 @@ pub(super) fn pays_off(codes: &Codes, first: u32, literals: u32) -> bool {
 ///
 /// Like in the others, the table doubles with every index bit. Then the entries that need exactly this many bits are added: single symbols, and
 /// all pairs of literals, and of a length and an offset.
-#[inline(never)]
 pub(super) fn build((table, bytes): Table, codes: &mut Codes, space: &mut [u32; 1 << SMALL_BITS], shortest: usize) {
     let bits = index_bits(codes);
     codes.joint = (1 << bits) - 1;

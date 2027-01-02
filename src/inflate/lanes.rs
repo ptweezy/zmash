@@ -457,7 +457,6 @@ const FIRST: u32 = 16384;
 type Stores<'a> = (&'a mut Option<Reused<Lanes>>, &'a mut Option<Reused<Less>>);
 
 /// Lets the output go on in a window, if it can have one, because the replay needs more room than there is.
-#[inline(never)]
 fn widen((lanes, less): Stores, out: &mut Output) -> Option<()> {
     let window = out.window.take()?;
     // Linux's usual allocator may clear the first 100 KB that it gives a program. So the records come first, because nearly all is used of these.
@@ -498,7 +497,6 @@ impl Parallel {
     /// any other symbol is as rare, it can be a lot more.) Many compressors end a block after always the same number of symbols, so this
     /// one probably has as many as the last one, but not less than its own code says. In front of the first block of a stream, there is no
     /// last one, and many streams are small.
-    #[cfg_attr(target_arch = "x86_64", inline(never))] // Which one is smaller depends on the CPU.
     fn begin(&mut self, codes: &Codes) {
         let end_bits = codes.end_bits;
         let last = replace(&mut self.end_bits, end_bits);
