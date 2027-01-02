@@ -623,7 +623,7 @@ impl Region<'_, '_, '_> {
         let [from, end] = self.passes.lanes(b);
         let (size, rows) = (end - from, self.source.rows);
         let k = (from + size * 3 / 8) / LANES * LANES;
-        let lanes = [from.max(k), end.min(k + (size + 8 * LANES - 1) / 8 / LANES * LANES)];
+        let lanes = [from.max(k), end.min(k + LANES)];
         *chunk_mut(&mut self.passes.ends, TRIAL - 1) = lanes;
         let all = (size * rows) as u32;
         let some = ((lanes[1] - lanes[0]) as u32).max(1);
@@ -657,17 +657,22 @@ impl Region<'_, '_, '_> {
                 if lap == NEAR {
                     // Which offsets the nearest matches with 3 bytes have
                     let Region { passes: Passes { counts, segments, .. }, source, .. } = self;
-                    counts[OFFSETS..SYMBOLS].fill(1);
+                    for i in hidden(OFFSETS)..SYMBOLS {
+                        no_unrolling();
+                        *part_mut(counts, i) = 1;
+                    }
                     for at in lanes[0]..lanes[1] {
                         no_unrolling();
                         for row in 1..=source.few {
                             no_unrolling();
-                            let symbol = part(segments, at / LANES).rows[row][3][at % LANES];
+                            let symbol = part(&part(segments, at / LANES).rows, row)[3][at % LANES];
                             *part_mut(counts, OFFSETS + symbol as usize) += 1;
                         }
                     }
                 }
                 self.price(TRIAL, 32, 0);
+                // Otherwise, the compiler makes a call of this for each of the ways above.
+                let lap = hidden(lap);
                 let bits = &mut self.passes.bits[TRIAL];
                 if lap == LONGER && !less {
                     for bits in &mut bits[LENGTHS..OFFSETS] {
@@ -686,13 +691,14 @@ impl Region<'_, '_, '_> {
                 if lap > OTHERS {
                     let [low, high] = if [EVEN, NEAR].contains(&lap) { [4, 8] } else { [lap as u16; 2] };
                     for bits in &mut bits[..EOB] {
+                        no_unrolling();
                         *bits = (*bits).max(512 * low).min(512 * high);
                     }
                     // (These are two loops because LLVM's code for Hexagon leaves out the last rounds of a single one with a condition.)
                     let end = if lap == NEAR { OFFSETS } else { SYMBOLS };
                     for i in LENGTHS..end {
                         no_unrolling();
-                        bits[i] = 512 * (2 + (EXTRA[i - EOB - 1] & 95) as u16);
+                        *part_mut(bits, i) = 512 * (2 + (*part(&EXTRA, i - EOB - 1) & 95) as u16);
                     }
                     // Behind the offsets are the least prices of all that are farther away.
                     for i in OFFSETS + 1..end {
@@ -710,7 +716,8 @@ impl Region<'_, '_, '_> {
             if size < least {
                 // If this part of a large block is noise, the first prices are the best ones for the rest of it.
                 least = if less && end - from > LANES { size.min(7 * all as u64) } else { size };
-                self.passes.bits[to % BLOCKS] = self.passes.bits[TRIAL];
+                let best = self.passes.bits[TRIAL];
+                *part_mut(&mut self.passes.bits, to) = best;
             }
             laps >>= 4;
             left -= 1;
