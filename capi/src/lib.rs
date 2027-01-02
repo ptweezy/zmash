@@ -214,6 +214,56 @@ pub unsafe extern "C" fn zmash_stream_compressor_reset(
 ) {
     unsafe { (*c).reset_with_dictionary(format(f), bytes(dictionary, size).unwrap_or_default()) }
 }
+/// Goes on with a stream, which is a compressor if there is a `flush`, and a decompressor if not.
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+unsafe fn go_on(
+    stream: *mut c_void,
+    input: *const c_void,
+    in_size: usize,
+    out: *mut c_void,
+    out_size: usize,
+    flush: Option<Flush>,
+    in_used: *mut usize,
+    out_used: *mut usize,
+) -> c_int {
+    unsafe {
+        let result = bytes(input, in_size).ok_or(NO_MEMORY).and_then(|input| {
+            let output = space(out, out_size);
+            match flush {
+                Some(f) => (*stream.cast::<StreamCompressor>()).compress(input, output, f).map_err(|_| NO_MEMORY),
+                None => (*stream.cast::<StreamDecompressor>()).decompress(input, output).map_err(error),
+            }
+        });
+        let (read, written, status) = result.map_or_else(|e| (0, 0, e), |p| (p.read, p.written, p.status as c_int));
+        tell(in_used, read);
+        tell(out_used, written);
+        status
+    }
+}
+/// The same without room for output, so that all of it waits, and hands that out
+#[inline(never)]
+unsafe fn chunk(
+    stream: *mut c_void,
+    input: *mut *const c_void,
+    in_size: *mut usize,
+    flush: Option<Flush>,
+    out: *mut *const c_void,
+    out_size: *mut usize,
+) -> c_int {
+    unsafe {
+        let mut read = 0;
+        let status = go_on(stream, *input, *in_size, ptr::null_mut(), 0, flush, &mut read, ptr::null_mut());
+        *input = (*input).byte_add(read);
+        *in_size -= read;
+        let chunk = match flush {
+            Some(_) => (*stream.cast::<StreamCompressor>()).take_chunk(),
+            None => (*stream.cast::<StreamDecompressor>()).take_chunk(),
+        };
+        (*out, *out_size) = (chunk.as_ptr().cast(), chunk.len());
+        status
+    }
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn zmash_stream_compress(
     c: *mut StreamCompressor,
@@ -225,26 +275,7 @@ pub unsafe extern "C" fn zmash_stream_compress(
     in_used: *mut usize,
     out_used: *mut usize,
 ) -> c_int {
-    unsafe { stream_compress(c, input, in_size, out, out_size, f, in_used, out_used) }
-}
-#[inline(never)]
-unsafe extern "C" fn stream_compress(
-    c: *mut StreamCompressor,
-    input: *const c_void,
-    in_size: usize,
-    out: *mut c_void,
-    out_size: usize,
-    f: c_int,
-    in_used: *mut usize,
-    out_used: *mut usize,
-) -> c_int {
-    unsafe {
-        let result = bytes(input, in_size).and_then(|input| (*c).compress(input, space(out, out_size), flush(f)).ok());
-        let (read, written, status) = result.map_or((0, 0, NO_MEMORY), |p| (p.read, p.written, p.status as c_int));
-        tell(in_used, read);
-        tell(out_used, written);
-        status
-    }
+    unsafe { go_on(c.cast(), input, in_size, out, out_size, Some(flush(f)), in_used, out_used) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn zmash_stream_compress_chunk(
@@ -255,35 +286,7 @@ pub unsafe extern "C" fn zmash_stream_compress_chunk(
     out: *mut *const c_void,
     out_size: *mut usize,
 ) -> c_int {
-    unsafe { chunk(c.cast(), input, in_size, f, out, out_size, true) }
-}
-/// Goes on with a stream, without room for output, so that all of it waits, and hands that out. It is a compressor or a decompressor.
-#[inline(never)]
-unsafe fn chunk(
-    stream: *mut c_void,
-    input: *mut *const c_void,
-    in_size: *mut usize,
-    f: c_int,
-    out: *mut *const c_void,
-    out_size: *mut usize,
-    is_compressor: bool,
-) -> c_int {
-    unsafe {
-        let (mut read, no_room, nobody) = (0, ptr::null_mut(), ptr::null_mut());
-        let (status, chunk) = if is_compressor {
-            let c = stream.cast::<StreamCompressor>();
-            let status = stream_compress(c, *input, *in_size, no_room, 0, f, &mut read, nobody);
-            (status, (*c).take_chunk())
-        } else {
-            let d = stream.cast::<StreamDecompressor>();
-            let status = stream_decompress(d, *input, *in_size, no_room, 0, &mut read, nobody);
-            (status, (*d).take_chunk())
-        };
-        *input = (*input).byte_add(read);
-        *in_size -= read;
-        (*out, *out_size) = (chunk.as_ptr().cast(), chunk.len());
-        status
-    }
+    unsafe { chunk(c.cast(), input, in_size, Some(flush(f)), out, out_size) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn zmash_stream_compress_bound(c: *const StreamCompressor, in_size: usize) -> usize {
@@ -353,27 +356,7 @@ pub unsafe extern "C" fn zmash_stream_decompress(
     in_used: *mut usize,
     out_used: *mut usize,
 ) -> c_int {
-    unsafe { stream_decompress(d, input, in_size, out, out_size, in_used, out_used) }
-}
-#[inline(never)]
-unsafe extern "C" fn stream_decompress(
-    d: *mut StreamDecompressor,
-    input: *const c_void,
-    in_size: usize,
-    out: *mut c_void,
-    out_size: usize,
-    in_used: *mut usize,
-    out_used: *mut usize,
-) -> c_int {
-    unsafe {
-        let input = bytes(input, in_size).ok_or(DecompressError::NoMemory);
-        let done = input.and_then(|input| (*d).decompress(input, space(out, out_size)));
-        let (read, written, result) =
-            done.map_or_else(|e| (0, 0, error(e)), |p| (p.read, p.written, p.status as c_int));
-        tell(in_used, read);
-        tell(out_used, written);
-        result
-    }
+    unsafe { go_on(d.cast(), input, in_size, out, out_size, None, in_used, out_used) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn zmash_stream_decompress_chunk(
@@ -383,7 +366,7 @@ pub unsafe extern "C" fn zmash_stream_decompress_chunk(
     out: *mut *const c_void,
     out_size: *mut usize,
 ) -> c_int {
-    unsafe { chunk(d.cast(), input, in_size, 0, out, out_size, false) }
+    unsafe { chunk(d.cast(), input, in_size, None, out, out_size) }
 }
 
 #[unsafe(no_mangle)]
