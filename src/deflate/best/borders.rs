@@ -143,31 +143,33 @@ impl Borders {
         for &s in some.iter() {
             no_unrolling();
             let s = s as usize;
-            // The symbol and its neighbors, with 4 starts at a time
+            // The symbol and its neighbors, with 4 starts at a time if there are vectors
+            const N: usize = if path::VECTORS { 4 } else { 1 };
+            const PARTS: usize = STARTS / N;
             let Some(rows) = counts.get_mut(s..s + 3) else { break };
-            let rows = rows.as_flattened_mut().as_chunks_mut::<4>().0;
+            let rows = rows.as_flattened_mut().as_chunks_mut::<N>().0;
             let less = ROW - if s < EOB { LITERAL } else { OTHER };
-            let mut half = 0;
-            while half < 2 {
+            let mut i = 0;
+            while i < PARTS {
                 no_unrolling();
                 let count = new[s] as i16 as i32;
-                let row = rows[2 + half];
+                let row = rows[PARTS + i];
                 // All bits if the block doesn't have a symbol. A new one is a row if it has no neighbors, and makes one
                 // of two rows if it has both. This is how much less the header gets.
-                let missing = |row: [u32; 4]| row.map(|n| -((n == 0) as i32));
-                let (new, left, right) = (missing(row), missing(rows[half]), missing(rows[4 + half]));
-                let head: [i32; 4] = core::array::from_fn(|k| new[k] & (less + (left[k] + right[k]) * ROW));
+                let missing = |row: [u32; N]| row.map(|n| -((n == 0) as i32));
+                let (new, left, right) = (missing(row), missing(rows[i]), missing(rows[2 * PARTS + i]));
+                let head: [i32; N] = core::array::from_fn(|k| new[k] & (less + (left[k] + right[k]) * ROW));
                 let now = row.map(|n| n.wrapping_add(count as u32));
-                rows[2 + half] = now;
+                rows[PARTS + i] = now;
                 // With the logarithm for the middle of both numbers, this is nearly the difference of n * log(n). A
                 // product of numbers with 16 bits is fast on all CPUs.
-                let more: [i32; 4] = core::array::from_fn(|k| {
+                let more: [i32; N] = core::array::from_fn(|k| {
                     let middle = row[k].wrapping_add(now[k]);
                     log(if VECTORS { middle } else { (middle as i32).unsigned_abs() }) as i32 * count
                 });
-                let sizes = &mut sizes.as_chunks_mut::<4>().0[half];
+                let sizes = &mut sizes.as_chunks_mut::<N>().0[i];
                 *sizes = core::array::from_fn(|k| sizes[k].wrapping_sub(more[k].wrapping_add(head[k]) as u32));
-                half = hidden(half + 1);
+                i = hidden(i + 1);
             }
         }
     }
